@@ -130,7 +130,7 @@ pub(crate) fn presence_badge(status: &str) -> Option<(&'static str, Color32)> {
 /// of the picture, so whatever is behind the avatar shows through, and its dot is an antialiased disc of its own on the same
 /// grid. Until a new texture is rendered (a few per frame) the scaled mesh is drawn.
 pub(crate) fn avatar_photo(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th, name: &str, size: f32, space: bool, bg: Option<Color32>, status: Option<&str>, photo: Option<egui::TextureId>) {
-    avatar_photo_with(ui, ic, t, name, size, space, bg, status, photo, BadgeGeom::DEFAULT)
+    avatar_photo_with(ui, ic, t, name, size, space, bg, status, photo, if crate::ui::night_chat::on() { BadgeGeom::night(size) } else { BadgeGeom::DEFAULT })
 }
 
 /// Where an avatar's presence badge sits: centre as a fraction of the avatar's box from its top-left, diameter as a fraction
@@ -144,6 +144,21 @@ impl BadgeGeom {
     /// The application header's own avatar: dot 11.6 pt centred 0.356 / 0.28 of the diameter right / below the centre,
     /// 1.2 pt ring (see chrome/mod.rs).
     pub const HEADER: BadgeGeom = BadgeGeom { cx: 0.856, cy: 0.78, d: 11.6 / 32.0, ring: 1.2, always: true };
+    /// Night Chat: on a 32 pt avatar a 10 pt dot at (22, 22) in a 16 pt cut-out (a 3 pt ring), the same proportions at other
+    /// sizes.
+    pub fn night(size: f32) -> BadgeGeom { BadgeGeom { cx: 27.0 / 32.0, cy: 27.0 / 32.0, d: 10.0 / 32.0, ring: size * 3.0 / 32.0, always: false } }
+}
+
+/// Night Chat's presence dots: available a plain green dot, inactive / quiet / out of office a yellow one with a crescent cut,
+/// do not disturb a red one with a bar cut; the other states keep their badge glyph. The cut is drawn in `cut`.
+fn night_badge(status: &str, badge: Option<(&'static str, Color32)>) -> (Option<(&'static str, Color32)>, u8) {
+    use crate::ui::night_chat::{DND, IDLE, ONLINE};
+    match status {
+        "active" => (Some(("", ONLINE)), 0),
+        "inactive" | "quiet" | "OutOfOffice" => (Some(("", IDLE)), 1),
+        "DoNotDisturb" => (Some(("", DND)), 2),
+        _ => (badge, 0),
+    }
 }
 
 /// `avatar_photo` with its presence badge at `geom`.
@@ -156,6 +171,8 @@ pub(crate) fn avatar_photo_with(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th
     // Settings "Show availability and status" off: no presence badges (App::presence_shown sets the flag each frame).
     let status = if geom.always || PRESENCE_SHOWN.load(std::sync::atomic::Ordering::Relaxed) { status } else { None };
     let badge = presence_badge(status.unwrap_or(""));
+    let night = crate::ui::night_chat::on() && !geom.always;
+    let (badge, shape) = if night { night_badge(status.unwrap_or(""), badge) } else { (badge, 0) };
     let dot = badge.map(|_| g.badge(size, geom));
     let cut = dot.map(|(x, y, d)| round::Cut { cx: x, cy: y, r: d / 2.0 + geom.ring * g.ppp });
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -181,6 +198,13 @@ pub(crate) fn avatar_photo_with(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th
                 None => { ui.painter().circle_filled(dr.center(), dr.width() / 2.0, col); }
             }
         } else { ic.paint_exact(ui, icon, dr, col) }
+        // Night Chat's idle crescent and do-not-disturb bar, in the list's colour.
+        let w = dr.width();
+        match shape {
+            1 => { ui.painter().circle_filled(dr.min + Vec2::splat(0.25 * w), 0.375 * w, t.card); }
+            2 => { ui.painter().rect_filled(Rect::from_min_size(dr.min + Vec2::new(0.125 * w, 0.375 * w), Vec2::new(0.75 * w, 0.25 * w)), 0.125 * w, t.card); }
+            _ => {}
+        }
         if crate::ui::theme::decor::on(collabhost_plugin_api::deco::PRESENCE_RING) { crate::ui::theme::decor::ring(ui.painter(), dr.center(), dr.width() / 2.0 + 0.8, 1.4, &crate::ui::theme::decor::stripes()); }
     }
 }

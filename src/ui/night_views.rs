@@ -27,7 +27,7 @@ pub(crate) enum PeopleTab { #[default] Online, All, Pending }
 /// An "Active now" item (data-api §9.6 `ActivityItem`): a busy person, or a meeting running in one of my spaces.
 pub(crate) enum Activity { Person(Person, &'static str), SpaceMeeting(Space) }
 
-const ROW: f32 = 61.0;
+const ROW: f32 = 62.0;
 
 impl App {
     /// The people a Contacts tab lists, by name; `q` filters by name or e-mail.
@@ -55,37 +55,92 @@ impl App {
         v
     }
 
-    /// The self panel (58 pt): my avatar (opens the status menu), name and status, the microphone (mutes the running
-    /// call) and Settings.
+    /// The self panel (`r`: 56 pt inside a 1 pt border, corner 8): the account block (my avatar, name and status line; opens
+    /// the status menu) and three 32 pt buttons 8 apart with 20 pt icons: the microphone (mutes the running call), the
+    /// headset (audio settings) and Settings. Inner padding 8.
     pub(crate) fn self_panel(&mut self, ui: &mut egui::Ui, t: &Th, r: Rect) {
-        ui.painter().rect_filled(r, 8.0, t.search);
+        use super::night_chat::{size, BORDER_MUTED, PANEL_FILL};
+        ui.painter().rect(r, 8.0, PANEL_FILL, Stroke::new(1.0_f32, BORDER_MUTED), egui::StrokeKind::Inside);
         let ctx = ui.ctx().clone();
         let me = self.me.clone();
-        let av = Rect::from_center_size(pos2(r.left() + 8.0 + 16.0, r.center().y), Vec2::splat(32.0));
+        let inner = r.shrink(1.0 + 8.0);
+        let cy = r.center().y;
+        let (b, gap) = (size::BUTTON, size::BUTTON_GAP);
+        let gear = Rect::from_min_size(pos2(inner.right() - b, cy - b / 2.0), Vec2::splat(b));
+        let headset = gear.translate(Vec2::new(-(b + gap), 0.0));
+        let mic = headset.translate(Vec2::new(-(b + gap), 0.0));
+        // The account block: 4 pt around the avatar, its hover fill corner 4.
+        let block = Rect::from_min_max(pos2(inner.left(), cy - 21.0), pos2(mic.left() - gap, cy + 21.0));
+        let br = ui.interact(block, ui.id().with("nc-self-block"), Sense::click());
+        if br.hovered() { ui.painter().rect_filled(block, 4.0, super::night_chat::button_hover()); }
+        let av = Rect::from_min_size(pos2(block.left() + 4.0, cy - 16.0), Vec2::splat(32.0));
         let photo = self.photo_for(&ctx, &me.id, &me.email);
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(av));
         avatar_photo(&mut c, &mut self.icons, t, &me.name, 32.0, false, None, Some(me.status.as_str()), photo);
-        let ar = ui.interact(av, ui.id().with("nc-self-avatar"), Sense::click());
-        if ar.on_hover_text(tr("Set a status")).clicked() { super::menu::menu_open(&ctx, "status"); }
+        if br.on_hover_text(tr("Set a status")).clicked() { super::menu::menu_open(&ctx, "status"); }
         let line = self.presence_line(&me, super::chrome::now_ms());
         let tx = av.right() + 8.0;
-        let max_w = r.right() - 2.0 * 36.0 - 8.0 - tx;
-        fit_text(ui.painter(), tx, r.center().y - 8.0, &me.name, F::Body.semibold(), t.text1, max_w);
-        fit_text(ui.painter(), tx, r.center().y + 9.0, &line, F::Caption.font(), t.text2, max_w);
-        // Right: microphone (only with a call), Settings.
+        let max_w = block.right() - 4.0 - tx;
+        fit_text(ui.painter(), tx, cy - 8.0, &me.name, egui::FontId::new(16.0, egui::FontFamily::Name("semibold".into())), t.text1, max_w);
+        fit_text(ui.painter(), tx, cy + 10.0, &line, F::Caption.semibold(), t.text2, max_w);
         let in_a_call = self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none());
-        let mic = Rect::from_center_size(pos2(r.right() - 8.0 - 16.0 - 36.0, r.center().y), Vec2::splat(32.0));
-        let gear = Rect::from_center_size(pos2(r.right() - 8.0 - 16.0, r.center().y), Vec2::splat(32.0));
         for (b, icon, tip, id) in [(mic, if self.call.muted { "microphone-muted-regular" } else { "microphone-regular" }, tr("Mute"), "nc-mic"),
-                                   (gear, "settings-regular", tr("Settings"), "nc-gear")] {
+                                   (headset, "headset-regular", tr("Audio"), "nc-headset"), (gear, "settings-regular", tr("Settings"), "nc-gear")] {
             let enabled = id != "nc-mic" || in_a_call;
             let resp = ui.interact(b, ui.id().with(id), if enabled { Sense::click() } else { Sense::hover() });
-            if resp.hovered() && enabled { ui.painter().rect_filled(b, 6.0, t.hover); }
-            self.icons.paint(ui, icon, Rect::from_center_size(b.center(), Vec2::splat(18.0)), if enabled { t.text1 } else { t.text2 });
+            let hover = ctx.animate_bool_with_time(resp.id.with("h"), resp.hovered() && enabled, 0.2);
+            if hover > 0.0 { ui.painter().rect_filled(b, 8.0, super::night_chat::button_hover().gamma_multiply(hover)); }
+            self.icons.paint(ui, icon, Rect::from_center_size(b.center(), Vec2::splat(size::BUTTON_ICON)), if enabled { t.text1 } else { t.text2 });
             if resp.on_hover_text(tip).clicked() && enabled {
-                if id == "nc-mic" { self.act(Act::CallMute, &ctx) } else { self.act(Act::Prefs, &ctx) }
+                match id {
+                    "nc-mic" => self.act(Act::CallMute, &ctx),
+                    "nc-headset" => { self.act(Act::Prefs, &ctx); ctx.data_mut(|d| d.insert_temp(egui::Id::new("settings-goto"), super::settings::nav::Page::Audio)); }
+                    _ => self.act(Act::Prefs, &ctx),
+                }
             }
         }
+    }
+
+    /// A list row in Night Chat (`row` in ui/chrome/mod.rs hands over after placing it): 42 pt, corner 8, the 32 pt avatar 8
+    /// in, the name (16 semibold) 12 after it with the subtitle (12) below; the row menu's "···" on hover; an unread row has the
+    /// 4 x 8 pill at the list's left edge and its name in the primary text.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn night_row(&mut self, ui: &mut egui::Ui, t: &Th, r: Rect, resp: &egui::Response, title: &str, sub: &str, sub_color: Color32, selected: bool, unread: bool, space: bool, av_bg: Option<Color32>, status: Option<&str>, photo: Option<egui::TextureId>) -> egui::Response {
+        let g = crate::ui::theme::density::NIGHT_CHAT;
+        let hovered = ui.rect_contains_pointer(r);
+        if selected || resp.is_pointer_button_down_on() { ui.painter().rect_filled(r, 8.0, t.selected); } else if hovered { ui.painter().rect_filled(r, 8.0, t.hover); }
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(pos2(r.left() + g.avatar_left + g.avatar / 2.0, r.center().y), Vec2::splat(g.avatar))));
+        avatar_photo(&mut c, &mut self.icons, t, title, g.avatar, space, av_bg, status, photo);
+        let tx = r.left() + g.text_x;
+        let draft_at = self.row_draft.then(|| pos2(r.right() - if hovered || selected { 40.0 } else { 8.0 } - 7.0, r.center().y));
+        let max_w = draft_at.map_or(r.right() - if hovered || selected { 40.0 } else { 8.0 }, |c| c.x - 13.0) - tx;
+        let title_col = if selected || unread || hovered { t.text1 } else { t.text2 };
+        let font = egui::FontId::new(g.title_pt, egui::FontFamily::Name("semibold".into()));
+        if sub.is_empty() { fit_text(ui.painter(), tx, r.center().y, title, font, title_col, max_w); }
+        else {
+            fit_text(ui.painter(), tx, r.center().y - 7.0, title, font, title_col, max_w);
+            fit_text(ui.painter(), tx, r.center().y + 9.0, &sub.replace('\n', " "), F::Caption.font(), sub_color, max_w);
+        }
+        if let Some(c) = draft_at { self.icons.paint(ui, "draft-indicator-bold", Rect::from_center_size(c, Vec2::splat(14.0)), t.text2); }
+        if unread {
+            let pill = Rect::from_min_size(pos2(r.left() - 9.0, r.center().y - 4.0), Vec2::new(4.0, 8.0));
+            ui.painter().rect_filled(pill, egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, t.text1);
+        }
+        if (hovered || selected) && !self.row_salt.is_empty() {
+            let dots = Rect::from_center_size(pos2(r.right() - 8.0 - 12.0, r.center().y), Vec2::splat(24.0));
+            let d = ui.interact(dots, ui.id().with(("row-dots", &self.row_salt)), Sense::click());
+            if d.hovered() { ui.painter().rect_filled(dots, 4.0, t.hover); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+            self.icons.paint(ui, "more-regular", Rect::from_center_size(dots.center(), Vec2::splat(16.0)), if d.hovered() { t.text1 } else { t.text2 });
+            if d.clicked() {
+                let ctx = ui.ctx().clone();
+                let same = ctx.data(|dd| dd.get_temp::<(String, Rect)>(egui::Id::new("row-menu-target"))).is_some_and(|(s, _)| s == self.row_salt) && super::menu::menu_is_open(&ctx, "row");
+                if same { super::menu::menu_close(&ctx, "row"); } else {
+                    ctx.data_mut(|dd| dd.insert_temp(egui::Id::new("row-menu-target"), (self.row_salt.clone(), dots)));
+                    super::menu::menu_open(&ctx, "row");
+                }
+            }
+        }
+        resp.clone()
     }
 
     /// The Contacts view: title, the Online / All / Pending tabs, "New message", search, and the people rows.
@@ -107,12 +162,12 @@ impl App {
         let pending_n = self.spaces.iter().filter(|s| s.direct && s.unread).count();
         for (k, label) in [(PeopleTab::Online, tr("Online").to_string()), (PeopleTab::All, tr("All").to_string()),
                            (PeopleTab::Pending, if pending_n > 0 { format!("{} {}", tr("Pending"), pending_n) } else { tr("Pending").to_string() })] {
-            let gal = ui.painter().layout_no_wrap(label.clone(), F::Body.semibold(), t.text1);
-            let b = Rect::from_min_size(pos2(x, head.center().y - 14.0), Vec2::new(gal.size().x + 20.0, 28.0));
+            let gal = ui.painter().layout_no_wrap(label.clone(), F::Title.semibold(), t.text1);
+            let b = Rect::from_min_size(pos2(x, head.center().y - 16.0), Vec2::new(gal.size().x + 24.0, 32.0));
             let resp = ui.interact(b, ui.id().with(("nc-tab", label.as_str())), Sense::click());
             let on = tab == k;
-            if on || resp.hovered() { ui.painter().rect_filled(b, 6.0, if on { t.selected } else { t.hover }); }
-            ui.painter().galley(pos2(b.left() + 10.0, b.center().y - gal.size().y / 2.0), gal, if on { t.text1 } else { t.text2 });
+            if on || resp.hovered() { ui.painter().rect_filled(b, 8.0, if on { t.selected } else { t.hover }); }
+            ui.painter().galley(pos2(b.left() + 12.0, b.center().y - gal.size().y / 2.0), gal, if on || resp.hovered() { t.text1 } else { t.text2 });
             if resp.clicked() { tab = k; }
             x = b.right() + 8.0;
         }
@@ -141,6 +196,7 @@ impl App {
         if people.is_empty() {
             lc.painter().text(list.center_top() + Vec2::new(0.0, 60.0), egui::Align2::CENTER_CENTER, tr("Nobody here yet"), F::Body.font(), t.text2);
         }
+        super::night_chat::thin_scroll(&mut lc);
         egui::ScrollArea::vertical().id_salt("nc-contacts-list").auto_shrink([false, false]).show_rows(&mut lc, ROW, people.len(), |ui, range| {
             for p in &people[range] { self.friend_row(ui, t, p); }
         });
@@ -176,22 +232,35 @@ impl App {
         if resp.clicked() && !acted { Self::contact_card_open(&ctx, p); }
     }
 
-    /// The "Active now" column: busy people and running space meetings as cards; Join for a meeting.
+    /// The "Active now" column (264 pt, its left border drawn by the caller): the title (20 semibold, 8 above and 9 below it,
+    /// 6 + 16 from the column's top and sides), then one card per item: corner 16, 12 apart, a 1 pt border, padded 16 / 15 /
+    /// 14, a 36 pt header with the 32 pt avatar, 12 to the name (16 semibold) and the detail line (14), and Join for a meeting.
     pub(crate) fn active_now(&mut self, ui: &mut egui::Ui, t: &Th, r: Rect, now: f64) {
-        ui.painter().text(pos2(r.left() + 16.0, r.top() + 28.0), egui::Align2::LEFT_CENTER, tr("Active now"), F::Heading.semibold(), t.text1);
+        const CARD: f32 = 16.0 + 36.0 + 16.0;
+        let side = 16.0;
+        let title_top = r.top() + 6.0 + 8.0;
+        ui.painter().text(pos2(r.left() + side, title_top + 12.0), egui::Align2::LEFT_CENTER, tr("Active now"), F::Banner.semibold(), t.text1);
         let items = self.activity();
-        let mut y = r.top() + 56.0;
+        let mut y = title_top + 24.0 + 9.0;
+        let w = r.width() - 2.0 * side;
+        let name_font = egui::FontId::new(16.0, egui::FontFamily::Name("semibold".into()));
         if items.is_empty() {
-            let c = pos2(r.center().x, y + 40.0);
-            ui.painter().text(c, egui::Align2::CENTER_CENTER, tr("It's quiet for now..."), F::Body.semibold(), t.text1);
-            ui.painter().text(c + Vec2::new(0.0, 22.0), egui::Align2::CENTER_CENTER, tr("When someone is in a call or meeting, it shows here."), F::Secondary.font(), t.text2);
+            let job = egui::text::LayoutJob::simple(tr("When someone is in a call or meeting, it shows here.").to_string(), egui::FontId::proportional(14.0), t.text2, w - 32.0);
+            let g = ui.fonts(|f| f.layout_job(job));
+            let card = Rect::from_min_size(pos2(r.left() + side, y), Vec2::new(w, 16.0 + 22.0 + 4.0 + g.size().y + 16.0));
+            ui.painter().rect_filled(card, 8.0, super::night_chat::PANEL_FILL);
+            ui.painter().text(pos2(card.center().x, card.top() + 16.0 + 11.0), egui::Align2::CENTER_CENTER, tr("It's quiet for now..."), name_font, t.text1);
+            ui.painter().galley(pos2(card.center().x - g.size().x / 2.0, card.top() + 16.0 + 22.0 + 4.0), g, t.text2);
             return;
         }
         for it in items {
-            if y + 64.0 > r.bottom() { break }
-            let card = Rect::from_min_size(pos2(r.left() + 16.0, y), Vec2::new(r.width() - 32.0, 64.0));
-            ui.painter().rect_filled(card, 8.0, t.search);
-            let av = Rect::from_center_size(pos2(card.left() + 16.0 + 16.0, card.center().y), Vec2::splat(32.0));
+            if y + CARD > r.bottom() { break }
+            let card = Rect::from_min_size(pos2(r.left() + side, y), Vec2::new(w, CARD));
+            let cr = ui.interact(card, ui.id().with(("nc-act-card", y as i32)), Sense::click());
+            let fill = if cr.hovered() { rgb(0x28282D) } else { rgb(0x242429) };
+            ui.painter().rect(card, 16.0, fill, Stroke::new(1.0_f32, t.sep), egui::StrokeKind::Inside);
+            let head = Rect::from_min_max(pos2(card.left() + 15.0, card.top() + 16.0), pos2(card.right() - 14.0, card.top() + 16.0 + 36.0));
+            let av = Rect::from_min_size(pos2(head.left(), head.center().y - 16.0), Vec2::splat(32.0));
             let mut c = ui.new_child(egui::UiBuilder::new().max_rect(av));
             let (name, line) = match &it {
                 Activity::Person(p, label) => {
@@ -205,26 +274,26 @@ impl App {
                 }
             };
             let tx = av.right() + 12.0;
-            let join_w = if matches!(it, Activity::SpaceMeeting(_)) { 64.0 } else { 0.0 };
-            fit_text(ui.painter(), tx, card.center().y - 9.0, &name, F::Body.semibold(), t.text1, card.right() - 12.0 - join_w - tx);
-            fit_text(ui.painter(), tx, card.center().y + 10.0, &line, F::Secondary.font(), t.text2, card.right() - 12.0 - join_w - tx);
+            let join_w = if matches!(it, Activity::SpaceMeeting(_)) { 56.0 + 12.0 } else { 0.0 };
+            let max_w = head.right() - join_w - tx;
+            fit_text(ui.painter(), tx, head.center().y - 9.0, &name, name_font.clone(), t.text1, max_w);
+            fit_text(ui.painter(), tx, head.center().y + 10.0, &line, egui::FontId::proportional(14.0), t.text2, max_w);
             match &it {
                 Activity::SpaceMeeting(s) => {
-                    let b = Rect::from_center_size(pos2(card.right() - 12.0 - 28.0, card.center().y), Vec2::new(56.0, 28.0));
+                    let b = Rect::from_min_size(pos2(head.right() - 56.0, head.center().y - 16.0), Vec2::new(56.0, 32.0));
                     let br = ui.interact(b, ui.id().with(("nc-join", &s.id)), Sense::click());
-                    ui.painter().rect_filled(b, 6.0, if br.hovered() { t.c(C::CallButtonHover) } else { t.c(C::CallButton) });
+                    ui.painter().rect_filled(b, 8.0, if br.hovered() { t.c(C::CallButtonHover) } else { t.c(C::CallButton) });
                     ui.painter().text(b.center(), egui::Align2::CENTER_CENTER, tr("Join"), F::Secondary.semibold(), Color32::WHITE);
                     if br.clicked() { let s = s.clone(); self.join_space_meeting(&s, now); }
                 }
-                Activity::Person(p, _) => {
-                    let cr = ui.interact(card, ui.id().with(("nc-act", &p.email)), Sense::click());
-                    if cr.clicked() { Self::contact_card_open(ui.ctx(), p); }
-                }
+                Activity::Person(p, _) => { if cr.clicked() { Self::contact_card_open(ui.ctx(), p); } }
             }
-            y += 72.0;
+            y += CARD + 12.0;
         }
     }
 }
+
+const fn rgb(v: u32) -> Color32 { Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8) }
 
 #[cfg(test)]
 mod tests {

@@ -30,8 +30,10 @@ impl App {
         crate::ui::theme::decor::card(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), false);
         let dm = self.conv_metrics(); // banner geometry
         let banner = Rect::from_min_size(full.min, Vec2::new(full.width(), dm.banner_h));
-        self.chat_header(ui, t, &space, person.as_ref(), banner, now);
-        let pin_rect = self.space_tabs_row(ui, t, &space, banner, now);
+        let pin_rect = if self.layout.night && self.header_bar() { self.night_header(ui, t, &space, person.as_ref(), banner, now) } else {
+            self.chat_header(ui, t, &space, person.as_ref(), banner, now);
+            self.space_tabs_row(ui, t, &space, banner, now)
+        };
 
         // A closed chat has the read-only notice instead of the composer (ui/closed.rs).
         // Editing a message: the live input box moves into the edit overlay at the top; the own one keeps its idle height (ui/edit_overlay.rs).
@@ -244,7 +246,98 @@ impl App {
     pub(crate) fn conv_metrics(&self) -> crate::ui::theme::density::Metrics {
         let mut m = *crate::ui::theme::density::m();
         if self.header_bar() { m.banner_h = 84.0; m.banner_title_y = 24.0; m.banner_actions_y = 24.0; m.banner_tabs_y = 50.0; }
+        if self.header_bar() && self.layout.night { m.banner_h = 49.0; }
         m
+    }
+
+    /// Night Chat's chat header in `bar` (49 pt with its 1 pt bottom border): 16 in, a 20 pt icon, 9 to the title (16
+    /// semibold) and the favourite star, a 24 pt divider, the space tabs as pills (32 high, corner 8, 12 padding, 8 apart);
+    /// at the right, 8 in, 32 pt icon buttons 8 apart with 20 pt icons: the calls (or the space meeting) and scheduling, then
+    /// pinned messages, search and the space settings. Returns the pin button's rect (the pinned-messages popover's anchor).
+    pub(crate) fn night_header(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, bar: Rect, now: f64) -> Rect {
+        use crate::ui::night_chat::size::{BUTTON, BUTTON_GAP, BUTTON_ICON};
+        let p = ui.painter().clone();
+        p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, t.sep));
+        let cy = bar.top() + 24.0;
+        let closed = space.closed;
+        // Icon buttons from the right.
+        let mut x = bar.right() - 8.0;
+        let button = |s: &mut Self, ui: &mut egui::Ui, x: &mut f32, icon: &'static str, key: &str, enabled: bool, on: bool, tint: Option<Color32>| -> egui::Response {
+            let r = Rect::from_min_size(pos2(*x - BUTTON, cy - BUTTON / 2.0), Vec2::splat(BUTTON));
+            *x -= BUTTON + BUTTON_GAP;
+            let resp = ui.interact(r, ui.id().with(("nc-hdr", key)), if enabled { Sense::click() } else { Sense::hover() });
+            if resp.hovered() && enabled { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+            let col = if !enabled { alpha(t.text2, 0.4) } else if on || resp.hovered() { t.text1 } else { tint.unwrap_or(t.text2) };
+            s.icons.paint(ui, icon, Rect::from_center_size(r.center(), Vec2::splat(BUTTON_ICON)), col);
+            resp
+        };
+        let gear = button(self, ui, &mut x, "settings-regular", "gear", true, super::menu::menu_is_open(ui.ctx(), "gear"), None);
+        let gear_rect = gear.rect;
+        if gear.on_hover_text(tr("Space settings")).clicked() { super::menu::menu_toggle(ui.ctx(), "gear"); }
+        if button(self, ui, &mut x, "search-regular", "search", true, false, None).on_hover_text(tr("Search in space")).clicked() {
+            self.conv_tab = ConvTab::Messages; super::space_tabs::find_toggle(ui.ctx(), &space.id);
+        }
+        let pins = button(self, ui, &mut x, "pin-list-regular", "pins", true, false, None);
+        let pin_rect = pins.rect;
+        if pins.on_hover_text(tr("View pinned messages")).clicked() { super::space_tabs::pins_toggle(ui.ctx(), &space.id); }
+        // A 1 x 24 divider between the space's tools and the calls.
+        p.vline(x - 4.0 + 0.5, (cy - 12.0)..=(cy + 12.0), Stroke::new(1.0_f32, t.sep));
+        x -= 8.0 + 1.0;
+        let invite: Vec<String> = space.participants.iter().filter(|p| !p.email.is_empty() && !p.email.eq_ignore_ascii_case(&self.me.email)).map(|p| p.email.clone()).collect();
+        if button(self, ui, &mut x, "calendar-add-regular", "schedule", !closed, false, None).on_hover_text(tr("Schedule a meeting. Share the link and meet later")).clicked() {
+            self.open_scheduler(&space.title, &invite);
+        }
+        if space.direct {
+            // Share, audio and video call: all three place the 1:1 call through the guarded call path; video with our camera on.
+            let peer = person.filter(|p| !p.email.is_empty()).map(|p| (p.email.clone(), p.name.clone()))
+                .or_else(|| space.participants.iter().find(|p| !p.email.is_empty() && !p.email.eq_ignore_ascii_case(&self.me.email)).map(|p| (p.email.clone(), p.name.clone())));
+            let mut call = None;
+            if button(self, ui, &mut x, "share-screen-regular", "share", !closed, false, None).on_hover_text(tr("Screen share")).clicked() { call = Some(false); }
+            if button(self, ui, &mut x, "handset-regular", "audio", !closed, false, None).on_hover_text(tr("Audio call")).clicked() { call = Some(false); }
+            if button(self, ui, &mut x, "video-regular", "video", !closed, false, None).on_hover_text(tr("Video call")).clicked() { call = Some(true); }
+            if let Some(video) = call { match &peer { Some((e, n)) => self.act(Act::CallStart { email: e.clone(), name: n.clone(), video }, ui.ctx()), None => self.toast(crate::cloud::locus::call_allowed("", None).err().unwrap_or_default(), now) } }
+        } else {
+            // The space meeting: green while one runs ("Join"), otherwise "Meet" starts it.
+            let in_call = self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none());
+            let (_, tip) = meet_pill(space.meeting);
+            let resp = button(self, ui, &mut x, "video-regular", "meet", !in_call && !closed, false, space.meeting.then_some(t.green));
+            if resp.on_hover_text(if in_call { tr("A call is already in progress.") } else { tip }).clicked() { self.join_space_meeting(space, now); }
+        }
+        let tools_left = x + BUTTON_GAP;
+        // Left: icon, title, star.
+        let mut lx = bar.left() + 16.0;
+        self.icons.paint(ui, if space.direct { "chat-regular" } else { "people-regular" }, Rect::from_min_size(pos2(lx, cy - 10.0), Vec2::splat(20.0)), t.text2);
+        lx += 20.0 + 9.0;
+        let title_font = egui::FontId::new(16.0, egui::FontFamily::Name("semibold".into()));
+        let room = (tools_left - 16.0 - lx).max(0.0);
+        let shown = super::chrome::fit_text(&p, lx, cy, &space.title, title_font, t.text1, (room * 0.45).max(80.0).min(room));
+        let star = Rect::from_center_size(pos2(shown.right() + 4.0 + 12.0, cy), Vec2::splat(24.0));
+        let sresp = ui.interact(star, ui.id().with("fav-star"), Sense::click());
+        self.icons.paint(ui, if space.favorite { "favorite-filled" } else { "favorite-regular" }, Rect::from_center_size(star.center(), Vec2::splat(17.0)), if space.favorite { t.star } else { t.text2 });
+        if sresp.on_hover_text(crate::shortcuts::native_hint(&format!("{} (Ctrl+Shift+F)", tr("Favorite")))).clicked() { self.act(Act::SpaceFavorite(space.id.clone(), !space.favorite), ui.ctx()) }
+        // The tabs, those that fit before the tools.
+        let dx = star.right() + 8.0;
+        p.vline(dx + 0.5, (cy - 12.0)..=(cy + 12.0), Stroke::new(1.0_f32, t.sep));
+        let mut tx = dx + 1.0 + 8.0;
+        let second = if space.direct { (ConvTab::Profile, tr("Profile").to_string()) } else if space.participants.is_empty() { (ConvTab::People, tr("People").to_string()) } else { (ConvTab::People, format!("{} ({})", tr("People"), space.participants.len())) };
+        let tab_font = egui::FontId::new(16.0, egui::FontFamily::Name("semibold".into()));
+        for (ct, name) in [(ConvTab::Messages, tr("Messages").to_string()), second, (ConvTab::Content, tr("Content").to_string()), (ConvTab::Meetings, "Meetings".to_string()), (ConvTab::Apps, tr("Apps").to_string())] {
+            if space.closed && ct == ConvTab::Profile { continue; }
+            let key = match ct { ConvTab::Profile | ConvTab::People => "people", ConvTab::Content => "content", ConvTab::Meetings => "meetings", ConvTab::Apps => "apps", ConvTab::Messages => "" };
+            let on = self.conv_tab == ct;
+            if !key.is_empty() && !on && !self.ui_shown(&super::customize::SPACE_TABS, key) { continue; }
+            let g = p.layout_no_wrap(name.clone(), tab_font.clone(), t.text1);
+            let r = Rect::from_min_size(pos2(tx, cy - 16.0), Vec2::new(g.size().x + 24.0, 32.0));
+            if r.right() > tools_left - 8.0 { continue }
+            let resp = ui.interact(r, ui.id().with(("nc-tab", key)), Sense::click());
+            if on { p.rect_filled(r, 8.0, t.selected); } else if resp.hovered() { p.rect_filled(r, 8.0, t.hover); }
+            p.galley(pos2(r.left() + 12.0, cy - g.size().y / 2.0), g, if on || resp.hovered() { t.text1 } else { t.text2 });
+            if resp.clicked() { self.conv_tab = ct; }
+            tx = r.right() + 8.0;
+        }
+        let gear_items = self.gear_entries(space);
+        if let Some(a) = super::menu::webex_menu(ui.ctx(), &mut self.icons, t, "gear", gear_rect, super::menu::Side::Below, super::menu::Align::Right, true, &gear_items) { self.space_action(ui.ctx(), &a, space, now); }
+        pin_rect
     }
 }
 

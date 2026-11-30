@@ -774,7 +774,8 @@ The standing rule: Webox uses less CPU and RAM than the official Webex app. The 
 *Shipped in the tree (first version):* `src/ui/night_chat.rs` with `src/ui/layout/night_chat.json`, chosen in Settings >
 Appearance > Layout. It has the server bar (`rail.source = teams_and_spaces`: home, teams as coloured icons that filter
 the list, favourite spaces outside teams, "+", the other pages at the bottom), one-line space rows, the conversation
-header as a bar (`conversation.header = bar`), its dark palette (9.4), card radius 8 and the compact density, and as
+header as a 49 pt bar with the space tabs as pills (`conversation.header = bar`), cozy message rows (`conversation.messages =
+cozy`), a rounded composer box, its dark palette and sizes (9.4), flat cards and the compact density, and as
 native components the layout places (`src/ui/night_views.rs`, until P8 / D2 make them data): the self panel under the list
 (`space_list.footer = self_panel`), the Contacts view with Online / All / Pending (`contacts_view`), the "Active now"
 column with Join for running space meetings (`active_now`), and two-line DM rows with presence and status line. Their
@@ -973,41 +974,42 @@ Self panel:
 
 ### 9.4 Theme tokens
 
-Estimated from the reference's inline sizes (icons 40 × 40, avatars 32 × 32 and 48 × 48, people rows 61 high, the
-sidebar width variable 383 and the panels height 58) and its "darker" dark palette. Colours are generic dark greys
-chosen for the theme, with its own accent (not the reference's brand colour).
+Measured from the reference's stylesheets and a saved page ("darker" palette): numbers only. The greys are neutral; the
+accent is the theme's own indigo (not the reference's brand colour).
 
 | Token | Value | Notes |
 | --- | --- | --- |
 | `night.rail.width` | 72 | server bar |
-| `night.rail.icon` | 40 | team / space icons (rounded 12 when selected, circle otherwise) |
-| `night.rail.gap` | 8 | |
-| `night.rail.pill` | 4 × 8 (unread), 4 × 20 (hover), 4 × 40 (selected) | left indicator, radius 0 4 4 0 |
-| `night.sidebar.width` | 300 (resizable 220–420) | reference resized to 383 |
-| `night.dm.row` | 42 | DM rows, radius 8, 8 side margin |
-| `night.dm.avatar` | 32 | presence dot 10 with a 3 px cut-out ring |
-| `night.self.height` | 58 | self panel; radius 8, 8 margin; avatar 32 |
-| `night.header.height` | 48 | centre header |
+| `night.rail.icon` | 40 | team / space icons, one fixed rounded square (radius 12), no shape change |
+| `night.rail.gap` | 8 | 4 above the first icon, 8 below the last; separator 32 × 1 under home |
+| `night.rail.pill` | 4 × 8 (unread), 4 × 20 (hover), 4 × 40 (selected) | left indicator, radius 0 4 4 0, height and fade over 0.2 s |
+| `night.sidebar.width` | 303 (resizable 192–360) | with the server bar 375 (264–432); 1 pt border left and top, top-left corner 12; thin 8 pt scroll bar shown on hover |
+| `night.dm.row` | 42 (pitch 44) | DM rows, radius 8, 8 side margin, 8 in, name 16 semibold 12 after the avatar |
+| `night.dm.avatar` | 32 | presence dot 10 at (22, 22) with a 3 pt cut-out ring (same proportions at other sizes) |
+| `night.self.height` | 58 | self panel: 56 inside a 1 pt border, radius 8, 8 margin, padding 8; avatar 32; mic, headset, settings 32 × 32 with 20 icons, 8 apart |
+| `night.header.height` | 49 | chat header incl. its 1 pt border; 16 in; tab pills 32 high, radius 8; 32 × 32 icon buttons 8 apart |
 | `night.search.height` | 36 | radius 8 |
-| `night.people.row` | 61 | 60 + 1 divider |
+| `night.people.row` | 62 | |
 | `night.people.avatar` | 32 | |
 | `night.people.action` | 36 | round plated buttons |
-| `night.active.width` | 360 | active-now column |
-| `night.card.radius` | 8 | active-now cards; padding 16 |
+| `night.active.width` | 264 | active-now column, 1 pt left border |
+| `night.card.radius` | 16 | active-now cards, 12 apart, padding 16 / 15 / 14, 1 pt border |
+| `night.message` | avatar 40 at 16, text at 72 | cozy rows: 22 pt lines, 2 above and below, 17 before a group, hover time 11 pt right-aligned at 56 |
+| `night.composer` | min 56, radius 8 | 8 from the sides and bottom; 32 pt buttons 8 apart |
 | `night.badge.height` | 16 | radius 8, min width 16, 12 px bold text |
 | `density` | `compact` | the theme's base density |
 | `fonts.scale.body` | 15 | reference base 16 px ≈ 15 pt at Webox's scale |
 | `fonts.families.body` | `Inter` (OFL), `@system` fallback | no proprietary font |
 | `role.win` (server bar) | `#121214` | |
-| `role.card` (sidebar) | `#18181B` | |
-| `role.content` (centre) | `#1C1C20` | |
+| `role.card` (sidebar) | `#121214` | |
+| `role.content` (centre) | `#1A1A1E` | self panel `#202024`, composer `#222327` |
 | `role.surface_high` (cards, menus) | `#242429` | |
-| `role.text1` | `#E6E7EA` | |
-| `role.text2` | `#9A9CA5` | |
+| `role.text1` | `#EFEFF1` | |
+| `role.text2` | `#96979E` | |
 | `role.accent` | `#6E7BF2` | the theme's own indigo |
 | `presence.online` | `#45A366` | |
-| `presence.idle` | `#E0A83A` | away / inactive |
-| `presence.dnd` | `#E5484D` | also `badge.danger` |
+| `presence.idle` | `#FFC04E` | away / inactive, crescent cut |
+| `presence.dnd` | `#DA3E44` | bar cut |
 | `presence.call` | `#45A366` with a headset glyph | call / meeting / presenting |
 | `list.row.hover` / `selected` | `#FFFFFF0F` / `#FFFFFF1A` | |
 | `divider` | `#FFFFFF14` | |

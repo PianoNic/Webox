@@ -3,12 +3,15 @@
 //! list to its spaces), the favourite spaces outside teams, and "Create a space"; the other pages and Settings sit at the
 //! bottom so every page stays reachable. Every click goes through the action bus or the same calls as the page rail.
 //!
-//! Look: 40 pt icons on a 48 pt pitch, circles that round into squares (radius 12) when selected or hovered, a white pill on
-//! the left edge (8 pt for unread, 20 hovered, 40 selected).
+//! Look: 40 pt icons on a 48 pt pitch, 4 pt from the top and 8 from the bottom, all of them one fixed rounded square (radius
+//! 12); a 32 x 1 separator under the home button with the 8 pt gap on both sides; a pill on the bar's left edge, 4 pt visible
+//! with rounded right corners, 8 pt high for unread, 20 hovered, 40 selected, its height and fade animated over 0.2 s.
 use crate::*;
 
 const ICON: f32 = 40.0;
 const PITCH: f32 = 48.0;
+const GAP: f32 = PITCH - ICON;
+const RADIUS: f32 = 12.0;
 
 /// What one server-bar item shows.
 enum Face<'a> { Glyph(&'static str), Initials(&'a str, Color32), Space(&'a Space) }
@@ -22,14 +25,14 @@ impl App {
             // Bottom group first (it must always fit): Meetings, Calling, Contacts, Settings.
             let bottom: [(Tab, &str, &str); 4] = [(Tab::Meetings, "calendar-month-filled", "Meetings"), (Tab::Calling, "handset-filled", "Calling"),
                 (Tab::Contacts, "contacts-filled", "Contacts"), (Tab::Settings, "settings-regular", "Settings")];
-            let mut by = area.bottom() - 8.0 - PITCH / 2.0;
+            let mut by = area.bottom() - GAP - ICON / 2.0;
             for (tab, icon, label) in bottom.iter().rev() {
                 let sel = self.tab == *tab;
                 if self.bar_item(ui, t, pos2(cx, by), Face::Glyph(icon), sel, false, tr(label), ("sb-page", *label)).clicked() { self.act(Act::Tab(*tab), ctx) }
                 by -= PITCH;
             }
             let limit = by - PITCH / 2.0;
-            let mut y = area.top() + 8.0 + PITCH / 2.0;
+            let mut y = area.top() + 4.0 + ICON / 2.0;
             // Home: Messaging without a team.
             // Home is selected on Messaging unless the open space has its own item below (a favourite outside teams).
             let open_fav = self.selected.as_deref().is_some_and(|id| self.spaces.iter().any(|s| s.id == id && s.favorite && s.team.is_empty()));
@@ -38,9 +41,9 @@ impl App {
             if self.bar_item(ui, t, pos2(cx, y), Face::Glyph("chat-filled"), home, unread_dm, tr("Messaging"), ("sb-home", "")).clicked() {
                 self.act(Act::Tab(Tab::Messaging), ctx);
             }
-            y += PITCH / 2.0 + 4.0;
-            ui.painter().hline((cx - 16.0)..=(cx + 16.0), y, Stroke::new(2.0_f32, t.sep));
-            y += 4.0 + PITCH / 2.0;
+            y += ICON / 2.0 + GAP;
+            ui.painter().rect_filled(Rect::from_min_size(pos2(cx - 16.0, y), Vec2::new(32.0, 1.0)), 1.0, t.sep);
+            y += 1.0 + GAP + ICON / 2.0;
             // Teams, then favourite spaces outside teams; what does not fit above the bottom group is left out.
             let teams: Vec<(String, String, Color32)> = self.teams.iter()
                 .map(|tm| (tm.id.clone(), tm.name.clone(), tm.color.map_or(t.avatar, |(r, g, b)| Color32::from_rgb(r, g, b)))).collect();
@@ -75,33 +78,38 @@ impl App {
         let r = Rect::from_center_size(c, Vec2::splat(ICON));
         let resp = ui.interact(r, ui.id().with(id), Sense::click());
         let hot = resp.hovered();
-        let radius = if sel || hot { 12.0 } else { ICON / 2.0 };
         let p = ui.painter().clone();
         match face {
             Face::Glyph(icon) => {
-                let bg = if sel { t.accent } else if hot { t.hover } else { t.search };
-                p.rect_filled(r, radius, bg);
-                self.icons.paint(ui, icon, Rect::from_center_size(c, Vec2::splat(20.0)), if sel { Color32::WHITE } else { t.text1 });
+                // Neutral at rest, the accent with a white glyph hovered or selected.
+                let on = sel || hot;
+                p.rect_filled(r, RADIUS, if on { t.accent } else { t.hover });
+                self.icons.paint(ui, icon, Rect::from_center_size(c, Vec2::splat(20.0)), if on { Color32::WHITE } else { t.text1 });
             }
             Face::Initials(name, colour) => {
-                p.rect_filled(r, radius, colour);
-                let ini: String = name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
-                p.text(c, egui::Align2::CENTER_CENTER, ini, F::Body.semibold(), Color32::WHITE);
+                p.rect_filled(r, RADIUS, colour);
+                p.text(c, egui::Align2::CENTER_CENTER, name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase(), F::Body.semibold(), Color32::WHITE);
             }
             Face::Space(s) => {
                 let photo = self.direct_person(s).and_then(|pp| self.photo_for(ui.ctx(), &pp.id, &pp.email));
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
-                avatar_photo(&mut child, &mut self.icons, t, &s.title, ICON, !s.direct, None, None, photo);
-                // The avatar draws round; selected or hovered it squares off like the other items.
-                if sel || hot { p.rect_stroke(r.expand(1.0), 12.0, Stroke::new(2.0_f32, t.accent), egui::StrokeKind::Outside); }
+                match photo {
+                    Some(tex) => { egui::Image::new((tex, r.size())).corner_radius(RADIUS).paint_at(ui, r); }
+                    None => {
+                        p.rect_filled(r, RADIUS, t.avatar);
+                        p.text(c, egui::Align2::CENTER_CENTER, crate::ui::widgets::initials(&s.title, !s.direct), F::Body.semibold(), t.avatar_text);
+                    }
+                }
             }
         }
         if hot { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-        // The pill on the left edge of the bar.
-        let h = if sel { 40.0 } else if hot { 20.0 } else if unread { 8.0 } else { 0.0 };
-        if h > 0.0 {
-            let left = ui.max_rect().left();
-            p.rect_filled(Rect::from_min_size(pos2(left, c.y - h / 2.0), Vec2::new(4.0, h)), egui::CornerRadius { nw: 0, sw: 0, ne: 2, se: 2 }, t.text1);
+        // The pill on the left edge of the bar: hidden it is 8 high, transparent and 4 pt further left.
+        let want: f32 = if sel { 40.0 } else if hot { 20.0 } else if unread { 8.0 } else { 0.0 };
+        let pid = ui.id().with(("sb-pill", id));
+        let h = ui.ctx().animate_value_with_time(pid.with("h"), want.max(8.0), 0.2);
+        let shown = ui.ctx().animate_value_with_time(pid.with("a"), if want > 0.0 { 1.0 } else { 0.0 }, 0.2);
+        if shown > 0.0 {
+            let left = ui.max_rect().left() - 4.0 * (1.0 - shown);
+            p.rect_filled(Rect::from_min_size(pos2(left, c.y - h / 2.0), Vec2::new(4.0, h)), egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, crate::alpha(t.text1, shown));
         }
         resp.on_hover_text(tip)
     }
