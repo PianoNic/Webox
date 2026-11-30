@@ -7149,7 +7149,7 @@ dependencies = [
 
 [[package]]
 name = "webox"
-version = "0.3.13"
+version = "0.3.14"
 dependencies = [
  "ab_glyph",
  "aes",
