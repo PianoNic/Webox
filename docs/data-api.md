@@ -774,8 +774,11 @@ The standing rule: Webox uses less CPU and RAM than the official Webex app. The 
 *Shipped in the tree (first version):* `src/ui/night_chat.rs` with `src/ui/layout/night_chat.json`, chosen in Settings >
 Appearance > Layout. It has the server bar (`rail.source = teams_and_spaces`: home, teams as coloured icons that filter
 the list, favourite spaces outside teams, "+", the other pages at the bottom), one-line space rows, the conversation
-header as a bar (`conversation.header = bar`), its dark palette (9.4), card radius 8 and the compact density. Still to
-come with views and bindings (P8, D2): the Contacts and Active-now views, the self panel and the DM list template.
+header as a bar (`conversation.header = bar`), its dark palette (9.4), card radius 8 and the compact density, and as
+native components the layout places (`src/ui/night_views.rs`, until P8 / D2 make them data): the self panel under the list
+(`space_list.footer = self_panel`), the Contacts view with Online / All / Pending (`contacts_view`), the "Active now"
+column with Join for running space meetings (`active_now`), and two-line DM rows with presence and status line. Their
+data goes through a read model with the data model's names (presence state, online, in_call, activity items).
 
 The user's reference is a saved page of a popular gaming chat app on its friends page (dark, "darker" variant, compact
 density, 16 px base font). Only its structure and sizes were read. No names, content, logos, icons, artwork, sounds or

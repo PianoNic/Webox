@@ -51,9 +51,17 @@ impl App {
     }
 
     pub(crate) fn messaging(&mut self, ctx: &egui::Context, t: &Th, now: f64) {
+        self.list_panel(ctx, t);
+        self.conversation_panel(ctx, t, now);
+    }
+
+    /// The space list card on the left, when the layout shows it (its width and side from the layout), with the self panel
+    /// at its foot when the layout asks for it (`space_list` variant `footer: self_panel`, Night Chat).
+    pub(crate) fn list_panel(&mut self, ctx: &egui::Context, t: &Th) {
         // The list card's width and whether it shows come from the layout (its region is the card).
         let list = self.layout.rect(crate::ui::layout::Component::SpaceList);
         let card_w = list.map_or(0.0, |r| r.width());
+        let footer = self.layout.variant(crate::ui::layout::Component::SpaceList, "footer") == "self_panel";
         if list.is_some() {
             // Card with a 4 px gap to the conversation card.
             egui::SidePanel::left("spaces").exact_width(card_w + 4.0).resizable(false).show_separator_line(false)
@@ -63,14 +71,20 @@ impl App {
                 let _ = ui.allocate_rect(card, Sense::hover());
                 let crect = card;
                 vgrad(ui.painter(), crect, L::CardRadius.get(), t.card, t.card_b); crate::ui::theme::decor::card(ui.painter(), crect, L::CardRadius.get(), true);
+                let bottom = if footer { crect.bottom() - 58.0 - 8.0 } else { crect.bottom() };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
-                    pos2(crect.left() + 8.0, crect.top() + crate::ui::theme::density::m().list_top), pos2(crect.right() - 6.0, crect.bottom()))));
+                    pos2(crect.left() + 8.0, crect.top() + crate::ui::theme::density::m().list_top), pos2(crect.right() - 6.0, bottom))));
                 c.set_min_size(c.available_size());
                 self.space_list(&mut c, t);
+                if footer { self.self_panel(ui, t, Rect::from_min_max(pos2(crect.left() + 8.0, bottom), pos2(crect.right() - 8.0, crect.bottom() - 8.0))); }
             });
         }
 
         if list.is_some() { self.list_splitter(ctx, t, card_w); }
+    }
+
+    /// The conversation (or the create-space / new-message / invite pane) in the rest of the window.
+    fn conversation_panel(&mut self, ctx: &egui::Context, t: &Th, now: f64) {
         // No right margin: the chat card reaches the window's right edge; the 4 pt gap is only between the list card and the chat card.
         egui::CentralPanel::default().frame(egui::Frame::default().inner_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: 0 })).show(ctx, |ui| {
                 ui.set_min_size(ui.available_size());
@@ -84,6 +98,29 @@ impl App {
                 else if self.selected.is_none() && super::new_message::is_open(ui.ctx()) { self.new_message_screen(ui, t, now) }
                 else if self.selected.is_none() && super::invite::is_open(ui.ctx()) { self.invite_screen(ui, t, now) }
                 else { self.conversation(ui, t, now) }
+        });
+        self.space_menus(ctx, t, now);
+    }
+
+    /// Night Chat's Contacts arrangement: the space list, the Contacts view and the "Active now" column, each where the
+    /// layout puts it.
+    pub(crate) fn contacts_views(&mut self, ctx: &egui::Context, t: &Th, now: f64) {
+        use crate::ui::layout::Component as Cp;
+        self.list_panel(ctx, t);
+        if let Some(r) = self.layout.rect(Cp::ActiveNow) {
+            egui::SidePanel::right("active-now").exact_width(r.width() + 4.0).resizable(false).show_separator_line(false)
+                .frame(egui::Frame::default().inner_margin(egui::Margin { left: 4, right: 0, top: 0, bottom: 0 })).show(ctx, |ui| {
+                let card = ui.available_rect_before_wrap();
+                let _ = ui.allocate_rect(card, Sense::hover());
+                vgrad(ui.painter(), card, L::CardRadius.get(), t.conv, t.conv_b);
+                self.active_now(ui, t, card, now);
+            });
+        }
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+            let card = ui.available_rect_before_wrap();
+            let _ = ui.allocate_rect(card, Sense::hover());
+            vgrad(ui.painter(), card, L::CardRadius.get(), t.conv, t.conv_b);
+            self.contacts_view(ui, t, card);
         });
         self.space_menus(ctx, t, now);
     }
