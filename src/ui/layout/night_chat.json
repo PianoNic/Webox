@@ -13,7 +13,7 @@
           { "size": { "min": 220, "pref": "{list.width}", "max": 420, "resizable": true },
             "when": { "not": { "key": "ui.list_hidden" } },
             "node": { "card": "list", "child": { "slot": "space_list", "variants": { "footer": "self_panel" } } } },
-          { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation", "variants": { "header": "bar" } } } } ] },
+          { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation", "variants": { "header": "bar", "messages": "cozy" } } } } ] },
         "contacts": { "split": "row", "id": "contacts-split", "gap": 4, "items": [
           { "size": { "min": 220, "pref": "{list.width}", "max": 420, "resizable": true },
             "node": { "card": "list", "child": { "slot": "space_list", "variants": { "footer": "self_panel" } } } },

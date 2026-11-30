@@ -127,6 +127,7 @@ impl App {
             let (mut prev, mut day) = (String::new(), String::new());
             let (mut prev_min, mut prev_share) = (None::<i32>, false);
             let mut prev_ms = 0i64;
+            let cozy = self.cozy_messages();
             // Kept deleted messages a plugin folds: one "N deleted messages" row per run, the run itself only when unfolded.
             let runs = rows::fold_runs(&roots, |id| replies_of.get(id).is_some_and(|r| !r.is_empty()));
             let mut folded_until = 0usize;
@@ -149,7 +150,7 @@ impl App {
                 // Grouping: same sender, within a few minutes, and not right after a share.
                 let min = minutes(&m.time);
                 let close = match (prev_ms, m.published_ms) { // 60 s window when the times are known
-                    (a, b) if a > 0 && b > 0 => grouped_in_time(a, b),
+                    (a, b) if a > 0 && b > 0 => if cozy { grouped_cozy(a, b) } else { grouped_in_time(a, b) },
                     _ => matches!((prev_min, min), (Some(a), Some(b)) if (b - a).abs() <= GROUP_MINUTES),
                 };
                 prev_ms = m.published_ms;
