@@ -19,6 +19,8 @@ pub(crate) struct Main {
     lens: Vec<Option<usize>>,
     out: Vec<Placed>,
     key: Option<(Rect, u64, [u32; 4])>,
+    /// Night Chat's layout (ui/night_chat.rs) rather than the built-in one.
+    pub(crate) night: bool,
 }
 
 impl Default for Main {
@@ -42,7 +44,7 @@ impl<K: Keys> Env for E<'_, K> {
 impl Main {
     pub(crate) fn new(compiled: Compiled) -> Main {
         let lens = compiled.lens.iter().map(|n| LENS.iter().position(|l| l == n)).collect();
-        Main { compiled, lens, out: Vec::with_capacity(16), key: None }
+        Main { compiled, lens, out: Vec::with_capacity(16), key: None, night: false }
     }
 
     /// Solves for this frame unless nothing it depends on changed. `bits` must change whenever a key the layout reads does.
@@ -78,12 +80,19 @@ impl Main {
 
 impl Main {
     /// A stand-in without nodes while the real one is borrowed for a solve (allocates nothing).
-    fn placeholder() -> Main { Main { compiled: Compiled { nodes: vec![], keys: vec![], lens: vec![] }, lens: vec![], out: vec![], key: None } }
+    fn placeholder() -> Main { Main { compiled: Compiled { nodes: vec![], keys: vec![], lens: vec![] }, lens: vec![], out: vec![], key: None, night: false } }
 }
 
 impl crate::App {
     /// Solves the main window's layout for this frame, over what the window edges leave (call after `edge_strips`).
     pub(crate) fn solve_layout(&mut self, ctx: &eframe::egui::Context) {
+        // Settings > Appearance > Layout: Night Chat or the built-in arrangement; switched only when the choice changes.
+        let night = crate::ui::night_chat::active(&self.settings);
+        if night != self.layout.night {
+            self.layout = if night { Main::new(load(crate::ui::night_chat::LAYOUT).expect("Night Chat's layout is valid (ui/night_chat.rs)").1) } else { Main::default() };
+            self.layout.night = night;
+            crate::ui::night_chat::apply_values(night);
+        }
         let area = ctx.available_rect();
         let i = Inputs { header_h: crate::ui::chrome::header_h(), rail_w: self.rail_width(ctx), list_w: self.list_card_width(ctx),
             settings_nav_w: crate::ui::settings::NAV_W };

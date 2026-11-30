@@ -342,8 +342,10 @@ impl App {
         // (calls across the plugin ABI that allocate). Again when the theme, a plugin or its settings, my name or the minute
         // changes (plugins may follow the clock), or when egui replaced the visuals (it does on a system light / dark switch);
         // high contrast follows the system colours, so it is resolved every frame.
-        let id = self.theme_id(ctx);
-        let key = (id, self.plugins.generation, (ctx.input(|i| i.time) / 60.0) as i64, self.me.name.clone());
+        // Night Chat (ui/night_chat.rs) is a dark theme with its own palette; high contrast keeps the system colours.
+        let night = crate::ui::night_chat::active(&self.settings);
+        let id = match self.theme_id(ctx) { ThemeId::HighContrast => ThemeId::HighContrast, _ if night => ThemeId::Dark, id => id };
+        let key = (id, self.plugins.generation, (ctx.input(|i| i.time) / 60.0) as i64, self.me.name.clone(), night);
         if id != ThemeId::HighContrast {
             if let Some((k, t)) = &self.theme_cache {
                 if *k == key && Some(ctx.style().visuals.selection.stroke.color) == self.theme_sel { return *t; }
@@ -357,6 +359,7 @@ impl App {
     fn resolve_theme(&mut self, ctx: &egui::Context, id: ThemeId) -> Th {
         let light_mode = !id.is_dark();
         let mut t = Th::of(id);
+        if id != ThemeId::HighContrast && crate::ui::night_chat::active(&self.settings) { crate::ui::night_chat::recolour(&mut t); }
         // Design plugins (plugin API palette) paint over the selected theme's colours.
         if let Some(p) = self.plugins.palette() {
             let set = |c: &mut Color32, v: u32| if let Some(x) = rgba(v) { *c = x };

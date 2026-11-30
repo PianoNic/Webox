@@ -111,8 +111,11 @@ impl eframe::App for App {
         crate::assets::photos::GIFS_ONLY_FOCUSED.store(self.settings["gifs_pause_unfocused"].as_bool().unwrap_or(true), std::sync::atomic::Ordering::Relaxed);
         // Darstellungsdichte (ui/theme/density.rs): read every frame, so a change applies at once
         if self.frames == 1 && self.shot.is_some() { if let Ok(v) = std::env::var("WEBOX_SHOT_DENSITY") { self.settings["density"] = json!(v); }
-            if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); } }
-        crate::ui::theme::density::set_from(&self.settings);
+            if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); }
+            // WEBOX_SHOT_NIGHT=1 renders the Night Chat theme (not saved).
+            if std::env::var("WEBOX_SHOT_NIGHT").is_ok() { self.settings[crate::ui::night_chat::KEY] = json!(crate::ui::night_chat::ID); } }
+        // Night Chat brings the compact density with it; otherwise the person's choice.
+        if crate::ui::night_chat::active(&self.settings) { crate::ui::theme::density::set(crate::ui::theme::density::Density::Compact) } else { crate::ui::theme::density::set_from(&self.settings) }
         crate::ui::widgets::note_font_atlas(ctx);
         let t = self.apply_theme(ctx);
         // Every blink of the text cursor redraws the whole window (egui has no partial redraws): it blinks while you work and
@@ -156,7 +159,7 @@ impl eframe::App for App {
         if let Some(r) = self.layout.rect(Cp::Rail) {
             let right = self.layout.at_right(Cp::Rail);
             self.rail(ctx, &t, r.width(), right);
-            if !right { self.rail_edge_button(ctx, &t); }
+            if !right && self.layout.variant(Cp::Rail, "source") == "pages" { self.rail_edge_button(ctx, &t); }
         }
         crate::ui::theme::decor::chrome(ctx); // a design plugin's flag band on the rail / stripe under the header
         // The content: the conversation (with the space list when the layout shows it), Settings, or a page (ui/page_kit.rs).
