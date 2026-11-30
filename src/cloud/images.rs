@@ -110,7 +110,7 @@ impl Session {
             match self.key(&kid).and_then(|k| jose::decrypt_dir(&k, &j.scr)).and_then(|p| parse_scr(&p)) {
                 Ok(s) => {
                     let fb = j.fallback.as_ref().and_then(|f| self.key(&kid).and_then(|k| jose::decrypt_dir(&k, f)).and_then(|p| parse_scr(&p)).ok());
-                    if let Some(f) = &fb { dbg_conn(&format!("gif job: file host {}, still host {}", s.loc.split('/').nth(2).unwrap_or("?"), f.loc.split('/').nth(2).unwrap_or("?"))); }
+                    if let Some(f) = &fb { dbg_verbose(&format!("gif job: file host {}, still host {}", s.loc.split('/').nth(2).unwrap_or("?"), f.loc.split('/').nth(2).unwrap_or("?"))); }
                     work.push((j.key, s, fb))
                 }
                 Err(e) => { failed += 1; dbg_conn(&format!("image scr failed: {}", e.chars().take(100).collect::<String>())); }
@@ -136,7 +136,8 @@ impl Session {
                     }
                 }
             }
-            dbg_conn(&format!("images: {ok} decrypted, {bad} failed"));
+            let line = format!("images: {ok} decrypted, {bad} failed");
+            if bad == 0 { dbg_verbose(&line) } else { dbg_conn(&line) }
             // The failed ones once more after a while, with growing pauses (the batch above isn't held up by them).
             for wait in RETRY_DELAYS {
                 if again.is_empty() { break }

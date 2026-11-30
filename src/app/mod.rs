@@ -35,6 +35,9 @@ impl App {
         if ui::settings::migrate(&mut app.settings, ui::chrome::now_ms()) && !a.sample && app.shot.is_none() { system::save_settings(&app.cfg, &app.settings); }
         // Sample: the Calling tab was "last seen" an hour ago, so the made-up missed call of 25 minutes ago shows the rail badge.
         if a.sample { app.settings[ui::settings::CALLS_SEEN_MS] = json!(ui::chrome::now_ms() - 3_600_000); }
+        // Crash, error and log reports (Settings > Development); never from sample / screenshot runs.
+        platform::telemetry::set_offline(a.sample || app.shot.is_some());
+        platform::telemetry::configure(&app.settings);
         app.msgx_load(); // scheduled messages saved by an earlier run
         extras::gif_extras::register(); // built-in plugin behind the GIF picker's hook (off unless switched on in Settings > Plugins)
         app.rail_wide = app.settings["rail_wide"].as_bool().unwrap_or(false);

@@ -79,6 +79,9 @@ arboard = { version = "3", default-features = false, features = ["image-data"] }
 aes = "0.8"
 ctr = "0.9"
 ghash = "0.5"
+# Crash and error reports to a Sentry-compatible server (GlitchTip), src/platform/telemetry.rs. No HTTP stack of its own: the
+# transport posts through the ureq agent above (shared trust store and proxy). Off until switched on in Settings > Development.
+sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "logs"] }
 
 # Embedded in-window sign-in. Each OS pulls only its own native webview (kept out of the
 # lean path, behind per-target deps). No tauri / wry / tao anywhere.

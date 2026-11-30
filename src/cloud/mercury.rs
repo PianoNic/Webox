@@ -117,7 +117,7 @@ fn handle<S: std::io::Read + std::io::Write>(t: &str, sock: &mut tungstenite::We
         return Flow::Go;
     }
     let event = v["data"]["eventType"].as_str().unwrap_or("");
-    dbg_conn(&format!("mercury msg type={} event={event}", v["type"]));
+    dbg_verbose(&format!("mercury: {}", if event.is_empty() { v["type"].as_str().unwrap_or("message without a type") } else { event }));
     match event {
         // The socket counts as up once one of these arrives.
         "mercury.buffer_state" | "mercury.registration_status" => {

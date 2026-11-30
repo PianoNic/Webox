@@ -13,12 +13,14 @@ pub(crate) enum Page {
     Privacy, Messaging, Meetings, MeetJoin, MeetLayout, MeetLobby, Calling, CallDock, CallBlock, Devices, Accessories,
     /// Customize the interface: show / hide / order UI elements (ui/customize.rs); took over the rail part of "App sidebar".
     Customize,
+    /// Webox only: crash, error and log reports to GlitchTip (dev_page.rs).
+    Development,
     /// Webox only: the installed plugins.
     Plugins,
 }
 
 /// (page, English title (translated with `tr` when drawn), icon, depth) in display order.
-pub(crate) const NAV: [(Page, &str, &str, u8); 25] = [
+pub(crate) const NAV: [(Page, &str, &str, u8); 26] = [
     (Page::General, "General", "settings-regular", 0),
     (Page::Audio, "Audio", "speaker-regular", 0),
     (Page::SmartAudio, "Smart Audio", "audio-enhancement-regular", 1),
@@ -43,6 +45,7 @@ pub(crate) const NAV: [(Page, &str, &str, u8); 25] = [
     (Page::CallBlock, "Block List", "", 1),
     (Page::Devices, "Devices", "devices-regular", 0),
     (Page::Accessories, "Accessories", "headset-regular", 0),
+    (Page::Development, "Development", "tools-regular", 0), // Webox only
     (Page::Plugins, "Plugins", "integrations-regular", 0), // Webox only, after the Webex entries
 ];
 
@@ -65,7 +68,7 @@ pub(crate) fn by_name(s: &str) -> Option<Page> {
         "notifmeetings" => Page::NotifMeetings, "appearance" => Page::Appearance, "accessibility" => Page::Accessibility, "shortcuts" => Page::Shortcuts,
         "privacy" => Page::Privacy, "messaging" => Page::Messaging, "meetings" => Page::Meetings, "join" => Page::MeetJoin, "layout" => Page::MeetLayout,
         "lobby" => Page::MeetLobby, "calling" => Page::Calling, "dock" => Page::CallDock, "block" => Page::CallBlock, "devices" => Page::Devices,
-        "accessories" => Page::Accessories, "customize" | "sidebar" => Page::Customize, "plugins" => Page::Plugins, _ => return None,
+        "accessories" => Page::Accessories, "customize" | "sidebar" => Page::Customize, "plugins" => Page::Plugins, "development" | "dev" => Page::Development, _ => return None,
     })
 }
 
@@ -146,6 +149,8 @@ pub(crate) const INDEX: &[(Page, &str, &str)] = &[
     (Page::Customize, "Top bar", "Hide search, +, Connect to a device, AI Assistant"),
     (Page::Customize, "Space tabs", "Hide People, Content, Meetings, +Apps"),
     (Page::Customize, "Message actions", "Reactions, Edit, Reply, Forward on hover"),
+    (Page::Development, "Error reporting", "Send crashes, errors and logs to GlitchTip / Sentry"),
+    (Page::Development, "DSN", "GlitchTip / Sentry project address"),
     (Page::Plugins, "Plugins", "Turn installed plugins on or off"),
     (Page::Plugins, "Design plugins", "Override the colors of the chosen theme"),
     (Page::Plugins, "Plugin folder", "Reload plugins, open folder"),

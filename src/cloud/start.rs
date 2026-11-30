@@ -23,7 +23,9 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
         let kms_loop = kms_tx.clone();
         let mut s = Session { hist: Default::default(), space_cover_urls: Default::default(), space_covers_done: Default::default(), full_desc: Default::default(), read_marks: Default::default(), covers_done: Default::default(), oracle_done: false, img_jobs: vec![], images_done: Default::default(), uuids: HashMap::new(), avatars_done: Default::default(), my_email: String::new(), kms_loop, kms_token, agent, token, svc: defaults(), device: String::new(), user: String::new(),
             kms: None, keys: HashMap::new(), kms_rx, spaces: HashMap::new(), out: out.clone(), cover: String::new(), calls: Default::default(), keep: Default::default(), live: Default::default(), extra: Default::default(), typing: Default::default(), subs: Default::default() };
-        if let Err(e) = s.connect(device, job_tx, kms_tx, gen) { dbg_conn(&format!("CONNECT FAILED: {e}")); let _ = out.send(Resp::AuthFailed(e)); return; }
+        let trace = crate::platform::telemetry::transaction("connect", "cloud.connect");
+        if let Err(e) = s.connect(device, job_tx, kms_tx, gen) { trace.failed(&e); dbg_conn(&format!("CONNECT FAILED: {e}")); crate::platform::telemetry::error(&format!("connect failed: {e}")); let _ = out.send(Resp::AuthFailed(e)); return; }
+        drop(trace);
         dbg_conn("connected, entering job loop");
         // A timed loop: periodic work (presence renewal) and the end of a replaced session.
         let renew_ms = PRESENCE_RENEW_SECS as i64 * 1000;
@@ -42,13 +44,15 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
             s.list_reload_due(); // a team / archive change elsewhere: one debounced list reload (cloud/live_list/)
             if Instant::now() >= loci_at {
                 loci_at = Instant::now() + loci_every;
-                if let Err(e) = s.meetings() { dbg_conn(&format!("meetings poll failed: {}", http_status(&e).map_or("transport".into(), |c| c.to_string()))); }
+                let trace = crate::platform::telemetry::transaction("poll meetings", "cloud.request");
+                if let Err(e) = s.meetings() { trace.failed(&e); dbg_conn(&format!("meetings poll failed: {}", http_status(&e).map_or("transport".into(), |c| c.to_string()))); }
             }
             // Presence renewal on its own clock: checked on every turn, not only when the queue was idle for a second (a busy
             // session starved it for hours). Contacts whose subscription lapsed or was dropped are subscribed with `refresh`,
             // which makes the server push their current state again (cloud/people/subs.rs).
             if presence_renew_due(renew_presence, keepalive_now()) {
                 renew_presence = keepalive_now() + renew_ms;
+                let _trace = crate::platform::telemetry::transaction("renew presence subscriptions", "cloud.request");
                 let mut want = s.presence_people();
                 want.extend(s.extra_people()); // people followed outside the spaces (cloud/presence_sub.rs)
                 s.subscribe_presence(&want);
@@ -62,6 +66,8 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 Err(_) => break,
             };
             let user = super::report::user_started(&job);
+            let (name, op) = super::report::job_name(&job);
+            let trace = crate::platform::telemetry::transaction(&name, op);
             let r = match job {
                 Job::Ui(Req::Token { access, kms }) => { s.renew_token(access, kms); Ok(()) }
                 // Back after a reconnect (sleep, network): statuses changed meanwhile without an event. Like the desktop client
@@ -118,8 +124,10 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
             };
             // background failures only reach the debug log; the user's own actions get a short message (report.rs)
             if let Err(e) = r {
+                trace.failed(&e);
                 let (ui, log) = super::report::report(user, &e);
                 dbg_conn(&log);
+                if ui.is_some() { crate::platform::telemetry::warning(&log); } // a failed action the user started
                 if let Some(m) = ui { if out.send(Resp::Error(m)).is_err() { break; } }
             }
         }
@@ -145,6 +153,16 @@ pub fn debug_log_enabled() -> bool {
 /// `~/Library/Application Support/WebOx`), only when `WEBOX_DEBUG_LOG=1` (off by default). Each line starts with the
 /// UTC time of day (hh:mm:ss.mmm).
 pub fn dbg_conn(s: &str) {
+    use crate::platform::telemetry as t;
+    dbg_line(if t::enabled() { t::classify(s) } else { t::Lvl::Info }, s) // the level only matters when reporting is on
+}
+
+/// A chatty `dbg_conn` line (every live event, every image batch): written the same way, but only sent to GlitchTip as a
+/// log when its level is set to Debug.
+pub fn dbg_verbose(s: &str) { dbg_line(crate::platform::telemetry::Lvl::Debug, s) }
+
+fn dbg_line(lvl: crate::platform::telemetry::Lvl, s: &str) {
+    crate::platform::telemetry::note_at(lvl, s); // a log + breadcrumb in GlitchTip (when reporting is on)
     // call events also go to the always-on call log (call_log.rs), with or without the debug log
     if s.starts_with("call:") { crate::cloud::call_log::write(s); }
     if !debug_log_enabled() { return; }
