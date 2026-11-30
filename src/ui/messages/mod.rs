@@ -179,3 +179,5 @@ mod ctx_menu;
 pub(crate) use ctx_menu::{plugin_entries, tidy as tidy_menu};
 mod reactors;
 mod who_reacted;
+mod markdown_view;
+pub(crate) use markdown_view::markdown_view;

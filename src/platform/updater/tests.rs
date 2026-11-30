@@ -70,7 +70,7 @@ fn parse_release() {
     assert_eq!(r.version.to_string(), "0.3.0");
     assert_eq!(r.assets[0].size, 42);
     assert!(r.page.ends_with("v0.3.0"));
-    assert_eq!(release::excerpt(&r.notes, 10, 500), "Features\n• Added a thing\n• Fixed another");
+    assert_eq!(r.notes, "## Features\n- Added a thing\n- Fixed another");
     assert!(release::parse(&j.replace(r#""draft":false"#, r#""draft":true"#)).unwrap().is_none());
     assert!(release::parse(&j.replace(r#""prerelease":false"#, r#""prerelease":true"#)).unwrap().is_none());
     assert!(release::parse("not json").is_err());

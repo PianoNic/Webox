@@ -60,7 +60,10 @@ fn set(f: impl FnOnce(&mut Status)) { if let Ok(mut s) = STATE.lock() { f(&mut s
 
 /// Screenshot runs (`WEBOX_SHOT_UPDATE`): a made-up release 99.0.0, found or half downloaded. Never touches the network.
 pub fn sample(downloading: bool) {
-    let notes = "## New\n- Example: faster search\n- Example: new keyboard shortcuts\n## Fixed\n- Example: showing pictures".to_string();
+    // Shaped like a release-drafter body (.github/release-drafter.yml), so the dialog shows its markdown rendering.
+    let notes = "## What's Changed\n\n### 🚀 Features\n\n- Example: **faster** search @someone (#12)\n- Example: new keyboard shortcuts @someone (#13)\n\n\
+        ### 🐛 Bug Fixes\n\n- Example: showing \\_underscored\\_ and `code` file names @someone (#14)\n\n\
+        **Full Changelog**: https://github.com/PianoNic/Webox/compare/v98.0.0...v99.0.0".to_string();
     let assets = ["webox-99.0.0-windows-x64.zip", "webox-99.0.0-linux-x86_64.tar.gz"].iter()
         .map(|n| release::Asset { name: n.to_string(), url: format!("https://github.com/PianoNic/Webox/releases/download/v99.0.0/{n}"), size: 0 }).collect();
     let rel = Release { version: semver::Version::new(99, 0, 0), notes, page: release::RELEASES_PAGE.into(), assets };

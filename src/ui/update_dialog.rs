@@ -9,6 +9,8 @@ pub(crate) const KEY: &str = super::app_dialogs::UPDATES;
 const STARTED: &str = "updates-started";
 /// The rail button's colour (green; the theme has no token of its own for it).
 const GREEN: Color32 = hex(0x27A17A);
+/// The release notes scroll beyond this height.
+const NOTES_MAX_H: f32 = 280.0;
 
 impl App {
     fn in_call(&self) -> bool { self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none()) }
@@ -61,14 +63,13 @@ impl App {
             if matches!(s.phase, Phase::Idle | Phase::UpToDate | Phase::Failed(_)) && self.shot.is_none() { updater::check(false); }
         }
         let version = s.release.as_ref().map(|r| r.version.to_string()).unwrap_or_default();
-        let notes = s.release.as_ref().map(|r| updater::release::excerpt(&r.notes, 8, 420)).unwrap_or_default();
+        let notes = s.release.as_ref().map(|r| r.notes.trim().to_string()).unwrap_or_default();
         let page = s.release.as_ref().map(|r| r.page.clone()).unwrap_or_else(|| updater::release::RELEASES_PAGE.into());
         let can_install = updater::self_update() && s.release.as_ref().is_some_and(|r|
             updater::release::platform_asset(&r.assets, std::env::consts::OS, std::env::consts::ARCH).is_some());
         #[cfg(target_os = "macos")]
         let can_install = can_install && std::env::current_exe().ok().and_then(|e| updater::macos::bundle_of(&e)).is_some();
         let news = tr("Great news! There's an update available.");
-        let with_notes = |head: &str| if notes.is_empty() { head.to_string() } else { format!("{head}\n\n{notes}") };
         let close = Button::primary("close", tr("Close"));
         let (head, info, buttons): (String, String, Vec<Button>) = match &s.phase {
             _ if in_call && s.phase != Phase::Ready => (tr("Check for updates").into(),
@@ -76,14 +77,14 @@ impl App {
             Phase::Idle | Phase::Checking => (tr("Check for updates").into(), tr("Checking for updates...").into(), vec![close]),
             Phase::UpToDate => (tr("You're up to date").into(),
                 crate::trq!("You're on the latest version ({{0}}).", updater::VERSION), vec![close]),
-            Phase::Available if can_install => (crate::trq!("Version %1 is available", version), with_notes(news),
+            Phase::Available if can_install => (crate::trq!("Version %1 is available", version), news.into(),
                 vec![Button::secondary("later", tr("Later")), Button::primary("install", tr("Update now"))]),
             // macOS outside Webox.app (`cargo run`): nothing to replace, the download page instead.
             Phase::Available if cfg!(target_os = "macos") => (crate::trq!("Version %1 is available", version),
-                format!("{}\n\n{}", with_notes(news), tr("Download Webox.app from the release page on GitHub and replace the old app.")),
+                format!("{}\n\n{}", news, tr("Download Webox.app from the release page on GitHub and replace the old app.")),
                 vec![Button::secondary("page", tr("Download")), close]),
             Phase::Available => (crate::trq!("Version %1 is available", version),
-                format!("{}\n\n{}", with_notes(news), tr("Packages from Nix or your distribution are updated by the system update.")),
+                format!("{}\n\n{}", news, tr("Packages from Nix or your distribution are updated by the system update.")),
                 vec![Button::secondary("page", tr("Release notes")), close]),
             Phase::Downloading | Phase::Installing => (crate::trq!("Installing version %1", version), String::new(), vec![Button::secondary("later", tr("Hide"))]),
             Phase::Ready => (crate::trq!("Version %1 is installed", version),
@@ -108,7 +109,17 @@ impl App {
             ui.label(RichText::new(text).size(13.0).color(t.text2));
             if self.shot.is_none() { ui.ctx().request_repaint_after(std::time::Duration::from_millis(250)); }
         };
-        let res = menu::webex_dialog(ctx, t, KEY, &head, &info, if busy { Some(&mut progress) } else { None }, &buttons);
+        // The release notes (markdown, drawn like a chat message) under the text while an update is offered; they scroll so a
+        // long changelog keeps the buttons on screen.
+        let icons = &mut self.icons;
+        let mut release_notes = |ui: &mut egui::Ui| {
+            egui::ScrollArea::vertical().max_height(NOTES_MAX_H).auto_shrink([false, true]).show(ui, |ui| {
+                crate::ui::messages::markdown_view(ui, t, icons, &notes);
+            });
+        };
+        let show_notes = s.phase == Phase::Available && !in_call && !notes.is_empty();
+        let content: Option<&mut dyn FnMut(&mut egui::Ui)> = if busy { Some(&mut progress) } else if show_notes { Some(&mut release_notes) } else { None };
+        let res = menu::webex_dialog(ctx, t, KEY, &head, &info, content, &buttons);
         match res.as_deref() {
             Some("install") if !in_call && self.shot.is_none() => updater::install(),
             Some("install") => {}
