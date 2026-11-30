@@ -250,7 +250,7 @@ Not registered	Nicht registriert
 Not set.	Nicht gesetzt.
 Not signed in	Nicht angemeldet
 Notification before a meeting starts	Benachrichtigung vor Meeting-Beginn
-Once a day. Updates are only shown, not installed automatically.	Einmal am Tag. Updates werden nur angezeigt, nicht automatisch installiert.
+Once a day. Updates are only shown, except for plugins set to update automatically (Installed).	Einmal am Tag. Updates werden nur angezeigt, außer bei Plugins, die sich automatisch aktualisieren (Installiert).
 One or more services are inaccessible	Mindestens ein Dienst ist nicht verfügbar
 Only add repositories you trust: they can deliver any code.	Fügen Sie nur Repositories hinzu, denen Sie vertrauen: Sie können beliebigen Code ausliefern.
 Only play GIFs while Webox is the active window	GIFs nur abspielen, wenn Webox das aktive Fenster ist
@@ -413,6 +413,8 @@ Typing writes into the message box automatically	Beim Tippen automatisch ins Nac
 unknown	unbekannt
 Update failed	Update fehlgeschlagen
 Update to v%1	Aktualisieren auf v%1
+Update all (%1)	Alle aktualisieren (%1)
+Update automatically	Automatisch aktualisieren
 Urgent	Dringend
 Use my default join options	Meine standardmäßigen Beitrittsoptionen verwenden
 Use my last join options	Meine letzten Beitrittsoptionen verwenden

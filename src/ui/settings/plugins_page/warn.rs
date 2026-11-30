@@ -62,8 +62,13 @@ impl App {
         });
         if m.should_close() && answer.is_none() { answer = Some(false); }
         match answer {
-            Some(true) => { s.confirm = None; self.repos.confirm_warning(); self.start_install(a, now); }
-            Some(false) => s.confirm = None,
+            Some(true) => {
+                s.confirm = None;
+                self.repos.confirm_warning();
+                if !self.stale(&a) { self.start_install(a, now); }
+                self.next_queued(s, now);
+            }
+            Some(false) => { s.confirm = None; self.next_queued(s, now); }
             None => {}
         }
     }
