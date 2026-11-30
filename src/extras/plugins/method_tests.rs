@@ -138,6 +138,29 @@ fn ui_dispatch_queues_known_actions_and_refuses_the_rest() {
 }
 
 #[test]
+fn ui_view_set_compiles_once_and_keeps_at_most_sixteen_views() {
+    let (p, dir) = load_in_process::<Reader>(6);
+    let key = p.list.last().unwrap().key.clone();
+    let tree = json!({ "row": [{ "text": "Busy" }, { "text": "DND", "event": "toggle-dnd", "fill": "accent", "radius": 8, "pad": [8, 4] }], "gap": 8 });
+    assert_eq!(call(&p, "ui.view.set", json!({ "id": "status", "tree": tree })), json!({}));
+    assert!(p.view(&key, "status").is_some());
+    // every finding with its path; nothing replaced
+    let e = call(&p, "ui.view.set", json!({ "id": "status", "tree": { "row": [{ "text": 1 }, { "spin": {} }] } }));
+    let msg = e["error"].as_str().unwrap();
+    assert!(msg.contains("tree.row.text: expected a text") || msg.contains("tree.row[0].text: expected a text"), "{msg}");
+    assert!(msg.contains("tree.row[1]: expected one of"), "{msg}");
+    assert!(call(&p, "ui.view.set", json!({ "id": "bad id!", "tree": tree })).get("error").is_some());
+    for i in 1..16 { assert_eq!(call(&p, "ui.view.set", json!({ "id": format!("v{i}"), "tree": { "text": "x" } })), json!({})); }
+    assert!(call(&p, "ui.view.set", json!({ "id": "v16", "tree": { "text": "x" } }))["error"].as_str().unwrap().contains("at most 16"));
+    assert_eq!(call(&p, "ui.view.clear", json!({ "id": "status" })), json!({}));
+    assert!(p.view(&key, "status").is_none());
+    assert_eq!(call(&p, "ui.view.clear", json!({})), json!({}));
+    assert!(p.view(&key, "v1").is_none());
+    drop(p);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn ui_confirm_waits_for_the_answer_and_never_blocks_the_ui_thread() {
     let (p, dir) = load_in_process::<Reader>(6);
     // On the window's thread (here: the thread that made `Plugins`) it would wait for itself: refused at once.

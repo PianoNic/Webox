@@ -194,6 +194,8 @@ macro_rules! th {
         impl Th {
             pub(crate) fn of(id: ThemeId) -> Th { Th { id, light: !id.is_dark(), $($f: tok_id(id, { const I: TokenId = TokenId::of($tok); I }),)* } }
         }
+        /// Every colour field by name, for declarative views (ui/view/): `"text1"`, `"sep"`, ...
+        pub(crate) const ROLES: &[(&str, fn(&Th) -> Color32)] = &[$((stringify!($f), |t: &Th| t.$f),)*];
         /// (field, token) of every colour field, for the tests.
         #[cfg(test)]
         pub(crate) const FIELDS: &[(&str, &str)] = &[$((stringify!($f), $tok),)*];

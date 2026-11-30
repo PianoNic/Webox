@@ -11,6 +11,7 @@ pub mod view;
 pub mod confirm;
 pub mod dialog;
 pub mod i18n;
+pub mod ui_views;
 use settings::push_settings;
 use collabhost_plugin_api::{cs, unpack_contract, Accents, Decor, HostApi, Palette, PluginVTable, ThemeInfo, ABI_VERSION, CONTRACT_SYMBOL, ENTRY_SYMBOL};
 use serde_json::{Map, Value};
@@ -59,7 +60,9 @@ struct Ctx { plugin: String, name: String, out: Arc<Mutex<Outbox>>, data: Arc<Mu
     /// The plugin's translations (`i18n.strings`), applied to its toasts and dialogs.
     strings: i18n::Strings,
     /// The data API's store (`data.*` methods), and whether the plugin listens to `data.changed`.
-    hub: crate::extras::data::Hub, hub_events: bool }
+    hub: crate::extras::data::Hub, hub_events: bool,
+    /// Declarative views (`ui.view.set`), shared with the window.
+    views: ui_views::Shared }
 
 /// `reactions.show_avatars`: small round avatars of the people who reacted, drawn after each reaction chip's count
 /// (ui/messages/who_reacted.rs). Off until an enabled plugin turns it on.
@@ -194,6 +197,10 @@ pub struct Plugins {
     i18n_gen: u64,
     /// The data API's store (extras/data/): filled by the window only while a plugin uses it.
     pub hub: crate::extras::data::Hub,
+    /// The plugins' declarative views (`ui.view.set`, plugins/ui_views.rs).
+    pub views: ui_views::Shared,
+    /// The plugin views drawn in the last frame (for `ui.view.shown`).
+    shown: HashSet<(String, String)>,
     /// Bumped whenever a plugin is loaded, unloaded, switched or its settings change: what the plugins answer for the theme
     /// (palette, accents, decorations) is resolved again only then (`App::apply_theme`).
     pub(crate) generation: u64,
@@ -342,6 +349,11 @@ const METHODS: &[(&str, u32, Method)] = &[
     // read-only dialog of rich-text tabs (spans as in `message.keep`), optionally with a switch to each tab's `alt` text. Does
     // not block (fine on the UI thread); a new one replaces the one shown.
     ("ui.dialog", 1, dialog::ui_dialog),
+    // `{"id", "tree"}`: a declarative view (docs/plugins.md, "Views"), compiled once; drawn where a layout places
+    // `{"view": "<plugin key>/<id>"}`. Answers `{}` or `{"error"}` with every finding and its JSON path. Any thread.
+    ("ui.view.set", 1, ui_views::set),
+    // `{"id"}`: removes that view; `{}` all of the plugin's views.
+    ("ui.view.clear", 1, ui_views::clear),
     // `{}` -> `{"lang", "fallbacks"}`: the active language, as the `i18n.strings` event sends it (plugins/i18n.rs).
     (i18n::METHOD, 1, |_, _| i18n::language()),
     // The data API (extras/data/, docs/plugins.md "Data API"). `{}` -> the model description.
@@ -422,6 +434,11 @@ const EVENTS: &[(&str, u32)] = &[
     // "from", "to"}` or `{"op": "reset"}`. Sent after the frame's work, at most 10 per second per subscription. UI thread.
     // Listing it switches the data store on from the plugin's start.
     (crate::extras::data::EVENT, 1),
+    // A button of one of the plugin's views was clicked (its `"event"`). Payload: `{"view", "id"}`. The plugin may answer with
+    // nothing and set a new view or dispatch an action. UI thread.
+    ("ui.action", 1),
+    // One of the plugin's views appeared on screen or went. Payload: `{"id", "visible"}`, so hidden views need no work. UI thread.
+    ("ui.view.shown", 1),
 ];
 /// `host.capabilities`: every method and event with its version, as one flat object.
 fn capabilities() -> Value {
@@ -475,7 +492,7 @@ impl Plugins {
         let mut p = Plugins { dirs, list: vec![], out: Default::default(), install_root, data: Arc::new(Mutex::new(read_json(&data_file))),
             state_file: config.join("plugins.json"), data_file, settings_store: ps::Store::new(config), recent: Default::default(), seen: Default::default(),
             kept: Default::default(), fired: Default::default(), view: Default::default(), fed: false, confirms: Default::default(),
-            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), generation: 0 };
+            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), shown: HashSet::new(), generation: 0 };
         store::clean(&p.install_root);
         p.rescan();
         p
@@ -489,7 +506,7 @@ impl Plugins {
 
     pub fn rescan(&mut self) {
         self.generation += 1;
-        for e in &mut self.list { self.hub.forget(&e.key); unload(e) }
+        for e in &mut self.list { self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(e) }
         self.list.clear();
         let state = read_json(&self.state_file);
         let ext = std::env::consts::DLL_EXTENSION;
@@ -584,7 +601,7 @@ impl Plugins {
         let name = if e.name.trim().is_empty() { key.to_string() } else { e.name.clone() };
         let ctx = Box::new(Ctx { plugin: key.to_string(), name, out: self.out.clone(), data: self.data.clone(), data_file: self.data_file.clone(),
             settings: e.settings.values.clone(), recent: self.recent.clone(), kept: self.kept.clone(), view: self.view.clone(), confirms: self.confirms.clone(),
-            ui_thread: Some(self.ui_thread), avatars: Mutex::new(None), strings: e.labels.strings.clone(), hub: self.hub.clone(),
+            ui_thread: Some(self.ui_thread), avatars: Mutex::new(None), strings: e.labels.strings.clone(), hub: self.hub.clone(), views: self.views.clone(),
             hub_events: events(v, minor).iter().any(|x| x == crate::extras::data::EVENT) });
         let host = Box::new(HostApi { ctx: &*ctx as *const Ctx as Ptr, toast: Some(h_toast), send: Some(h_send), log: Some(h_log),
             data_get: Some(h_get), data_set: Some(h_set), free_str: Some(h_free), settings_get: Some(h_settings),
@@ -616,7 +633,7 @@ impl Plugins {
             if on && !e.enabled { push_settings(l, &e.settings); (l.c.start)(l.inst, &*l.host) } else if !on && e.enabled { crate::media::camera::hook::release(&e.key); l.stop() }
         }
         e.enabled = on && (e.loaded.is_some() || e.builtin);
-        if self.list[i].enabled { self.note_data_user(&self.list[i]); } else { self.hub.forget(&self.list[i].key); }
+        if self.list[i].enabled { self.note_data_user(&self.list[i]); } else { self.hub.forget(&self.list[i].key); lock(&self.views).forget(&self.list[i].key); }
         self.save_state();
         self.drop_kept_unless_logging();
     }
@@ -656,7 +673,7 @@ impl Plugins {
         }
         let old_i = self.list.iter().position(|e| e.source.as_ref().is_some_and(|s| s.pkg == inst.pkg));
         let enabled = old_i.map_or(true, |i| self.list[i].enabled || self.list[i].error.is_some());
-        let old = old_i.map(|i| { let mut e = self.list.remove(i); self.hub.forget(&e.key); unload(&mut e); e.source.unwrap() });
+        let old = old_i.map(|i| { let mut e = self.list.remove(i); self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(&mut e); e.source.unwrap() });
         let reload_old = |me: &mut Self| if let Some(o) = &old {
             let mut e = Self::entry(store::path_of(&me.install_root, o), &o.pkg, &Map::new(), Some(o.clone()));
             e.enabled = enabled;
@@ -687,6 +704,7 @@ impl Plugins {
         let i = self.list.iter().position(|e| e.source.as_ref().is_some_and(|s| s.pkg == pkg)).ok_or_else(|| crate::trq!("not installed").into_owned())?;
         let mut e = self.list.remove(i);
         self.hub.forget(&e.key);
+        lock(&self.views).forget(&e.key);
         unload(&mut e);
         self.drop_kept_unless_logging();
         store::remove(&self.install_root, pkg)?;
@@ -749,6 +767,26 @@ impl Plugins {
         if let Some(l) = e.loaded.as_ref().filter(|_| e.enabled) {
             if l.c.on_event.is_some() && l.events.iter().any(|x| x == crate::extras::data::EVENT) { self.hub.use_by(&e.key); }
         }
+    }
+
+    /// The view `id` of the enabled plugin `key`, if it set one (`ui.view.set`).
+    pub fn view(&self, key: &str, id: &str) -> Option<Arc<crate::ui::view::Node>> { self.is_enabled(key).then(|| lock(&self.views).get(key, id)).flatten() }
+
+    /// `ui.action`: a button with `"event": id` of the plugin's view `view` was clicked. Sent to that plugin only.
+    pub fn view_action(&self, key: &str, view: &str, id: &str) {
+        let Some(l) = self.list.iter().filter(|e| e.enabled && e.key == key).find_map(|e| e.loaded.as_ref()) else { return };
+        l.event("ui.action", &serde_json::json!({ "view": view, "id": id }).to_string());
+    }
+
+    /// The plugin views drawn this frame, (key, id): `ui.view.shown` goes to the plugins whose views appeared or went.
+    pub fn views_shown(&mut self, now: HashSet<(String, String)>) {
+        if now == self.shown { return; }
+        for (k, v, on) in self.shown.difference(&now).map(|x| (x, false)).chain(now.difference(&self.shown).map(|x| (x, true))).map(|((k, v), on)| (k, v, on)) {
+            if let Some(l) = self.list.iter().filter(|e| e.enabled && &e.key == k).find_map(|e| e.loaded.as_ref()) {
+                l.event("ui.view.shown", &serde_json::json!({ "id": v, "visible": on }).to_string());
+            }
+        }
+        self.shown = now;
     }
 
     /// Delivers `data.changed` payloads (plugin key, JSON) to their enabled plugins.
@@ -898,7 +936,7 @@ fn unload(e: &mut Entry) {
     }
 }
 
-impl Drop for Plugins { fn drop(&mut self) { for e in &mut self.list { self.hub.forget(&e.key); unload(e) } } }
+impl Drop for Plugins { fn drop(&mut self) { for e in &mut self.list { self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(e) } } }
 
 #[cfg(test)]
 mod e2e;
@@ -1005,7 +1043,7 @@ pub(super) mod tests {
         use std::ffi::CStr;
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: Default::default(), data: Default::default(), data_file: Default::default(),
             settings: std::sync::Arc::new(std::sync::Mutex::new(serde_json::json!({ "x": true }).as_object().unwrap().clone())), recent: Default::default(), kept: Default::default(),
-            view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false };
+            view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, views: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |m: &str, j: &str| {
             let (m, j) = (collabhost_plugin_api::cs(m), collabhost_plugin_api::cs(j));
@@ -1080,7 +1118,7 @@ pub(super) mod tests {
         let notice = crate::cloud::Message { notice: "Anna joined".into(), ..Default::default() };
         p.note_space("s1", &[msg("Anna", false, "one"), notice, msg("Me", true, "two"), msg("Anna", false, "three")]);
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: p.out.clone(), data: Default::default(), data_file: Default::default(), settings: Default::default(), recent: p.recent.clone(), kept: Default::default(),
-            view: p.view.clone(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false };
+            view: p.view.clone(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, views: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |m: &str, j: serde_json::Value| {
             let (m, j) = (collabhost_plugin_api::cs(m), collabhost_plugin_api::cs(&j.to_string()));
@@ -1261,7 +1299,7 @@ pub(super) mod tests {
         let dir = std::env::temp_dir().join(format!("collabhost-keep-{}", std::process::id()));
         let p = super::Plugins::with_root(&dir, dir.join("installed"));
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: p.out.clone(), data: Default::default(), data_file: Default::default(), settings: Default::default(),
-            recent: p.recent.clone(), kept: p.kept.clone(), view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false };
+            recent: p.recent.clone(), kept: p.kept.clone(), view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, views: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |j: serde_json::Value| {
             let (m, j) = (collabhost_plugin_api::cs("message.keep"), collabhost_plugin_api::cs(&j.to_string()));

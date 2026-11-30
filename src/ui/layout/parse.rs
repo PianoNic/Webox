@@ -111,6 +111,14 @@ impl P {
             }
             return Some(Node::Slot { component, variants });
         }
+        if let Some(v) = o.get("view") {
+            self.known(o, path, &["view"]);
+            // A plugin's view: "<plugin key>/<view id>".
+            match v.as_str().and_then(|s| s.split_once('/')) {
+                Some((k, id)) if !k.is_empty() && !id.is_empty() => return Some(Node::View(v.as_str().unwrap_or_default().to_string())),
+                _ => { self.err(&format!("{path}.view"), "expected \"<plugin key>/<view id>\"".into()); return None }
+            }
+        }
         if let Some(side) = o.get("dock") {
             self.known(o, path, &["dock", "id", "size", "child", "rest"]);
             let side = match side.as_str() {
@@ -169,7 +177,7 @@ impl P {
             let style = st.as_str().unwrap_or_default().to_string();
             return self.need(o, "child", path).map(|c| Node::Card { style, child: Box::new(c) });
         }
-        self.err(path, "expected slot, dock, split, stack, switch or card".into());
+        self.err(path, "expected slot, view, dock, split, stack, switch or card".into());
         None
     }
     fn need(&mut self, o: &serde_json::Map<String, Value>, k: &str, path: &str) -> Option<Node> {

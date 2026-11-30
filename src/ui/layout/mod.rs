@@ -144,6 +144,8 @@ pub(crate) enum Node {
     Card { style: String, child: Box<Node> },
     /// A component.
     Slot { component: Component, variants: Vec<(String, String)> },
+    /// A declarative view (ui/view/): a plugin's, by `<plugin key>/<view id>`.
+    View(String),
 }
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct SplitItem { pub size: Size, pub when: Option<Cond>, pub node: Node }
@@ -200,7 +202,7 @@ fn walk(n: &Node, path: &str, f: &mut impl FnMut(&Node, &str)) {
             if let Some(d) = default { walk(d, &format!("{path}.cases.*"), f) }
         }
         Node::Card { child, .. } => walk(child, &format!("{path}.child"), f),
-        Node::Slot { .. } => {}
+        Node::Slot { .. } | Node::View(_) => {}
     }
 }
 
@@ -232,6 +234,8 @@ enum CNode {
     Card { child: usize },
     /// A component and its variant choices (validated, so the values point into the contract's option lists).
     Slot { component: Component, variants: Vec<(&'static str, &'static str)> },
+    /// A view, by its index in `Compiled::views`.
+    View(u32),
 }
 
 /// A compiled layout: nodes by index (0 is the root), the state keys and named lengths it reads.
@@ -241,6 +245,8 @@ pub(crate) struct Compiled {
     pub keys: Vec<String>,
     /// Named lengths, in the order `Env::len` is asked.
     pub lens: Vec<String>,
+    /// The views it places, by name.
+    pub views: Vec<String>,
 }
 
 /// A visible leaf of a solve: a component in its rect, or a card's rect (painted before what it holds).
@@ -249,10 +255,12 @@ pub(crate) enum Placed {
     /// A component in its rect, with the index of the node that placed it (for its variants, [`Compiled::variant`]).
     Component(Component, Rect, u32),
     Card(Rect),
+    /// A view (its index in `Compiled::views`) in its rect.
+    View(u32, Rect),
 }
 
 pub(crate) fn compile(l: &Layout) -> Compiled {
-    let mut c = Compiled { nodes: vec![], keys: vec![], lens: vec![] };
+    let mut c = Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![] };
     c.add(&l.main);
     c
 }
@@ -294,6 +302,7 @@ impl Compiled {
                 CNode::Switch { on, cases, default }
             }
             Node::Card { child, .. } => CNode::Card { child: self.add(child) },
+            Node::View(name) => CNode::View(Self::intern(&mut self.views, name) as u32),
             Node::Slot { component, variants } => CNode::Slot { component: *component, variants: variants.iter().filter_map(|(k, v)| {
                 component.variants().iter().find(|(id, _)| id == k).and_then(|(id, opts)| opts.iter().find(|o| *o == v).map(|o| (*id, *o)))
             }).collect() },
@@ -332,6 +341,7 @@ impl Compiled {
         match &self.nodes[i] {
             CNode::Slot { component, .. } => out.push(Placed::Component(*component, r, i as u32)),
             CNode::Card { child } => { out.push(Placed::Card(r)); self.place(*child, r, env, out); }
+            CNode::View(v) => out.push(Placed::View(*v, r)),
             CNode::Switch { on, cases, default } => {
                 let v = env.key(*on);
                 let hit = cases.iter().find(|(k, _)| match v {
