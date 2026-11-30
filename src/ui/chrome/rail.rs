@@ -53,6 +53,8 @@ impl App {
     /// the window's left or, when the layout docks it there, right side.
     pub(crate) fn rail(&mut self, ctx: &egui::Context, t: &Th, width: f32, right: bool) {
         self.about_dialog(ctx, t);
+        // The server bar (variant `source: teams_and_spaces`, ui/chrome/server_bar.rs).
+        if self.layout.variant(crate::ui::layout::Component::Rail, "source") == "teams_and_spaces" { return self.server_bar(ctx, t, width, right); }
         // Collapsed: left 5 puts the 40 pt circle at 5-45, right 15 leaves exactly its 40 pt (60.8 - 5 - 15).
         let (m, mr, h, gap) = if self.rail_labels() { (12, 12, 40.0, 5.0) } else { (5, 15, 40.0, 5.0) }; // same 45 pt pitch collapsed and expanded
         (if right { egui::SidePanel::right("rail") } else { egui::SidePanel::left("rail") }).exact_width(width).resizable(false).show_separator_line(false)

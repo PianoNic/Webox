@@ -9,6 +9,7 @@ const ROW_INSET_R: f32 = 4.0;
 pub(crate) fn header_h() -> f32 { crate::ui::theme::density::m().header_h }
 /// Collapsed rail width (pt); the selected 40 pt circle spans x 4.8-44.8 (centre 24.8), vertical centre 72.4.
 pub(crate) const RAIL_NARROW: f32 = 60.8;
+mod server_bar;
 /// Margin around all content while the window is not maximised (pt): the window background shows through, it is the resize
 /// border. Every edge offset of the maximised layout grows by this much.
 pub(crate) const EDGE_INSET: f32 = 6.0;

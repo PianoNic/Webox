@@ -28,7 +28,7 @@ impl App {
         // its right-hand rounding falls outside the window.
         vgrad(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), t.conv, t.conv_b);
         crate::ui::theme::decor::card(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), false);
-        let dm = crate::ui::theme::density::m(); // banner geometry
+        let dm = self.conv_metrics(); // banner geometry
         let banner = Rect::from_min_size(full.min, Vec2::new(full.width(), dm.banner_h));
         self.chat_header(ui, t, &space, person.as_ref(), banner, now);
         let pin_rect = self.space_tabs_row(ui, t, &space, banner, now);
@@ -47,11 +47,12 @@ impl App {
     /// The chat header (`chat_header`): the cover banner, the title with the favourite star, the status or team line and the
     /// call / meeting actions, inside `banner`.
     pub(crate) fn chat_header(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, banner: Rect, now: f64) {
-        let dm = crate::ui::theme::density::m();
+        let dm = self.conv_metrics();
         // The banner picture: in a direct chat the other person's own cover (their own, else the global default "@default", via
         // App::cover_for); in a group space only the space's own cover, never the user's; no cover = the flat header. Cropped to
         // fill; textures are cached by the app (photos.rs), nothing is decoded per frame.
-        let cover_tex = if space.direct {
+        let bar = self.header_bar();
+        let cover_tex = if bar { None } else if space.direct {
             match &person { Some(p) => self.cover_for(ui.ctx(), &p.id, &p.email), None => None }
         } else { self.space_cover_tex(ui.ctx(), &space.id) };
         if let Some((tid, [w, h])) = cover_tex {
@@ -61,14 +62,14 @@ impl App {
             cover_banner(ui.painter(), tid, banner, uv, 10.0, t.conv);
         }
         let has_cover = cover_tex.is_some(); // title (semibold 20) + favourite star at x=21 / y=28 inside the card
-        let title_g = ui.painter().text(pos2(banner.left() + 21.0, banner.top() + dm.banner_title_y), egui::Align2::LEFT_CENTER, &space.title, F::Banner.semibold(), if has_cover { Color32::WHITE } else { t.text1 });
+        let title_g = ui.painter().text(pos2(banner.left() + 21.0, banner.top() + dm.banner_title_y), egui::Align2::LEFT_CENTER, &space.title, if bar { F::Title.semibold() } else { F::Banner.semibold() }, if has_cover { Color32::WHITE } else { t.text1 });
         let sr = Rect::from_center_size(pos2(title_g.right() + 21.0, banner.top() + dm.banner_actions_y), Vec2::splat(24.0));
         let sresp = ui.interact(sr, ui.id().with("fav-star"), Sense::click());
         self.icons.paint(ui, if space.favorite { "favorite-filled" } else { "favorite-regular" }, Rect::from_center_size(sr.center(), Vec2::splat(17.0)), if space.favorite { t.star } else { t.text2 });
         if sresp.on_hover_text(crate::shortcuts::native_hint(&format!("{} (Ctrl+Shift+F)", tr("Favorite")))).clicked() { self.act(Act::SpaceFavorite(space.id.clone(), !space.favorite), ui.ctx()) }
         let line = person.as_ref().map(|p| self.person_line(p, super::chrome::now_ms()));
         let (sub, sub_col) = header_subline(t, line, &space, &self.teams, t.text2);
-        if !sub.is_empty() { ui.painter().text(pos2(banner.left() + 21.0, banner.top() + dm.banner_sub_y), egui::Align2::LEFT_CENTER, sub, F::Secondary.font(), sub_col); }
+        if !sub.is_empty() && !bar { ui.painter().text(pos2(banner.left() + 21.0, banner.top() + dm.banner_sub_y), egui::Align2::LEFT_CENTER, sub, F::Secondary.font(), sub_col); }
         // Top-right actions: a group space shows the calendar button and the grey "Meet" pill; a direct space shows the round
         // action buttons.
         let cy = banner.top() + dm.banner_actions_y;
@@ -157,7 +158,7 @@ impl App {
     /// The space tabs row (`space_tabs`): Messages / People / Content / Meetings / Apps and the space actions (settings with
     /// its menu, search, pinned messages) on the banner. Returns the pin button's rect, which anchors the pinned-messages popover.
     pub(crate) fn space_tabs_row(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, banner: Rect, now: f64) -> Rect {
-        let dm = crate::ui::theme::density::m();
+        let dm = self.conv_metrics();
         // Tabs: pills 28 px high centred 89 px below the card top; space actions at the right.
         let mut gear_rect = Rect::NOTHING;
         let mut pin_rect = Rect::NOTHING;
@@ -235,6 +236,18 @@ impl App {
 
 /// The group space header's meeting pill: "Meet" starts the space's meeting, "Join" joins the
 /// one in progress; the tooltip is the official one ("Meeting in progress").
+impl App {
+    /// Whether the layout asks for the chat header as a bar (`conversation` variant `header: bar`).
+    pub(crate) fn header_bar(&self) -> bool { self.layout.variant(crate::ui::layout::Component::Conversation, "header") == "bar" }
+    /// The conversation's header geometry: the density's, or the bar's (a 48 pt row with the title and actions, no cover, the
+    /// tabs row below it: 84 pt in all instead of the banner).
+    pub(crate) fn conv_metrics(&self) -> crate::ui::theme::density::Metrics {
+        let mut m = *crate::ui::theme::density::m();
+        if self.header_bar() { m.banner_h = 84.0; m.banner_title_y = 24.0; m.banner_actions_y = 24.0; m.banner_tabs_y = 50.0; }
+        m
+    }
+}
+
 pub(crate) fn meet_pill(meeting: bool) -> (&'static str, &'static str) {
     if meeting { (tr("Join"), tr("Meeting in progress")) } else { (tr("Meet"), tr("Start a meeting in the space")) }
 }

@@ -8,7 +8,8 @@ pub(crate) mod call_note_macos; // the incoming-call banner (Accept / Decline)
 pub(crate) mod toast_pos;
 pub(crate) mod chrome;
 pub(crate) mod theme; // the Momentum themes and their colour tokens
-pub(crate) mod layout; // the layout engine: the window as a tree of regions and components (docs/theming-engine.md)
+pub(crate) mod layout;
+pub(crate) mod night_chat; // the Night Chat theme: layout and palette in the tree (ui/night_chat.rs) // the layout engine: the window as a tree of regions and components (docs/theming-engine.md)
 pub(crate) mod conversation;
 pub(crate) mod closed; // read-only notice of a closed chat
 pub(crate) mod welcome; // empty-chat welcome item
