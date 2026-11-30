@@ -179,6 +179,10 @@ impl App {
             if hc { ui.add_space(4.0); kit::text_block(ui, tr("To choose this theme, first turn off high contrast in Windows settings."), kit::SECOND, t.text2, 0.0); }
             if let Some(id) = pick { self.sset("theme", json!(id.key())); self.applied = None; }
         });
+        // Layout: the built-in Webex arrangement or Night Chat (ui/night_chat.rs: server bar, its own dark palette, compact).
+        section(ui, t, tr("Layout"), tr("How the window is arranged. Night Chat puts your teams and favourite spaces in a bar on the left and brings its own dark colours and the compact density."), false, |ui| {
+            self.pradio(ui, t, crate::ui::night_chat::KEY, "webex", &[("webex", "Webex"), (crate::ui::night_chat::ID, "Night Chat")]);
+        });
         // Display density: applies at once (ui/theme/density.rs).
         section(ui, t, tr("Display density"), tr("Compact reduces the spacing in lists, messages, menus and settings. Font sizes stay the same."), false, |ui| {
             use crate::ui::theme::density::Density;
