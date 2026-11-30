@@ -978,7 +978,7 @@ version; a change of meaning gets a new id. The authoritative table is `SPECS` i
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `header@1` | required | 560 × 32 | `call.active`, `unread.count` | `nav.back`, `nav.forward`, `search.open`, `space.new` | `actions` | | `search`, `avatar`, `device_button` |
 | `rail@1` | required, or reachable | 48 × 300 | `nav.page`, `ui.rail_wide`, `unread.count` | `nav.page`, `ui.rail_wide`, `settings.open` | `items`, `more_menu` | `orientation`: vertical; `labels`: when_wide, never, always; `source`: pages, teams_and_spaces (the server bar) | `item`, `item.badge` |
-| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top`, `row.trailing` | `row`: two_line, one_line | `row`, `row.avatar`, `row.unread` |
+| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top`, `row.trailing` | `row`: two_line, one_line; `footer`: none, self_panel | `row`, `row.avatar`, `row.unread`, `self_panel` |
 | `conversation@1` | required | 420 × 300 | `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active` | `space.favorite`, `call.start`, `call.hang_up` | | `header`: banner, bar (48 pt, no cover) | `chat_header`, `space_tabs`, `message_list`, `composer` |
 | `settings_nav@1` | required, or reachable | 200 × 300 | | `settings.open` | | | `row` |
 | `settings_page@1` | required | 360 × 300 | | | | | |
@@ -987,6 +987,8 @@ version; a change of meaning gets a new id. The authoritative table is `SPECS` i
 | `space_tabs@1` | part of `conversation` | 300 × 28 | `space.selected` | | `tabs` | | `tab` |
 | `message_list@1` | part of `conversation` | 300 × 120 | `space.selected` | `space.open` | `hover_bar` | | `row`, `bubble`, `jump_button` |
 | `composer@1` | part of `conversation` | 300 × 60 | `space.selected.closed` | `composer.command` | `toolbar` | | `toolbar`, `send`, `popup` |
+| `contacts_view@1` | optional | 420 × 300 | `nav.page` | `space.new`, `space.open` | | | `tab`, `search`, `row`, `row.button` |
+| `active_now@1` | optional | 240 × 200 | `call.active` | `call.join` | | | `card`, `join_button` |
 
 Parts draw inside their composite; a layout that places one on its own is refused until the composite's next contract
 version.

@@ -12,8 +12,13 @@
         "messaging": { "split": "row", "id": "main-split", "gap": 4, "items": [
           { "size": { "min": 220, "pref": "{list.width}", "max": 420, "resizable": true },
             "when": { "not": { "key": "ui.list_hidden" } },
-            "node": { "card": "list", "child": { "slot": "space_list", "variants": { "row": "one_line" } } } },
+            "node": { "card": "list", "child": { "slot": "space_list", "variants": { "footer": "self_panel" } } } },
           { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation", "variants": { "header": "bar" } } } } ] },
+        "contacts": { "split": "row", "id": "contacts-split", "gap": 4, "items": [
+          { "size": { "min": 220, "pref": "{list.width}", "max": 420, "resizable": true },
+            "node": { "card": "list", "child": { "slot": "space_list", "variants": { "footer": "self_panel" } } } },
+          { "size": { "min": 420 }, "node": { "card": "content", "child": { "slot": "contacts_view" } } },
+          { "size": { "min": 300, "pref": 360, "max": 420 }, "node": { "card": "content", "child": { "slot": "active_now" } } } ] },
         "settings": { "split": "row", "id": "settings-split", "gap": 4, "items": [
           { "size": { "pref": "{settings.nav_width}" }, "node": { "card": "list", "child": { "slot": "settings_nav" } } },
           { "node": { "card": "content", "child": { "slot": "settings_page" } } } ] },
