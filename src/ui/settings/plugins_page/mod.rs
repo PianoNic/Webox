@@ -1,7 +1,8 @@
 //! Settings > Plugins (Webox only). Two tabs:
 //! - "Installiert": the loaded native plugins (src/extras/plugins.rs, plugin-api/) with name, version, author, description, their
 //!   slash commands and an on / off switch that is saved (plugins.json) and takes effect at once. Plugins installed from a repository
-//!   also get "Aktualisieren" (a newer compatible version in a repository) and "Deinstallieren". Design plugins (a plugin that
+//!   also get "Aktualisieren" (a newer compatible version in a repository), "Deinstallieren" and "Update automatically" (off by
+//!   default; such updates start once the index fetches finish). "Update all" starts every waiting update. Design plugins (a plugin that
 //!   supplies a palette) paint over the selected theme's colours; the page says so next to them.
 //! - "Available" (available.rs): the plugins of all repositories with an install button, and the repository list.
 //! Installing shows the native-code warning before the first install and before every install from a repository that is not the
@@ -25,6 +26,8 @@ pub(super) struct PUi {
     pub tab: PTab, pub add_url: String, pub add_error: Option<String>, pub confirm: Option<Avail>, pub shot_done: bool,
     /// A checked repository URL waiting for the trust warning (warn.rs) before it is added.
     pub confirm_repo: Option<String>,
+    /// Installs waiting for their own warning while `confirm` is shown ("Update all").
+    pub queue: Vec<Avail>,
     /// The plugin (key) whose own page is open.
     pub detail: Option<String>,
     /// Text being typed into a setting ("<plugin key>|<setting id>" -> text), and why a value was refused.
@@ -40,10 +43,11 @@ fn set_pui(ctx: &egui::Context, s: PUi) { ctx.data_mut(|d| d.insert_temp(egui::I
 impl App {
     /// Per frame (settings_window): finished index fetches and downloads, the daily update check.
     pub(crate) fn repo_tick(&mut self, ctx: &egui::Context, now: f64) {
-        let installed: Vec<(String, String, String)> = self.plugins.list.iter().filter_map(|e| e.source.as_ref())
-            .map(|s| (s.pkg.clone(), s.version.clone(), s.repo.clone())).collect();
+        let installed = self.repo_installed();
         for ev in self.repos.tick(&installed) {
             match ev {
+                // read again: a download handled just before may have installed the new version already
+                Event::Settled => for a in self.repos.auto_updates(&self.repo_installed()) { self.start_install(a, now); },
                 Event::Downloaded(inst, staged) => {
                     let (name, version) = (inst.name.clone(), inst.version.clone());
                     match self.plugins.install(inst, &staged) {
@@ -59,12 +63,32 @@ impl App {
         if self.repos.busy() { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
     }
 
-    /// Starts an install or update; the warning dialog comes first when it is due.
+    /// (pkg, version, repo) of the plugins installed from a repository.
+    fn repo_installed(&self) -> Vec<(String, String, String)> {
+        self.plugins.list.iter().filter_map(|e| e.source.as_ref()).map(|s| (s.pkg.clone(), s.version.clone(), s.repo.clone())).collect()
+    }
+    /// The per-plugin "Update automatically" switch; turned on, an update that is already waiting starts at once.
+    pub(super) fn set_auto_install(&mut self, pkg: &str, on: bool, now: f64) {
+        self.repos.set_auto_install(pkg, on);
+        if !on { return; }
+        for a in self.repos.auto_updates(&self.repo_installed()).into_iter().filter(|a| a.plugin.pkg == pkg) { self.start_install(a, now); }
+    }
+
+    /// Starts an install or update; the warning dialog comes first when it is due. While one is shown, the next waits in the queue.
     pub(super) fn request_install(&mut self, s: &mut PUi, a: Avail, now: f64) {
-        let from_other = self.plugins.installed(&a.plugin.pkg).is_some_and(|i| i.repo != a.repo);
-        let is_update = self.plugins.installed(&a.plugin.pkg).is_some();
-        if !self.repos.cfg.warned || (!a.official && (!is_update || from_other)) { s.confirm = Some(a); return; }
-        self.start_install(a, now);
+        let from = self.plugins.installed(&a.plugin.pkg).map(|i| i.repo.clone());
+        if !self.repos.needs_warning(&a, from.as_deref()) { self.start_install(a, now); }
+        else if s.confirm.is_none() { s.confirm = Some(a); }
+        else { s.queue.push(a); }
+    }
+    /// After a warning was answered: the queued installs, again through `request_install` (a confirmed first-install warning
+    /// lets the official ones start at once). One no longer newer than the installed version (updated meanwhile) is dropped.
+    pub(super) fn next_queued(&mut self, s: &mut PUi, now: f64) {
+        for a in std::mem::take(&mut s.queue) { if !self.stale(&a) { self.request_install(s, a, now); } }
+    }
+    /// An update no longer newer than the installed version (it was updated while this one waited for its warning).
+    pub(super) fn stale(&self, a: &Avail) -> bool {
+        self.plugins.installed(&a.plugin.pkg).is_some_and(|i| !crate::extras::plugin_repo::index::newer(&a.plugin.version, &i.version))
     }
     pub(super) fn start_install(&mut self, a: Avail, now: f64) {
         if let Err(e) = self.repos.start_install(&a) { self.toast(format!("{}: {e}", a.plugin.name), now); }
@@ -108,15 +132,24 @@ impl App {
 
     fn installed_tab(&mut self, ui: &mut egui::Ui, t: &Th, s: &mut PUi, now: f64) {
         let dir = self.plugins.dirs[0].clone();
+        // every pending update that is not downloading yet
+        let all: Vec<Avail> = self.plugins.list.iter().filter_map(|e| e.source.as_ref()).filter(|i| self.repos.job(&i.pkg).is_none())
+            .filter_map(|i| self.repos.update_for(&i.pkg, &i.version, &i.repo)).collect();
+        let mut update_all = false;
         kit::section(ui, t, tr("Installed plugins"), &crate::trq!("Native plugins (.%1) from repositories and from the plugin folder. Plugins you turn on run at once; the choice is saved.", std::env::consts::DLL_EXTENSION), true, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
+                if !all.is_empty() {
+                    update_all = kit::pill(ui, t, &crate::trq!("Update all (%1)", all.len()), true, true).clicked();
+                    ui.add_space(8.0);
+                }
                 if kit::pill(ui, t, tr("Reload"), true, true).clicked() { self.plugins.rescan(); self.applied = None; self.toast(tr("Plugins reloaded"), now); }
                 ui.add_space(8.0);
                 if kit::pill(ui, t, tr("Open plugin folder"), true, true).clicked() { system::open_folder(&dir); }
             });
             // No folder path on this page (it holds the account's user name): the button opens the folder.
         });
+        if update_all { for a in all { self.request_install(s, a, now); } }
         if self.plugins.list.is_empty() {
             kit::section(ui, t, "", "", false, |ui| { kit::text_block(ui, tr("No plugins installed. Find plugins from the repositories under Available, or put a plugin file into the plugin folder and reload."), kit::BODY, t.text2, 0.0); });
         }
@@ -135,6 +168,7 @@ impl App {
             let (name, meta, desc, cmds, err, mut on, builtin) = (e.name.clone(), meta_line(&version, &e.author), e.description.clone(),
                 e.commands.iter().map(|c| format!("/{c}")).collect::<Vec<_>>().join("  "), e.error.clone(), e.enabled, e.builtin);
             let has_settings = e.settings.schema.is_some();
+            let mut auto = src.as_ref().is_some_and(|i| self.repos.auto_installs(&i.pkg));
             ui.add_space(12.0);
             egui::Frame::default().stroke(Stroke::new(1.0_f32, k.border)).corner_radius(8.0).inner_margin(12).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -174,6 +208,10 @@ impl App {
                                     if job.is_none() && kit::pill(ui, t, "Deinstallieren", true, true).clicked() { action = Some((i, Act2::Uninstall)); }
                                 }
                             });
+                            if src.is_some() {
+                                ui.add_space(4.0);
+                                if kit::check(ui, &mut self.icons, t, tr("Update automatically"), &mut auto, true, false) { action = Some((i, Act2::Auto(auto))); }
+                            }
                         });
                     });
                 });
@@ -182,6 +220,7 @@ impl App {
         match action {
             Some((i, Act2::Enable(on))) => { self.plugins.set_enabled(i, on); self.applied = None; }
             Some((_, Act2::Update(a))) => self.request_install(s, a, now),
+            Some((i, Act2::Auto(on))) => if let Some(pkg) = self.plugins.list[i].source.as_ref().map(|x| x.pkg.clone()) { self.set_auto_install(&pkg, on, now); },
             Some((i, Act2::Open)) => s.detail = Some(self.plugins.list[i].key.clone()),
             Some((i, Act2::Uninstall)) => {
                 let (pkg, name) = (self.plugins.list[i].source.as_ref().map(|s| s.pkg.clone()).unwrap_or_default(), self.plugins.list[i].name.clone());
@@ -197,7 +236,7 @@ impl App {
     }
 }
 
-enum Act2 { Enable(bool), Update(Avail), Uninstall, Open }
+enum Act2 { Enable(bool), Update(Avail), Uninstall, Open, Auto(bool) }
 
 /// Tab headers: semibold label, the selected one underlined in the accent colour.
 fn tabs(ui: &mut egui::Ui, t: &Th, sel: &mut PTab, items: &[(PTab, String)]) {
