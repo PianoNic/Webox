@@ -368,6 +368,15 @@ mod emoji_tests {
         assert!(odd.is_empty(), "emoji files that are not 36x36 artwork: {odd:?}");
     }
 
+    /// A one-person emoji that has one skin tone has all five (the picker's tone choice would otherwise leave some yellow).
+    #[test]
+    fn skin_tones_are_complete() {
+        let missing: Vec<String> = EMOJI_TABLE.iter().filter(|e| e.0.matches("-1f3f").count() == 1 && e.0.contains("-1f3fb")).flat_map(|e| {
+            (0xfc..=0xff).map(move |t| e.0.replacen("-1f3fb", &format!("-1f3{t:x}"), 1))
+        }).filter(|n| EMOJI_TABLE.binary_search_by(|e| e.0.cmp(n.as_str())).is_err()).collect();
+        assert!(missing.is_empty(), "missing skin tones: {missing:?}");
+    }
+
     /// Rows / columns of a rastered icon that have coverage: (first, last) of each.
     fn ink(img: &egui::ColorImage) -> Option<((usize, usize), (usize, usize))> {
         let [w, h] = img.size;
