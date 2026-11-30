@@ -26,6 +26,8 @@ pub(crate) enum Component {
     Header, Rail, SpaceList, Conversation, SettingsNav, SettingsPage, Page,
     /// Parts of the conversation composite (contract `conversation@1`).
     ChatHeader, SpaceTabs, MessageList, Composer,
+    /// Night Chat's views (ui/night_views.rs).
+    ContactsView, ActiveNow,
 }
 
 /// How much a layout must offer a component.
@@ -37,6 +39,8 @@ pub(crate) enum Need {
     RequiredReachable,
     /// A part of a composite: drawn with it. Placing parts on their own follows in a later contract version.
     PartOf(Component),
+    /// Placed only by layouts that want it.
+    Optional,
 }
 
 /// A component's contract (docs/plugins.md, "UI components"): what a layout or theme may rely on. Additions keep the
@@ -59,7 +63,7 @@ pub(crate) struct Spec {
     pub parts: &'static [&'static str],
 }
 
-const SPECS: [Spec; 11] = [
+const SPECS: [Spec; 13] = [
     Spec { id: "header", version: 1, need: Need::Required, min: [560.0, 32.0], reads: &["call.active", "unread.count"],
         emits: &["nav.back", "nav.forward", "search.open", "space.new"], slots: &["actions"], variants: &[],
         parts: &["search", "avatar", "device_button"] },
@@ -69,7 +73,7 @@ const SPECS: [Spec; 11] = [
         parts: &["item", "item.badge"] },
     Spec { id: "space_list", version: 1, need: Need::RequiredReachable, min: [220.0, 200.0], reads: &["space.selected", "unread.count"],
         emits: &["space.open", "space.favorite", "space.new", "list.tab"], slots: &["top", "row.trailing"],
-        variants: &[("row", &["two_line", "one_line"])], parts: &["row", "row.avatar", "row.unread"] },
+        variants: &[("row", &["two_line", "one_line"]), ("footer", &["none", "self_panel"])], parts: &["row", "row.avatar", "row.unread", "self_panel"] },
     Spec { id: "conversation", version: 1, need: Need::Required, min: [420.0, 300.0],
         reads: &["space.selected", "space.selected.direct", "space.selected.closed", "call.active"],
         emits: &["space.favorite", "call.start", "call.hang_up"], slots: &[], variants: &[("header", &["banner", "bar"])],
@@ -88,12 +92,16 @@ const SPECS: [Spec; 11] = [
         emits: &["space.open"], slots: &["hover_bar"], variants: &[], parts: &["row", "bubble", "jump_button"] },
     Spec { id: "composer", version: 1, need: Need::PartOf(Component::Conversation), min: [300.0, 60.0], reads: &["space.selected.closed"],
         emits: &["composer.command"], slots: &["toolbar"], variants: &[], parts: &["toolbar", "send", "popup"] },
+    Spec { id: "contacts_view", version: 1, need: Need::Optional, min: [420.0, 300.0], reads: &["nav.page"],
+        emits: &["space.new", "space.open"], slots: &[], variants: &[], parts: &["tab", "search", "row", "row.button"] },
+    Spec { id: "active_now", version: 1, need: Need::Optional, min: [240.0, 200.0], reads: &["call.active"],
+        emits: &["call.join"], slots: &[], variants: &[], parts: &["card", "join_button"] },
 ];
 
 impl Component {
-    pub(crate) const ALL: [Component; 11] = [Component::Header, Component::Rail, Component::SpaceList, Component::Conversation,
+    pub(crate) const ALL: [Component; 13] = [Component::Header, Component::Rail, Component::SpaceList, Component::Conversation,
         Component::SettingsNav, Component::SettingsPage, Component::Page, Component::ChatHeader, Component::SpaceTabs,
-        Component::MessageList, Component::Composer];
+        Component::MessageList, Component::Composer, Component::ContactsView, Component::ActiveNow];
     /// The component's contract.
     pub(crate) fn spec(self) -> &'static Spec { &SPECS[self as usize] }
     pub(crate) fn id(self) -> &'static str { self.spec().id }
@@ -175,6 +183,7 @@ pub(crate) fn validate(l: &Layout) -> Result<(), Vec<Error>> {
             }
             continue;
         }
+        if c.need() == Need::Optional { continue }
         if !found.contains(&c) { errs.push(Error { path: "surfaces.main".into(), msg: format!("{} is not placed ({:?})", c.id(), c.need()) }) }
     }
     if errs.is_empty() { Ok(()) } else { Err(errs) }
