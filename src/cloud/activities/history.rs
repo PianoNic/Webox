@@ -91,7 +91,7 @@ impl Session {
             let marks = self.read_marks.entry(space.to_string()).or_default();
             if marks.get(&key).map_or(true, |m| m.time <= time) { marks.insert(key, ReadMark { person: id, email, activity, time }); n += 1; }
         }
-        dbg_conn(&format!("read marks: {n} people for a space"));
+        dbg_verbose(&format!("read marks: {n} people for a space"));
         let list: Vec<ReadMark> = self.read_marks.get(space).map(|m| m.values().cloned().collect()).unwrap_or_default();
         let _ = self.out.send(Resp::ReadMarks(space.to_string(), list));
     }

@@ -38,6 +38,24 @@ Sign-in needs the OAuth client of the Webex desktop app; the GIF picker needs a 
 Without the file the app still builds and runs. The sign-in screen says sign-in isn't configured, and the GIF picker
 shows its error state.
 
+### Crash, error and log reports
+
+Settings > Development sends reports to a Sentry-compatible server such as GlitchTip. Switch it on and paste the project DSN;
+changes apply at once, no restart.
+
+- What goes out: panics with a backtrace, failed connects, failed actions the user started, and every debug-log line
+  (`dbg_conn`) as a Sentry log. The last 100 lines also ride along with each error as breadcrumbs.
+- Texts are scrubbed first: no e-mail addresses, URL paths, tokens or ids; no user, IP or machine name.
+- The same error goes out at most once every 5 minutes.
+- Tracing: each cloud job (loading spaces, sending, live events, the connect, ...) is a transaction, its HTTP calls are spans
+  (`METHOD host/path`, ids replaced by `*`). "Trace cloud requests" sets the share, default every request.
+- Logs carry their category, the job / transaction they ran in (linked to its trace), and the thread. Errors carry the job too.
+- "Log level": Info by default. Chatty lines (every live event, image batches) are Debug (`dbg_verbose`).
+- Never sent in `--sample` or `--screenshot` runs.
+- `WEBOX_SENTRY_DSN` overrides the settings (empty: off), for dev runs.
+- Code: `src/platform/telemetry.rs`. Call `telemetry::error` / `telemetry::warning` to report something, `telemetry::transaction` /
+  `telemetry::span` to time it; `dbg_conn` lines are logged already.
+
 ## Files from the official app
 
 Translations, sounds, some icons and pictures belong to Cisco. They live in `assets/cisco/`, and `cargo build` embeds them.

@@ -12,6 +12,41 @@ pub(super) fn user_started(job: &Job) -> bool {
     }
 }
 
+/// The trace name of a job and its op (`ui.action`: the user started it; `cloud.request`: the app asked by itself;
+/// `cloud.event`: a live event). Never the job's data: event names carry only the server's own type words.
+pub(super) fn job_name(job: &Job) -> (String, &'static str) {
+    // A server-sent type word ("post", "locus.difference"), kept only when it looks like one.
+    let word = |v: &serde_json::Value| -> String {
+        let s = v.as_str().unwrap_or("");
+        if !s.is_empty() && s.len() <= 48 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) { s.to_string() } else { "?".into() }
+    };
+    let name: String = match job {
+        Job::Activity(a) => format!("activity {}", word(&a["verb"])),
+        Job::Presence(d) => format!("presence {}", word(&d["eventType"])),
+        Job::Locus(d) if d["tick"] == true => "locus keepalive".into(),
+        Job::Locus(d) => format!("locus {}", word(&d["eventType"])),
+        Job::Directory(_) => "directory search results".into(),
+        Job::Catchup(_) => "catch up after reconnect".into(),
+        Job::Typing(_) => "typing event".into(),
+        Job::TypingTtl(..) => "typing registration".into(),
+        Job::Ui(r) => match r {
+            Req::Spaces => "load spaces", Req::Messages(_) => "load messages", Req::Send(..) => "send message", Req::Meetings => "load meetings",
+            Req::Delete(..) => "delete message", Req::Ack(..) => "mark read", Req::React(..) => "add reaction", Req::Unreact(..) => "remove reaction",
+            Req::ReactorNames(..) => "load reactors", Req::FullImage(_) => "load full image", Req::MessagesBefore(_) => "load older messages",
+            Req::Favorite(..) => "favorite space", Req::Hide(_) => "hide space", Req::Leave(_) => "leave space", Req::Rename(..) => "rename space",
+            Req::AddPerson(..) => "add person", Req::Call(_) => "call", Req::Direct { .. } => "start direct chat", Req::Group { .. } => "create group space",
+            Req::DirectorySearch(_) => "directory search", Req::SendGif { .. } => "send gif", Req::Post { .. } => "post message",
+            Req::SetPresence { .. } => "set presence", Req::SetFeature { .. } => "set feature toggle", Req::SendFiles(_) => "send files",
+            Req::DownloadFile { .. } => "download file", Req::Flag { .. } => "flag message", Req::Flags => "load flags", Req::MarkUnread { .. } => "mark unread",
+            Req::PostQuote { .. } => "post quote", Req::CallHistory => "load call history", Req::DeleteCalls(_) => "delete call history",
+            Req::Calendar => "load calendar", Req::Schedule(_) => "schedule meeting", Req::PersonalRoom => "load personal room",
+            Req::SpaceOp(_) => "space operation", Req::Token { .. } => "renew token", Req::Typing(_) => "send typing",
+        }.into(),
+    };
+    let op = match job { Job::Ui(_) if user_started(job) => "ui.action", Job::Ui(_) | Job::Catchup(_) => "cloud.request", _ => "cloud.event" };
+    (name, op)
+}
+
 /// The message for the UI (`None`: log only), and the log line (no tokens; addresses removed).
 pub(super) fn report(user: bool, e: &str) -> (Option<String>, String) {
     let log = format!("{} failed: {}", if user { "request" } else { "background request" }, log_safe(e));
@@ -55,6 +90,17 @@ mod tests {
             assert!(ui.is_none());
             assert!(log.starts_with("background request failed: GET") && !log.contains("Bearer"));
         }
+    }
+
+    #[test]
+    fn jobs_get_readable_trace_names_without_data() {
+        use serde_json::json;
+        assert_eq!(job_name(&Job::Ui(Req::Send("space".into(), "secret text".into()))), ("send message".into(), "ui.action"));
+        assert_eq!(job_name(&Job::Ui(Req::Spaces)), ("load spaces".into(), "cloud.request"));
+        assert_eq!(job_name(&Job::Activity(json!({"verb": "post", "object": {"displayName": "secret"}}))), ("activity post".into(), "cloud.event"));
+        assert_eq!(job_name(&Job::Locus(json!({"eventType": "locus.difference"}))).0, "locus locus.difference");
+        assert_eq!(job_name(&Job::Locus(json!({"tick": true}))).0, "locus keepalive");
+        assert_eq!(job_name(&Job::Presence(json!({"eventType": "a b.com"}))).0, "presence ?", "odd values are not passed on");
     }
 
     #[test]

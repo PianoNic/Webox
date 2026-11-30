@@ -9,7 +9,7 @@ impl Session {
         // The synchronous /kms/messages/sync endpoint is refused for this client ("not authorized to use the synchronous
         // message api"), so use the async endpoint; answers arrive over the socket (or inline).
         let r = self.http("POST", &self.url("encryption", "/kms/messages"), Some(json!({"destination": k.cluster, "kmsMessages": [jwe]})))?;
-        dbg_conn(&format!("POST kms/messages -> {}", r.to_string().chars().take(200).collect::<String>()));
+        dbg_verbose(&format!("POST kms/messages -> {}", r.to_string().chars().take(200).collect::<String>()));
         for m in r["kmsMessages"].as_array().into_iter().flatten() {
             if let Some(s) = m.as_str() { let _ = self.kms_loop.send(s.to_string()); }
         }
