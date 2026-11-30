@@ -31,9 +31,13 @@ impl App {
         st.chips_w = full.width() - 2.0 * super::super::attach::AREA_SIDE; // the staging area's inner width
         let chips_h = chips_height(&st);
         let user = user_rows(&self.settings);
-        let (top, text_h, total) = metrics(edit, rich, chips_h, eff_rows(st.rows, user));
-        let crect = Rect::from_min_max(pos2(full.left(), full.bottom() - total), full.max);
-        ui.painter().rect_filled(crect, 0.0, t.composer);
+        let nc = night(edit);
+        let replying = matches!(self.compose, Compose::Reply { .. });
+        let (top, text_h, total) = if nc { night_metrics(replying, rich, chips_h, eff_rows(st.rows, user)) } else { metrics(edit, rich, chips_h, eff_rows(st.rows, user)) };
+        let crect = if nc { Rect::from_min_max(pos2(full.left() + NIGHT_MARGIN, full.bottom() - total), pos2(full.right() - NIGHT_MARGIN, full.bottom() - NIGHT_MARGIN)) }
+            else { Rect::from_min_max(pos2(full.left(), full.bottom() - total), full.max) };
+        if nc { ui.painter().rect(crect, 8.0, t.composer, Stroke::new(1.0_f32, crate::alpha(hex(0x97979F), 0.04)), egui::StrokeKind::Inside); }
+        else { ui.painter().rect_filled(crect, 0.0, t.composer); }
         // Drag the composer's top edge to make the text box taller or shorter (kept in settings, double click = automatic again).
         // At most 60 % of the window, so the messages stay visible.
         if !edit {
@@ -58,7 +62,10 @@ impl App {
         let off = if edit { EDIT_HDR } else { 0.0 };
 
         // Toolbar (action bar) and, while editing, Cancel / Update (bar.rs).
-        let (emoji_anchor, gif_anchor, update_hint) = self.composer_toolbar(ui, t, crect, off, &mut st, &id, &ctx, light, edit, now);
+        // Night Chat: the tools sit on the first text line, centred `line_y` below the box top.
+        let line_y = crect.top() + top - NIGHT_TEXT_PAD + NIGHT_MIN_H / 2.0;
+        let (emoji_anchor, gif_anchor, update_hint, tools_left) = if nc { self.night_composer_tools(ui, t, crect, line_y, &mut st, &id, &ctx, now) }
+            else { let (a, b, c) = self.composer_toolbar(ui, t, crect, off, &mut st, &id, &ctx, light, edit, now); (a, b, c, crect.right()) };
 
         // Reply banner.
         let draft_now = self.drafts.get(&id).cloned().unwrap_or_default();
@@ -67,19 +74,21 @@ impl App {
             self.plugins.commands().into_iter().filter(|(c, _)| c.starts_with(&typed)).map(|(c, p)| format!("/{c} · {p}")).collect()
         } else { vec![] };
         if let Compose::Reply { to, .. } = &self.compose {
-            let br = Rect::from_min_size(pos2(crect.left() + 19.0, crect.top() + off + crate::ui::theme::density::m().composer_reply_y), Vec2::new(crect.width() - 38.0, 18.0)); // Standard 40
+            let br = if nc { Rect::from_min_size(pos2(crect.left() + 16.0, crect.top() + 2.0), Vec2::new(crect.width() - 32.0, 18.0)) }
+                else { Rect::from_min_size(pos2(crect.left() + 19.0, crect.top() + off + crate::ui::theme::density::m().composer_reply_y), Vec2::new(crect.width() - 38.0, 18.0)) }; // Standard 40
             let mut bc = ui.new_child(egui::UiBuilder::new().max_rect(br).layout(egui::Layout::left_to_right(egui::Align::Center)));
             bc.label(RichText::new(crate::trq!("Reply in thread to %1", to)).size(12.5).color(t.link));
             if bc.small_button(format!("{} (Esc)", tr("Cancel"))).clicked() { self.compose = Compose::New; }
         }
 
         // Rich-text toolbar row: [B I U S] [H1 H2 H3] link more | markdown.
-        let mut y = crect.top() + off + base_top();
+        let mut y = if nc { crect.top() + if replying { NIGHT_REPLY_H } else { 0.0 } + 4.0 } else { crect.top() + off + base_top() };
         if rich {
             let row = Rect::from_min_size(pos2(crect.left() + 25.0, y), Vec2::new(crect.width() - 50.0, 28.0));
             self.rich_toolbar(ui, t, row, &mut st, &id);
-            y += 30.0;
+            y += if nc { NIGHT_RICH_H } else { 30.0 };
         }
+        if nc { y = crect.top() + night_above(replying, rich, 0.0); }
         // Staged files (side margins 16, 68 .. 92 high, the bricklets flow and scroll inside).
         if !st.chips.is_empty() {
             let chips = st.chips.clone();
@@ -91,8 +100,9 @@ impl App {
 
         // Text box + send pill.
         let (pr_c, mr_top) = (pos2(crect.right() - 19.0 - 30.0, y + 12.0), y);
-        let pr = Rect::from_center_size(pr_c, Vec2::new(60.0, 26.0));
-        let mr = Rect::from_min_max(pos2(crect.left() + 20.5, mr_top), pos2(pr.left() - 12.0, mr_top + text_h));
+        let pr = if nc { super::bar::night_send_rect(crect, line_y) } else { Rect::from_center_size(pr_c, Vec2::new(60.0, 26.0)) };
+        let mr = if nc { Rect::from_min_max(pos2(crect.left() + 52.0, y + NIGHT_TEXT_PAD), pos2(tools_left - 10.0, y + NIGHT_TEXT_PAD + text_h)) }
+            else { Rect::from_min_max(pos2(crect.left() + 20.5, mr_top), pos2(pr.left() - 12.0, mr_top + text_h)) };
         debug_assert!(top >= 0.0);
 
         // Keys that must be consumed BEFORE the TextEdit sees them (it would type a newline for Enter, move the caret for the arrows).
@@ -387,7 +397,7 @@ impl App {
             });
         }
         // Composer line #07C1F5; an accent-theme plugin may make it a gradient (ui/theme/accents.rs).
-        crate::ui::theme::accents::hline(ui.painter(), crect.x_range(), crect.top() + 0.5, 1.0, t.accent);
+        if !nc { crate::ui::theme::accents::hline(ui.painter(), crect.x_range(), crect.top() + 0.5, 1.0, t.accent); }
 
         // Dropped files become chips; while files hover the composer is outlined.
         let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());

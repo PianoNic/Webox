@@ -60,6 +60,26 @@ fn metrics(edit: bool, rich: bool, chips_h: f32, rows: usize) -> (f32, f32, f32)
     (top, h, top + h + bottom_pad())
 }
 
+/// Night Chat's composer (ui/night_chat.rs): a box with corner 8, 8 pt from the conversation's sides and bottom, at least 56
+/// high: the text row's 22 pt line 17 below its top and above its bottom, the attach button at the left and the other tools
+/// at the right as 32 pt buttons 8 apart, centred on the first line. The reply line, rich-text toolbar and staged files stack
+/// above the text inside the box.
+const NIGHT_MARGIN: f32 = 8.0;
+const NIGHT_MIN_H: f32 = 56.0;
+const NIGHT_TEXT_PAD: f32 = 15.5; // the 25 pt text box's top; its glyph line is 17 below the box top
+const NIGHT_REPLY_H: f32 = 22.0;
+const NIGHT_RICH_H: f32 = 36.0;
+/// Whether the composer has Night Chat's look (not while editing: the edit overlay keeps its own).
+fn night(edit: bool) -> bool { crate::ui::night_chat::on() && !edit }
+/// Night Chat's stack above the text: the reply line, the rich-text toolbar, the staged files.
+fn night_above(reply: bool, rich: bool, chips_h: f32) -> f32 { (if reply { NIGHT_REPLY_H } else { 0.0 }) + (if rich { NIGHT_RICH_H } else { 0.0 }) + chips_h }
+/// `metrics` for Night Chat: (the text row's top below the box top, its height, the box height plus its bottom margin).
+fn night_metrics(reply: bool, rich: bool, chips_h: f32, rows: usize) -> (f32, f32, f32) {
+    let above = night_above(reply, rich, chips_h);
+    let h = 25.0 + (rows.max(1) - 1) as f32 * LINE_H;
+    (above + NIGHT_TEXT_PAD, h, above + (2.0 * NIGHT_TEXT_PAD + h).max(NIGHT_MIN_H) + NIGHT_MARGIN)
+}
+
 fn set_sel(ctx: &egui::Context, a: usize, b: usize) {
     let cid = egui::Id::new(CID);
     let mut state = egui::TextEdit::load_state(ctx, cid).unwrap_or_default();

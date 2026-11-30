@@ -192,12 +192,14 @@ impl App {
             // Quoted rows (wrapped ones too) are shifted right by their nesting depth after layout, so lay out that much narrower.
             let mut job = p.job;
             text::mark_spans(&mut job, &m.current, c);
+            if self.cozy_messages() { cozy_lines(&mut job); }
             job.wrap.max_width -= text::quote_depth_max(&p.quotes) as f32 * text::QUOTE_INDENT;
             let g = text::indent_quotes(ui.fonts(|f| f.layout_job(job)), &p.quotes);
             (Some(g), p.links, p.runs, p.quotes, p.reply_quote)
         } else if body.trim().is_empty() { (None, Vec::new(), Vec::new(), Vec::new(), None) } else {
             let (mut job, links, emojis) = body_job(body, c, &self.me.name, wrap, sys);
             text::mark_spans(&mut job, &m.current, c);
+            if self.cozy_messages() { cozy_lines(&mut job); }
             (Some(ui.fonts(|f| f.layout_job(job))), links, emojis, Vec::new(), None)
         };
         let mut h = 0.0;
@@ -249,7 +251,7 @@ impl App {
             m.reactions.is_empty().hash(&mut h);
         }
         thumb.map(|a| &a.key).hash(&mut h);
-        (wrap.to_bits(), c.body, c.white, c.accent, c.head, c.danger, crate::ui::theme::density::get()).hash(&mut h); // density: the attachment gap
+        (wrap.to_bits(), c.body, c.white, c.accent, c.head, c.danger, crate::ui::theme::density::get(), self.cozy_messages()).hash(&mut h); // density: the attachment gap; cozy: the line height
         (&self.me.id, &self.me.name, emoji_text::ensure_font(&ctx), super::super::widgets::msg_scale().to_bits(), ctx.pixels_per_point().to_bits()).hash(&mut h);
         // after egui rebuilt its font atlas the kept galleys point at the old glyph places: lay the text out again
         super::super::widgets::font_gen().hash(&mut h);
@@ -278,21 +280,27 @@ impl App {
         let rewritten = self.plugins.rewrites_messages().then(|| self.plugins.on_message(&m.author, &m.text));
         let shown: &str = rewritten.as_deref().unwrap_or(m.text.as_str());
         let width = ui.available_width();
-        let box_left = indent + BOX_LEFT;
-        let box_w = (width - RIGHT_MARGIN - box_left + GRID_X).max(120.0);
+        let cozy = self.cozy_messages();
+        // Cozy: `box_left + RADIUS` is the text's x, the box (the hover fill) runs from the row's left.
+        let box_left = if cozy { indent + COZY_TEXT_X - RADIUS } else { indent + BOX_LEFT };
+        let box_w = if cozy { (width - SB_W - COZY_RIGHT - box_left - RADIUS).max(120.0) + 2.0 * RADIUS } else { (width - RIGHT_MARGIN - box_left + GRID_X).max(120.0) };
         let wrap = box_w - 2.0 * RADIUS;
         let thumb = self.quote_thumb(id, m);
         let ct = self.measure_cached(ui, c, m, shown, wrap, thumb.as_ref());
         let who = if m.mine { tr("You").to_string() } else { m.author.clone() };
         // The header line's height is that of the name's galley; the galleys themselves are laid out only for rows on screen.
-        let hdr_h = if head { header_height(ui, &who) } else { 0.0 };
-        let content_h = ct.h + if head { hdr_h + header_to_body() } else { 0.0 };
-        let row_h = top_pad() + content_h + bottom_pad();
+        let hdr_h = if !head { 0.0 } else if cozy { COZY_LINE } else { header_height(ui, &who) };
+        let (top_pad, bottom_pad, gap) = if cozy { (COZY_PAD + if head { COZY_GROUP_GAP } else { 0.0 }, COZY_PAD, if head { COZY_GROUP_GAP } else { 0.0 }) } else { (top_pad(), bottom_pad(), 0.0) };
+        let content_h = ct.h + if head { hdr_h + if cozy { 0.0 } else { header_to_body() } } else { 0.0 };
+        let row_h = top_pad + content_h + bottom_pad;
+        let row_h = if cozy && head { row_h.max(gap + COZY_HEAD_MIN) } else { row_h };
         let (row, _) = ui.allocate_exact_size(Vec2::new(width, row_h), Sense::hover());
         { let top0 = ui.ctx().data(|d| d.get_temp::<f32>(Id::new("msg-top0"))).unwrap_or(0.0); ui.ctx().data_mut(|d| { d.get_temp_mut_or_insert_with(Id::new("msg-rowpos"), std::collections::HashMap::<String, f32>::new).insert(m.id.clone(), row.top() - top0); }); }
         record_row(ui.ctx(), &m.id, row);
         let origin = row.min;
-        let boxr = Rect::from_min_max(origin + Vec2::new(box_left, 0.0), pos2(origin.x + box_left + box_w, row.bottom())).shrink2(Vec2::new(0.0, 0.5));
+        let boxr = if cozy { Rect::from_min_max(pos2(origin.x + indent, row.top() + gap), pos2(origin.x + width - SB_W, row.bottom())) }
+            else { Rect::from_min_max(origin + Vec2::new(box_left, 0.0), pos2(origin.x + box_left + box_w, row.bottom())).shrink2(Vec2::new(0.0, 0.5)) };
+        let box_radius = if cozy { egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 } } else { egui::CornerRadius::same(RADIUS as u8) };
         // Hover: the row, its toolbar, or an open menu of it.
         let bar_key = Id::new(("msg-bar", id, &m.id));
         let (k_more, k_ctx) = (format!("msg-more-{}", m.id), ctx_menu::ctx_key(&m.id));
@@ -317,25 +325,35 @@ impl App {
         if vis {
             let (today_s, yest_s) = day_ref(self.client.is_some());
             let hdr = head.then(|| {
-                let mk = |s: &str| ui.painter().layout_no_wrap(s.to_string(), FontId::proportional(SECOND), c.head);
-                (mk(&who), mk(&header_time(&m.date, &m.time, &today_s, &yest_s)), m.edited.then(|| mk(tr("Edited"))))
+                // Cozy: the name 16 semibold in the primary text, the time and "Edited" 12 semibold.
+                let semi = |pt: f32| FontId::new(pt, egui::FontFamily::Name("semibold".into()));
+                let (name_font, meta_font) = if cozy { (semi(16.0), semi(12.0)) } else { (FontId::proportional(SECOND), FontId::proportional(SECOND)) };
+                let mk = |s: &str, f: &FontId| ui.painter().layout_no_wrap(s.to_string(), f.clone(), c.head);
+                (mk(&who, &name_font), mk(&header_time(&m.date, &m.time, &today_s, &yest_s), &meta_font), m.edited.then(|| mk(tr("Edited"), &meta_font)))
             });
             let p = ui.painter().clone();
             if in_thread && indent > 0.0 || in_thread && head && indent > 0.0 {
                 p.rect_filled(Rect::from_min_max(pos2(origin.x + GRID_X + REPLY_LEFT, row.top() + 4.0), pos2(origin.x + GRID_X + REPLY_LEFT + REPLY_BAR, row.bottom())), 0.0, c.bar);
             }
             // Multi-selection (checked) wins over hovered.
-            if picked { p.rect_filled(boxr, RADIUS, c.checked); } else if hovered { p.rect_filled(boxr, RADIUS, c.hover_bg); }
+            let hover_bg = if cozy { t.hover } else { c.hover_bg };
+            if picked { p.rect_filled(boxr, box_radius, c.checked); } else if hovered { p.rect_filled(boxr, box_radius, hover_bg); }
             // A deleted message kept by a plugin in the overlay style: a red wash over the whole box.
-            if m.deleted == crate::extras::plugins::kept::STYLE_OVERLAY { p.rect_filled(boxr, RADIUS, wa(c.danger, 0.15)); }
+            if m.deleted == crate::extras::plugins::kept::STYLE_OVERLAY { p.rect_filled(boxr, box_radius, wa(c.danger, 0.15)); }
             // "Go to message": the target flashes for a moment
             if let Some((fid, t0)) = ui.ctx().data(|d| d.get_temp::<(String, f64)>(Id::new("msg-flash"))) {
-                if fid == m.id { let k = ((ui.input(|i| i.time) - t0) / 1.8) as f32; if k < 1.0 { p.rect_filled(boxr, RADIUS, wa(c.accent, 0.28 * (1.0 - k))); ui.ctx().request_repaint(); } }
+                if fid == m.id { let k = ((ui.input(|i| i.time) - t0) / 1.8) as f32; if k < 1.0 { p.rect_filled(boxr, box_radius, wa(c.accent, 0.28 * (1.0 - k))); ui.ctx().request_repaint(); } }
             }
             // Avatar: own messages carry the blue chat bubble in a ring, others the profile picture.
             if head {
-                let ar = Rect::from_min_size(origin + Vec2::new(indent + GRID_X + AVATAR_LEFT, avatar_top()), Vec2::splat(AVATAR));
-                if m.mine {
+                let (av, ar) = if cozy { (COZY_AVATAR, Rect::from_min_size(origin + Vec2::new(indent + COZY_AVATAR_X, gap + COZY_PAD), Vec2::splat(COZY_AVATAR))) }
+                    else { (AVATAR, Rect::from_min_size(origin + Vec2::new(indent + GRID_X + AVATAR_LEFT, avatar_top()), Vec2::splat(AVATAR))) };
+                if m.mine && cozy {
+                    // Cozy rows show my own picture too.
+                    let ph = self.photo_for(ui.ctx(), &self.me.id.clone(), &self.me.email.clone());
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(ar));
+                    avatar_photo(&mut child, &mut self.icons, t, &self.me.name.clone(), av, false, None, None, ph);
+                } else if m.mine {
                     let rc = pos2(ar.center().x.round(), ar.center().y.round()); // pixel-aligned so the 1 pt ring stays crisp
                     p.circle_stroke(rc, AVATAR / 2.0 - 0.5, Stroke::new(1.0_f32, c.ring));
                     // "chat-filled" is the speech bubble (an icon-font glyph, drawable since the icon loader gives such glyphs their em box),
@@ -346,25 +364,28 @@ impl App {
                     let (pid, pem) = self.people.iter().find(|q| q.email == m.email || q.name == m.author).map(|q| (q.id.clone(), q.email.clone())).unwrap_or((String::new(), m.email.clone()));
                     let ph = self.photo_for(ui.ctx(), &pid, &pem);
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(ar));
-                    avatar_photo(&mut child, &mut self.icons, t, &m.author, AVATAR, false, None, st.as_deref(), ph);
+                    avatar_photo(&mut child, &mut self.icons, t, &m.author, av, false, None, st.as_deref(), ph);
                 }
             }
             let tx = origin.x + box_left + RADIUS;
-            let mut y = row.top() + top_pad();
+            let mut y = row.top() + top_pad;
             if let Some((name, time, edited)) = hdr {
                 let mut x = tx;
-                let hy = y;
-                p.galley(pos2(x, hy), name.clone(), c.head);
-                x += name.size().x + HEADER_GAP;
-                p.galley(pos2(x, hy), time.clone(), c.head);
-                x += time.size().x + HEADER_GAP;
+                // Cozy: each part centred on the 22 pt line, 4 apart, the name in the primary text.
+                let (hgap, name_col) = if cozy { (4.0, t.text1) } else { (HEADER_GAP, c.head) };
+                let at = |g: &Galley| if cozy { y + (hdr_h - g.size().y) / 2.0 } else { y };
+                p.galley(pos2(x, at(&name)), name.clone(), name_col);
+                x += name.size().x + hgap;
+                p.galley(pos2(x, at(&time)), time.clone(), c.head);
+                x += time.size().x + hgap;
                 if let Some(e) = edited {
+                    let hy = at(&e);
                     p.galley(pos2(x, hy), e.clone(), c.head);
                     self.edit_tag_click(ui, id, m, Rect::from_min_size(pos2(x, hy), e.size()), (seq, 0));
-                    x += e.size().x + HEADER_GAP;
+                    x += e.size().x + hgap;
                 }
-                if self.flags.contains(&(id.to_string(), m.id.clone())) { self.icons.paint(ui, "flag-active_12", Rect::from_min_size(pos2(x, hy + (hdr_h - 14.0) / 2.0), Vec2::splat(14.0)), c.accent); }
-                y += hdr_h + header_to_body();
+                if self.flags.contains(&(id.to_string(), m.id.clone())) { self.icons.paint(ui, "flag-active_12", Rect::from_min_size(pos2(x, y + (hdr_h - 14.0) / 2.0), Vec2::splat(14.0)), c.accent); }
+                y += hdr_h + if cozy { 0.0 } else { header_to_body() };
             }
             for g in &ct.history { p.galley(pos2(tx, y), g.clone(), c.head); y += g.size().y + HISTORY_GAP; }
             let n_attach = self.draw_attachments(ui, t, c, m, &ct, pos2(tx, y), wrap, &mut y);
@@ -484,8 +505,9 @@ impl App {
         // Nor has a deleted message a plugin keeps: it is gone on the service.
         if hovered && !self.space_closed(id) && m.deleted == 0 { self.message_toolbar(ui, t, c, id, m, boxr, head, bar_key, ui.clip_rect().top()); }
         // Cozy rows: a grouped message shows its time in the gutter while hovered (the header has it for the first one).
-        if hovered && !head && vis && self.cozy_messages() && !m.time.is_empty() {
-            ui.painter().text(pos2(origin.x + box_left - 8.0, row.top() + top_pad() + 9.0), egui::Align2::RIGHT_CENTER, &m.time, crate::F::Caption.font(), c.head);
+        if hovered && !head && vis && cozy && !m.time.is_empty() {
+            let font = FontId::new(11.0, egui::FontFamily::Name("semibold".into()));
+            ui.painter().text(pos2(origin.x + indent + COZY_TIME_RIGHT, row.top() + top_pad + COZY_LINE / 2.0), egui::Align2::RIGHT_CENTER, &m.time, font, c.head);
         }
     }
 
@@ -506,6 +528,25 @@ impl App {
 }
 
 /// Whether the fold of kept deleted messages starting with `first` is open (`App::fold_row`).
+/// Cozy rows' text lines: 22 pt for the 16 pt body, the same ratio for other sizes.
+fn cozy_lines(job: &mut egui::text::LayoutJob) {
+    for s in &mut job.sections { s.format.line_height = Some((s.format.font_id.size * COZY_LINE / BODY).round()); }
+}
+
+/// Cozy rows (`conversation` variant `messages: cozy`, Night Chat): a 40 pt avatar 16 in, the text at 72, 22 pt lines (the
+/// header line too), 2 pt above and below each message and 17 more before a new group's first one, at least 44 pt for it;
+/// the hover fill runs the whole width with rounded right corners (4); a grouped message shows its time (11 pt) on hover,
+/// right-aligned at 56.
+const COZY_AVATAR: f32 = 40.0;
+const COZY_AVATAR_X: f32 = 16.0;
+const COZY_TEXT_X: f32 = 72.0;
+const COZY_LINE: f32 = 22.0;
+const COZY_PAD: f32 = 2.0;
+const COZY_GROUP_GAP: f32 = 17.0;
+const COZY_HEAD_MIN: f32 = 44.0;
+const COZY_RIGHT: f32 = 16.0;
+const COZY_TIME_RIGHT: f32 = 56.0;
+
 pub(super) fn fold_key(space: &str, first: &str) -> Id { Id::new(("msg-fold", space, first)) }
 
 /// The runs of folded kept deleted messages among the top-level rows `roots`: (index of the first, length). A run is a stretch
