@@ -390,7 +390,7 @@ fn main() -> eframe::Result<()> {
     // macOS: links from the browser arrive as Apple Events, the one that launched the app included (registered before NSApplication runs).
     #[cfg(target_os = "macos")]
     platform::macos::links::install();
-    eframe::run_native("Webox", opts, Box::new(move |cc| {
+    let r = eframe::run_native("Webox", opts, Box::new(move |cc| {
         platform::memprobe::mark("window created");
         set_fonts(&cc.egui_ctx);
         platform::memprobe::mark("fonts set");
@@ -400,5 +400,7 @@ fn main() -> eframe::Result<()> {
         let app = App::new(args);
         platform::memprobe::mark("app created");
         Ok(Box::new(app))
-    }))
+    }));
+    platform::telemetry::shutdown(); // sends what is still queued (crash reports, logs)
+    r
 }

@@ -248,9 +248,14 @@ impl Session {
             let users: Vec<(String, bool)> = chunk.iter().map(|u| (u.clone(), self.subs.refresh(u, now))).collect();
             let refresh = users.iter().filter(|(_, r)| *r).count();
             let url = self.url("usersub", "/subscribe");
-            let post = |body: Value| with_bearer(self.agent.post(&url), &url, &self.token)
-                .set("Cisco-Device-URL", &self.device).set("Cisco-Usersub-Device-Caps", "subs:2")
-                .set("TrackingID", &format!("CLIENT_{}", jose::uuid())).send_json(body);
+            let post = |body: Value| {
+                let span = crate::platform::telemetry::span("http.client", &crate::platform::telemetry::http_desc("POST", &url));
+                let r = with_bearer(self.agent.post(&url), &url, &self.token)
+                    .set("Cisco-Device-URL", &self.device).set("Cisco-Usersub-Device-Caps", "subs:2")
+                    .set("TrackingID", &format!("CLIENT_{}", jose::uuid())).send_json(body);
+                match &r { Ok(r) => span.http_status(r.status()), Err(ureq::Error::Status(c, _)) => span.http_status(*c), Err(e) => span.failed(&e.to_string()) }
+                r
+            };
             let mut r = post(subscribe_body(&users));
             // Should the service ever refuse the desktop client's body, the older `contactIds` form still subscribes.
             if matches!(r, Err(ureq::Error::Status(400, _))) {
@@ -326,7 +331,7 @@ impl Session {
         std::thread::spawn(move || {
             let a: Value = match with_bearer(agent.get(&url), &url, &token).call() {
                 Ok(r) => r.into_json().unwrap_or(Value::Null),
-                Err(e) => { dbg_conn(&format!("person cover: {}", match e { ureq::Error::Status(c, _) => format!("http {c}"), _ => "transport".into() })); return }
+                Err(e) => { dbg_verbose(&format!("person cover: {}", match e { ureq::Error::Status(c, _) => format!("http {c}"), _ => "transport".into() })); return }
             };
             let urls = &a["imageUrls"];
             let pick = ["Dark.png", "Light.png", "thumbnail"].iter().map(|k| st(urls, k)).find(|u| u.starts_with("https://"));
