@@ -177,11 +177,9 @@ fn pack(c: Color32) -> u32 { u32::from_be_bytes(c.to_array()).max(1) }
 fn unpack(v: u32) -> Color32 { let [r, g, b, a] = v.to_be_bytes(); Color32::from_rgba_premultiplied(r, g, b, a) }
 
 /// A value a theme sets.
-#[allow(dead_code)] // set by the theme package loader
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Value { Px(f32), Color(Color32) }
 
-#[allow(dead_code)]
 /// Sets one value by name; false for an unknown name or a value of the wrong kind. Called while a theme is resolved.
 pub(crate) fn set(name: &str, v: Value) -> bool {
     match v {
@@ -196,7 +194,14 @@ pub(crate) fn set(name: &str, v: Value) -> bool {
     }
 }
 
-#[allow(dead_code)]
+/// Whether `set(name, v)` would take the value: a known name of the right kind (checked when a theme package loads).
+pub(crate) fn valid(name: &str, v: Value) -> bool {
+    match v {
+        Value::Px(x) => x.is_finite() && x >= 0.0 && (F::by_name(name).is_some() || L::by_name(name).is_some() || M::by_name(name).is_some()),
+        Value::Color(_) => C::by_name(name).is_some(),
+    }
+}
+
 /// Back to the built-in defaults (no theme package active).
 pub(crate) fn reset() {
     FONTS.with(|a| a.iter().for_each(|c| c.set(u32::MAX)));

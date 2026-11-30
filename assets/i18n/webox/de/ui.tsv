@@ -453,3 +453,26 @@ Unsigned repository: Webox can't check that this list comes from its publisher.	
 The repository's signature is invalid: the list may have been changed by someone else.	Die Signatur des Repositorys ist ungültig: Die Liste wurde möglicherweise von jemand anderem geändert.
 Allow unsigned repositories below to install it anyway.	Erlauben Sie unten unsignierte Repositorys, um es trotzdem zu installieren.
 Reconnecting...	Verbindung wird wiederhergestellt...
+
+# Settings > Themes (theme packages)
+Theme ‘%1’ has an error, using the default layout (Settings > Themes)	Das Design ‘%1’ enthält einen Fehler, das Standardlayout wird verwendet (Einstellungen > Designs)
+Theme ‘%1’ has an error; the last good version stays (Settings > Themes)	Das Design ‘%1’ enthält einen Fehler; die letzte fehlerfreie Version bleibt aktiv (Einstellungen > Designs)
+Theme packages	Designpakete
+Themes change the layout, colors and fonts of Webox. A theme is data only: nothing in it runs.	Designs ändern Layout, Farben und Schriften von Webox. Ein Design enthält nur Daten: Nichts darin wird ausgeführt.
+Open a theme folder	Designordner öffnen
+For theme authors: the folder is reloaded whenever a file in it changes.	Für Design-Autoren: Der Ordner wird neu geladen, sobald sich eine Datei darin ändert.
+Close the folder	Ordner schließen
+In use	Aktiv
+Use	Verwenden
+Uninstall	Deinstallieren
+Webex (default)	Webex (Standard)
+The built-in layout and the colors of the theme chosen under Appearance.	Das eingebaute Layout und die Farben des unter Darstellung gewählten Designs.
+From a folder; reloaded when a file changes	Aus einem Ordner; wird neu geladen, wenn sich eine Datei ändert
+Loads pictures from: %1	Lädt Bilder von: %1
+This version has errors; the last good version is used.	Diese Version enthält Fehler; die letzte fehlerfreie Version wird verwendet.
+This theme has errors and can't be used.	Dieses Design enthält Fehler und kann nicht verwendet werden.
+and %1 more (webox --lint-ui shows all)	und %1 weitere (webox --lint-ui zeigt alle)
+Available themes	Verfügbare Designs
+From the repositories listed under Settings > Plugins > Available.	Aus den Repositorys unter Einstellungen > Plugins > Verfügbar.
+No themes found in the repositories.	In den Repositorys wurden keine Designs gefunden.
+Allow unsigned repositories under Settings > Plugins to install it.	Erlauben Sie unsignierte Repositorys unter Einstellungen > Plugins, um es zu installieren.

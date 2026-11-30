@@ -316,6 +316,65 @@ fn staged_file_with_wrong_hash_is_not_installed() {
     assert!(!stage.exists() && !root.join("dev.webox.x").join("1.0.0").exists());
 }
 
+fn theme_json(pkg: &str, version: &str, file: &str, bytes: &[u8]) -> String {
+    format!(r#"{{"kind":"theme","name":"Theme {pkg}","pkg":"{pkg}","version":"{version}","description":"d",
+        "files":{{"any":{{"file":"{file}","sha256":"{}","size":{}}}}}}}"#, sha(bytes), bytes.len())
+}
+
+/// A theme entry needs no contract and only the `"any"` file; an unknown kind is skipped (so are themes by older Webox
+/// versions: no contract, no platform file).
+#[test]
+fn theme_entries() {
+    let t = theme_json("dev.example.nord", "1.0.0", "nord.zip", b"z");
+    let i = index::parse(&format!("[{t},{}]", t.replace("\"theme\"", "\"widget\""))).unwrap();
+    assert_eq!((i.plugins.len(), i.skipped), (1, 1));
+    let p = &i.plugins[0];
+    assert_eq!(p.kind, index::Kind::Theme);
+    assert_eq!(index::compatible(p, "46.10.0").unwrap().file, "nord.zip");
+    // A theme with a platform file only, or a plugin with only "any", is skipped.
+    let platform_only = t.replace("\"any\"", &format!("\"{}\"", index::platform()));
+    let any_plugin = plugin_json("dev.webox.a", "1.0.0", "1.1", "a.dll", b"x").replace(&format!("\"{}\"", index::platform()), "\"any\"");
+    assert_eq!(index::parse(&format!("[{platform_only},{any_plugin}]")).unwrap().plugins.len(), 0);
+}
+
+/// A theme from a repository: downloaded like a plugin, checked as a package, stored as its zip under `themes/` (never next
+/// to the plugins), updated and uninstalled.
+#[test]
+fn theme_install_update_uninstall() {
+    let pkg = "dev.example.nord";
+    let zip = |v: &str| crate::extras::themes::zip::write(&[("webox-ui.json", format!(
+        r##"{{"schema":"webox-ui/1","id":"{pkg}","name":"Nord","version":"{v}","tokens":{{"text-primary":"#ECEFF4"}}}}"##).as_bytes())]);
+    let f = Fixture::start();
+    let index = |v: &str| format!(r#"[{}]"#, theme_json(pkg, v, "nord.zip", &zip(v)));
+    f.put("/repo/index.json", 200, &[], index("1.0.0"));
+    f.put("/repo/nord.zip", 200, &[], zip("1.0.0"));
+    let d = tmp("theme");
+    let root = d.join("plugins");
+    let mut r = Repos::new(&d, root.clone(), false).with_policy(LOOPBACK).with_key("");
+    let mut themes = crate::extras::themes::Themes::new(&d, &root, false);
+    r.add_repo(&f.url("/repo/index.json")).unwrap();
+    wait(&mut r, &[], |r, _| !r.states.iter().any(|s| s.loading));
+    let a = r.available().into_iter().find(|a| a.plugin.pkg == pkg).expect("listed");
+    r.start_install(&a).unwrap();
+    let Some(Event::ThemeDownloaded(inst, staged)) = wait(&mut r, &[], |_, e| !e.is_empty()).into_iter().next() else { panic!("download failed") };
+    themes.install(inst, &staged).unwrap();
+    assert!(d.join("themes").join(pkg).join("1.0.0").join("nord.zip").is_file() && !root.join(pkg).exists());
+    themes.select(Some(pkg)).unwrap();
+
+    f.put("/repo/index.json", 200, &[], index("1.0.1"));
+    f.put("/repo/nord.zip", 200, &[], zip("1.0.1"));
+    r.refresh();
+    wait(&mut r, &[], |r, _| !r.states.iter().any(|s| s.loading));
+    let up = r.update_for(pkg, "1.0.0", &f.url("/repo/index.json")).expect("update offered");
+    r.start_install(&up).unwrap();
+    let Some(Event::ThemeDownloaded(inst, staged)) = wait(&mut r, &[], |_, e| !e.is_empty()).into_iter().next() else { panic!() };
+    themes.install(inst, &staged).unwrap();
+    assert_eq!(themes.active_pkg().unwrap().version, "1.0.1", "the applied theme follows the update");
+    assert!(!d.join("themes").join(pkg).join("1.0.0").exists());
+    themes.uninstall(pkg).unwrap();
+    assert!(themes.active.is_none() && store::read(&d.join("themes")).is_empty());
+}
+
 #[test]
 fn sample_repos_show_compatibility() {
     let d = tmp("sample");

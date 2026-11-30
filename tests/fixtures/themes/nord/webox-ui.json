@@ -1,0 +1,25 @@
+{
+  "schema": "webox-ui/1",
+  "id": "dev.example.nord",
+  "name": "Nord",
+  "version": "1.0.0",
+  "description": "Cool arctic colors, rounder cards and the rail on the right.",
+  "authors": ["Webox examples"],
+  "layout": "layout.json",
+  "values": { "card.radius": 14, "chat_header.call_button.background": "#5E81AC" },
+  "dark": {
+    "tokens": {
+      "theme-gradient-primary-0-background": "#2E3440",
+      "theme-gradient-primary-1-background": "#2E3440",
+      "theme-gradient-secondary-0-background": "#3B4252",
+      "theme-gradient-secondary-1-background": "#353B49",
+      "text-primary": "#ECEFF4",
+      "mainList-indicator": "#88C0D0",
+      "button-hyperlink-text": "#81A1C1",
+      "listItem-primary:checked": "#434C5E"
+    }
+  },
+  "light": {
+    "tokens": { "theme-gradient-secondary-0-background": "#ECEFF4", "text-primary": "#2E3440", "mainList-indicator": "#5E81AC" }
+  }
+}

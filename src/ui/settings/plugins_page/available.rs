@@ -21,6 +21,7 @@ impl App {
             }
         });
         let mut list = self.repos.available();
+        list.retain(|a| a.plugin.kind == index::Kind::Plugin); // themes are on Settings > Themes
         list.sort_by(|a, b| b.official.cmp(&a.official).then(a.compat.is_err().cmp(&b.compat.is_err())).then(a.plugin.name.to_lowercase().cmp(&b.plugin.name.to_lowercase())));
         if list.is_empty() {
             kit::section(ui, t, "", "", false, |ui| { kit::text_block(ui, if loading { tr("Loading repositories …") } else { tr("No plugins found. Check the repositories below.") }, kit::BODY, t.text2, 0.0); });
@@ -143,8 +144,9 @@ fn repo_status(st: &crate::extras::plugin_repo::RepoState) -> String {
         return format!("{e}{}", if st.index.is_some() { tr(" - showing the last loaded list") } else { "" });
     }
     match &st.index {
-        Some(i) => format!("{}{} · {}", if i.plugins.len() == 1 { tr("1 plugin").to_string() } else { crate::trq!("%1 plugins", i.plugins.len()) },
-            if i.skipped > 0 { crate::trq!(", %1 invalid entries skipped", i.skipped) } else { String::new() }, trust_label(&st.trust)),
+        Some(i) => { let n = i.plugins.iter().filter(|p| p.kind == crate::extras::plugin_repo::index::Kind::Plugin).count();
+            format!("{}{} · {}", if n == 1 { tr("1 plugin").to_string() } else { crate::trq!("%1 plugins", n) },
+            if i.skipped > 0 { crate::trq!(", %1 invalid entries skipped", i.skipped) } else { String::new() }, trust_label(&st.trust)) }
         None => tr("Not loaded yet").into(),
     }
 }

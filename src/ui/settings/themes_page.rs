@@ -1,0 +1,221 @@
+//! Settings > Themes (Webox only): theme packages (extras/themes). The built-in look, the installed themes and a development
+//! folder, each with "Use", its findings (errors and warnings with file and JSON path) and, for installs, update and
+//! uninstall; below, the themes the repositories offer. Themes are data only, so installing one shows no native-code
+//! warning; the repository list itself is managed on the Plugins page. Screenshot env: `WEBOX_SHOT_SETTINGS=themes`.
+use super::kit;
+use crate::extras::plugin_repo::{index, sign::Trust, Avail};
+use crate::extras::themes::{Finding, Image};
+use crate::*;
+
+/// Settings keys: the applied theme's id, and the development folder.
+pub(crate) const ACTIVE: &str = "ui_theme";
+pub(crate) const DEV: &str = "ui_theme_dev";
+
+enum Do { Use(Option<String>), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
+
+impl App {
+    /// Starts the theme packages: the development folder (`WEBOX_UI_DEV`, else the stored one) and the stored choice.
+    /// `WEBOX_UI_DEV` also applies its folder, so a screenshot run can render a theme.
+    pub(crate) fn start_themes(&mut self, ctx: &egui::Context) {
+        self.themes.started = true;
+        let env = std::env::var_os("WEBOX_UI_DEV").map(std::path::PathBuf::from);
+        let dev = env.clone().or_else(|| self.settings[DEV].as_str().filter(|s| !s.is_empty()).map(Into::into));
+        let watch = self.shot.is_none().then_some(ctx);
+        let dev_id = dev.and_then(|d| self.themes.set_dev(Some(d), watch));
+        let want = if env.is_some() { dev_id } else { self.settings[ACTIVE].as_str().map(String::from) };
+        if let Some(id) = want { self.use_theme(Some(id), ctx.input(|i| i.time)); }
+    }
+
+    /// Applies a theme package by id (`None`: the built-in look) and stores the choice. A package with errors is not applied.
+    pub(crate) fn use_theme(&mut self, id: Option<String>, now: f64) {
+        match self.themes.select(id.as_deref()) {
+            Ok(()) => match &id { Some(id) => self.settings[ACTIVE] = json!(id), None => { if let Some(o) = self.settings.as_object_mut() { o.remove(ACTIVE); } } },
+            Err(name) => self.toast(crate::trq!("Theme \u{2018}%1\u{2019} has an error, using the default layout (Settings > Themes)", name), now),
+        }
+        if self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
+    }
+
+    /// Per frame, from `apply_theme`: starts the packages, reloads a changed development folder, and puts the applied
+    /// package's layout and fonts in place when it changed. Its colours and values are resolved with the theme.
+    pub(crate) fn theme_package_frame(&mut self, ctx: &egui::Context) {
+        if !self.themes.started { self.start_themes(ctx); }
+        if let Some(name) = self.themes.tick() {
+            self.toast(crate::trq!("Theme \u{2018}%1\u{2019} has an error; the last good version stays (Settings > Themes)", name), ctx.input(|i| i.time));
+        }
+        if self.themes.applied == self.themes.gen { return; }
+        self.themes.applied = self.themes.gen;
+        let p = self.themes.active_pkg();
+        self.layout = p.as_ref().and_then(|p| p.layout.as_deref()).and_then(|j| crate::ui::layout::load(j).ok())
+            .map_or_else(Default::default, |(_, c)| crate::ui::layout::main::Main::new(c));
+        let fonts = p.map(|p| p.fonts.clone()).unwrap_or_default();
+        let custom = fonts.iter().any(Option::is_some);
+        if custom || self.themes.fonts_on { crate::set_fonts_with(ctx, fonts); self.themes.fonts_on = custom; }
+        self.theme_cache = None; // colours and values: resolved again this frame
+    }
+
+    pub(super) fn page_themes(&mut self, ui: &mut egui::Ui, t: &Th, now: f64) {
+        self.repos.page_shown(now);
+        let k = kit::tok(t);
+        let mut act = None;
+        kit::section(ui, t, tr("Theme packages"), tr("Themes change the layout, colors and fonts of Webox. A theme is data only: nothing in it runs."), true, |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if kit::pill(ui, t, tr("Open a theme folder"), true, !self.repos.sample).on_hover_text(tr("For theme authors: the folder is reloaded whenever a file in it changes.")).clicked() {
+                    if let Some(d) = rfd::FileDialog::new().set_title(tr("Open a theme folder")).pick_folder() { act = Some(Do::Folder(Some(d))); }
+                }
+                if self.themes.dev.is_some() { ui.add_space(8.0); if kit::pill(ui, t, tr("Close the folder"), true, true).clicked() { act = Some(Do::Folder(None)); } }
+            });
+        });
+        // The built-in look first, then the development folder, then repository installs.
+        let mut rows: Vec<(Option<String>, Option<String>)> = vec![(None, None)];
+        if let Some((_, id)) = &self.themes.dev { rows.push((Some(id.clone()), None)); }
+        rows.extend(self.themes.installed.iter().map(|i| (Some(i.pkg.clone()), Some(i.repo.clone()))));
+        for (id, repo) in rows {
+            if let Some(id) = &id { if !self.themes.entries.contains_key(id) { self.themes.load(id); } }
+            let entry = id.as_ref().and_then(|id| self.themes.entries.get(id));
+            let pkg = entry.and_then(|e| e.pkg.clone());
+            let findings: Vec<Finding> = entry.map(|e| e.findings.clone()).unwrap_or_default();
+            let inst = id.as_ref().and_then(|id| self.themes.installed.iter().find(|i| &i.pkg == id).cloned());
+            let on = self.themes.active == id;
+            let preview = pkg.as_ref().and_then(|p| Some((format!("{}@{}", p.id, p.version), p.image("preview")?.clone())));
+            let tex = preview.and_then(|(key, img)| self.theme_preview(ui.ctx(), key, &img));
+            let update = inst.as_ref().and_then(|i| self.repos.update_for(&i.pkg, &i.version, &i.repo));
+            let job = id.as_ref().and_then(|id| self.repos.job(id)).map(|j| (j.version.clone(), j.fraction()));
+            ui.add_space(12.0);
+            egui::Frame::default().stroke(Stroke::new(1.0_f32, if on { t.link } else { k.border })).corner_radius(8.0).inner_margin(12).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    if on { ui.label(RichText::new(tr("In use")).size(kit::SECOND).color(t.text2)); }
+                    else if kit::pill(ui, t, tr("Use"), true, id.is_none() || pkg.is_some()).clicked() { act = Some(Do::Use(id.clone())); }
+                    if let Some(tex) = &tex { ui.add_space(12.0); ui.add(egui::Image::new(tex).max_size(Vec2::new(160.0, 100.0)).corner_radius(6.0)); }
+                    ui.vertical(|ui| {
+                        let (name, meta) = match (&pkg, &inst) {
+                            (Some(p), _) => (p.name.clone(), format!("v{}{}", p.version, if p.authors.is_empty() { String::new() } else { format!(" · {}", p.authors.join(", ")) })),
+                            (None, Some(i)) => (i.name.clone(), format!("v{}", i.version)),
+                            (None, None) => (id.clone().unwrap_or_else(|| tr("Webex (default)").to_string()), String::new()),
+                        };
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(name).font(F::Subtitle.semibold()).color(t.text1));
+                            if !meta.is_empty() { ui.label(RichText::new(meta).size(kit::SECOND).color(t.text2)); }
+                        });
+                        let desc = match (&id, &pkg) { (None, _) => tr("The built-in layout and the colors of the theme chosen under Appearance.").to_string(), (_, Some(p)) => p.description.clone(), _ => String::new() };
+                        if !desc.is_empty() { kit::text_block(ui, &desc, kit::BODY, t.text2, 0.0); }
+                        let origin = match (&id, &repo) {
+                            (None, _) => String::new(),
+                            (_, Some(r)) => crate::trq!("From repository: %1", self.repos.states.iter().find(|s| &s.url == r).map_or_else(|| r.clone(), |s| s.title())),
+                            (_, None) => tr("From a folder; reloaded when a file changes").to_string(),
+                        };
+                        if !origin.is_empty() { ui.label(RichText::new(origin).size(kit::SECOND).color(t.text2)); }
+                        if let Some(h) = pkg.as_ref().map(|p| p.image_hosts()).filter(|h| !h.is_empty()) {
+                            ui.label(RichText::new(crate::trq!("Loads pictures from: %1", h.join(", "))).size(kit::SECOND).color(t.text2));
+                        }
+                        let errors = findings.iter().filter(|f| f.error).count();
+                        if errors > 0 {
+                            let what = if pkg.is_some() { tr("This version has errors; the last good version is used.") } else { tr("This theme has errors and can't be used.") };
+                            kit::text_block(ui, what, kit::SECOND, t.at(tok!("listitem-textmissed")), 0.0);
+                        }
+                        for f in findings.iter().take(12) {
+                            kit::text_block(ui, &f.to_string(), kit::SECOND, if f.error { t.at(tok!("listitem-textmissed")) } else { t.text2 }, 0.0);
+                        }
+                        if findings.len() > 12 { ui.label(RichText::new(crate::trq!("and %1 more (webox --lint-ui shows all)", findings.len() - 12)).size(kit::SECOND).color(t.text2)); }
+                        let Some(id) = id.clone() else { return };
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if let Some((v, f)) = &job {
+                                ui.label(RichText::new(crate::trq!("Loading v%1 …", v)).size(kit::SECOND).color(t.text2));
+                                crate::ui::theme::decor::progress(ui, *f, 140.0);
+                                return;
+                            }
+                            if let Some(u) = &update { if kit::pill(ui, t, &crate::trq!("Update to v%1", u.plugin.version), true, true).clicked() { act = Some(Do::Install(Box::new(u.clone()))); } ui.add_space(8.0); }
+                            if repo.is_some() { if kit::pill(ui, t, tr("Uninstall"), true, true).clicked() { act = Some(Do::Uninstall(id.clone())); } }
+                            else if kit::pill(ui, t, tr("Reload"), true, true).clicked() { act = Some(Do::Reload(id.clone())); }
+                        });
+                    });
+                });
+            });
+        }
+        self.available_themes(ui, t, &mut act);
+        match act {
+            Some(Do::Use(id)) => self.use_theme(id, now),
+            Some(Do::Uninstall(id)) => match self.themes.uninstall(&id) {
+                Ok(()) => { if self.themes.active.is_none() && self.settings[ACTIVE] == json!(id) { self.use_theme(None, now); } self.toast(crate::trq!("%1 uninstalled", id), now) }
+                Err(e) => self.toast(format!("{id}: {e}"), now),
+            },
+            Some(Do::Install(a)) => if let Err(e) = self.repos.start_install(&a) { self.toast(format!("{}: {e}", a.plugin.name), now) },
+            Some(Do::Reload(id)) => { self.themes.load(&id); if self.themes.active.as_deref() == Some(id.as_str()) { self.themes.gen += 1; } }
+            Some(Do::Folder(d)) => {
+                self.settings[DEV] = json!(d.as_ref().map(|d| d.to_string_lossy().to_string()).unwrap_or_default());
+                let had = self.themes.active.clone();
+                if let Some(id) = self.themes.set_dev(d, Some(ui.ctx())) {
+                    if self.themes.entries.get(&id).is_some_and(|e| e.pkg.is_some()) { self.use_theme(Some(id), now); }
+                } else if had.is_some() && self.themes.active.is_none() { self.use_theme(None, now); }
+                system::save_settings(&self.cfg, &self.settings);
+            }
+            None => {}
+        }
+    }
+
+    /// The themes the repositories offer, with Install / Update / progress.
+    fn available_themes(&mut self, ui: &mut egui::Ui, t: &Th, act: &mut Option<Do>) {
+        let mut list: Vec<Avail> = self.repos.available().into_iter().filter(|a| a.plugin.kind == index::Kind::Theme).collect();
+        list.sort_by(|a, b| b.official.cmp(&a.official).then(a.plugin.name.to_lowercase().cmp(&b.plugin.name.to_lowercase())));
+        kit::section(ui, t, tr("Available themes"), tr("From the repositories listed under Settings > Plugins > Available."), false, |ui| {
+            if list.is_empty() { kit::text_block(ui, tr("No themes found in the repositories."), kit::BODY, t.text2, 0.0); }
+        });
+        let k = kit::tok(t);
+        for a in list {
+            let p = &a.plugin;
+            let have = self.themes.installed.iter().find(|i| i.pkg == p.pkg).map(|i| i.version.clone());
+            let job = self.repos.job(&p.pkg).map(|j| (j.version.clone(), j.fraction()));
+            ui.add_space(12.0);
+            egui::Frame::default().stroke(Stroke::new(1.0_f32, k.border)).corner_radius(8.0).inner_margin(12).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add_enabled_ui(a.compat.is_ok(), |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                        if let Some((v, f)) = &job {
+                            crate::ui::theme::decor::progress(ui, *f, 120.0);
+                            ui.label(RichText::new(format!("v{v}")).size(kit::SECOND).color(t.text2));
+                        } else if a.compat.is_ok() {
+                            let (label, enabled) = match &have {
+                                Some(h) if index::newer(&p.version, h) => (tr("Update"), true),
+                                Some(_) => (tr("Installed"), false),
+                                None => (tr("Install"), true),
+                            };
+                            if kit::pill(ui, t, label, true, enabled && a.installable && !self.repos.sample).clicked() { *act = Some(Do::Install(Box::new(a.clone()))); }
+                        }
+                        ui.vertical(|ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(&p.name).font(F::Subtitle.semibold()).color(t.text1));
+                                let authors = if p.authors.is_empty() { String::new() } else { format!(" · {}", p.authors.join(", ")) };
+                                ui.label(RichText::new(format!("v{}{authors}", p.version)).size(kit::SECOND).color(t.text2));
+                            });
+                            if !p.description.is_empty() { kit::text_block(ui, &p.description, kit::BODY, t.text2, 0.0); }
+                            if !a.official { ui.label(RichText::new(crate::trq!("%1 (not official)", a.repo_title)).size(kit::SECOND).color(t.at(tok!("listitem-textmissed")))); }
+                            if let Err(why) = &a.compat { kit::text_block(ui, &crate::trq!("Not compatible: %1", why), kit::SECOND, t.text2, 0.0); }
+                            let warn = match a.trust {
+                                Trust::Unsigned => tr("Unsigned repository: Webox can't check that this list comes from its publisher."),
+                                Trust::BadSignature => tr("The repository's signature is invalid: the list may have been changed by someone else."),
+                                Trust::Signed | Trust::NotChecked => "",
+                            };
+                            if !warn.is_empty() {
+                                let more = if a.installable { "" } else { tr("Allow unsigned repositories under Settings > Plugins to install it.") };
+                                kit::text_block(ui, &format!("{warn} {more}"), kit::SECOND, t.at(tok!("listitem-textmissed")), 0.0);
+                            }
+                        });
+                    });
+                });
+            });
+        }
+    }
+
+    /// A package's preview picture as a texture, made once (a remote one once it has arrived).
+    fn theme_preview(&mut self, ctx: &egui::Context, key: String, img: &Image) -> Option<egui::TextureHandle> {
+        let id = egui::Id::new(("theme-preview", &key));
+        if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) { return Some(t); }
+        let bytes = self.themes.image(img, ctx)?;
+        let rgba = image::load_from_memory(&bytes).ok()?.thumbnail(480, 300).to_rgba8();
+        let tex = ctx.load_texture(key, egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], &rgba), Default::default());
+        ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+        Some(tex)
+    }
+}
