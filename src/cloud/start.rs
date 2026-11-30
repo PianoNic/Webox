@@ -33,6 +33,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
         // Running / upcoming meetings: at start and every ~36 min (cloud/polls.rs).
         let loci_every = Duration::from_secs(polls::loci_period_s());
         let mut loci_at = Instant::now();
+        let mut watch = super::chat_watch::Watch::new(Instant::now(), keepalive_now());
         loop {
             if !session_current(gen) { dbg_conn("session replaced, job loop ends"); break }
             // A 401 renewed the bearer inside `http()`: later requests (and threads cloning `s.token`) use the new one.
@@ -41,6 +42,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
             // My writes whose live event didn't arrive in time: their space's newest page is loaded (the fallback, see after_write).
             if let Err(e) = s.echo_overdue() { dbg_conn(&format!("fallback reload failed: {}", e.chars().take(80).collect::<String>())); }
             s.keepalive_tick(); // my own Active heartbeat (cloud/keepalive.rs)
+            s.chat_watch(&mut watch, gen); // a socket that stopped delivering chat events is replaced (cloud/chat_watch.rs)
             s.list_reload_due(); // a team / archive change elsewhere: one debounced list reload (cloud/live_list/)
             if Instant::now() >= loci_at {
                 loci_at = Instant::now() + loci_every;

@@ -112,6 +112,8 @@ const RELOAD_DEBOUNCE: Duration = Duration::from_secs(2);
 pub struct Live {
     asked: HashMap<String, Instant>,
     reload_at: Option<Instant>,
+    /// Per space: the `published` time of the newest activity the socket delivered (cloud/chat_watch.rs).
+    pub(super) heard: HashMap<String, String>,
 }
 
 impl Session {
