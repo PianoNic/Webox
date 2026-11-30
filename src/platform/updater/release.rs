@@ -76,16 +76,3 @@ pub fn parse_checksum(text: &str, file: &str) -> Option<String> {
     }
     match lines.as_slice() { [only] if is_hex(only) => Some(only.to_ascii_lowercase()), _ => None }
 }
-
-/// The first lines of the release notes for the dialog (markdown headings and list marks dropped).
-pub fn excerpt(notes: &str, max_lines: usize, max_chars: usize) -> String {
-    let mut out = String::new();
-    for l in notes.lines().map(str::trim).filter(|l| !l.is_empty()).take(max_lines) {
-        let l = l.trim_start_matches('#').trim();
-        let l = l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")).map(|s| format!("• {s}")).unwrap_or_else(|| l.to_string());
-        if out.chars().count() + l.chars().count() > max_chars { out.push('…'); break; }
-        if !out.is_empty() { out.push('\n'); }
-        out.push_str(&l);
-    }
-    out
-}

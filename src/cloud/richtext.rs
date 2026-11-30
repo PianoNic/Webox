@@ -147,9 +147,17 @@ fn blocks(src: &str, cx: &mut Cx) -> (String, String) {
 
 // Inline.
 
+/// `\` + ASCII punctuation at `i`: a backslash escape (the char after it is literal).
+fn escaped(chars: &[char], i: usize) -> bool { chars[i] == '\\' && chars.get(i + 1).is_some_and(char::is_ascii_punctuation) }
+
+/// The next `pat` from `from`; escaped chars (`\*`) never close.
 fn find_close(chars: &[char], from: usize, pat: &[char]) -> Option<usize> {
     let mut j = from;
-    while j + pat.len() <= chars.len() { if chars[j..j + pat.len()] == *pat { return Some(j); } j += 1; }
+    while j + pat.len() <= chars.len() {
+        if escaped(chars, j) { j += 2; continue; }
+        if chars[j..j + pat.len()] == *pat { return Some(j); }
+        j += 1;
+    }
     None
 }
 
@@ -179,9 +187,14 @@ fn inline(s: &str, cx: &mut Cx) -> (String, String) {
             }
         }
         if cx.md {
-            // Inline code.
+            // Backslash escape: `\_` is a literal `_` (release notes escape the PR titles' `\<*_&` and backticks).
+            if escaped(&ch, i) {
+                let t = ch[i + 1].to_string();
+                h.push_str(&esc(&t)); p.push_str(&t); cx.markup = true; i += 2; continue;
+            }
+            // Inline code (a backslash inside it is literal).
             if c == '`' {
-                if let Some(e) = find_close(&ch, i + 1, &['`']).filter(|e| *e > i + 1) {
+                if let Some(e) = (i + 1..ch.len()).find(|&j| ch[j] == '`').filter(|e| *e > i + 1) {
                     let t: String = put_mentions_plain(&ch[i + 1..e].iter().collect::<String>(), &cx.mentions);
                     h.push_str(&format!("<code>{}</code>", esc(&t))); p.push_str(&t); cx.markup = true; i = e + 1; continue;
                 }
@@ -203,7 +216,7 @@ fn inline(s: &str, cx: &mut Cx) -> (String, String) {
             if consumed { continue }
             // _italic_ / *italic*: the opener may not touch a word on its left, the closer not on its right.
             if (c == '_' || c == '*') && !prev.is_some_and(word) && ch.get(i + 1).is_some_and(|n| !n.is_whitespace() && *n != c) {
-                let close = (i + 2..ch.len()).find(|&j| ch[j] == c && !ch[j - 1].is_whitespace() && !ch.get(j + 1).is_some_and(|n| word(*n)));
+                let close = (i + 2..ch.len()).find(|&j| ch[j] == c && !ch[j - 1].is_whitespace() && !escaped(&ch, j - 1) && !ch.get(j + 1).is_some_and(|n| word(*n)));
                 if let Some(e) = close {
                     let inner: String = ch[i + 1..e].iter().collect();
                     let (ih, ip) = inline(&inner, cx);
@@ -287,6 +300,16 @@ mod tests {
         assert_eq!(html("1 < 2 & <script>"), ""); // other tags are plain text, escaped only if html is sent
         assert_eq!(html("**b** <script>"), "<p><strong>b</strong> &lt;script&gt;</p>");
         assert_eq!(md("a **b** c").plain, "a b c");
+    }
+
+    #[test]
+    fn backslash_escapes() {
+        assert_eq!(html(r"a \_snake\_case\_ b"), "<p>a _snake_case_ b</p>");
+        assert_eq!(html(r"_x\_y_"), "<p><em>x_y</em></p>");
+        assert_eq!(html(r"\*\*not bold\*\*"), "<p>**not bold**</p>");
+        assert_eq!(html(r"\<b\> \&"), "<p>&lt;b&gt; &amp;</p>");
+        assert_eq!(html(r"`a\_b`"), "<p><code>a\\_b</code></p>"); // literal inside code
+        assert_eq!(html(r"C:\dir"), ""); // a backslash before a letter is plain text
     }
 
     #[test]
