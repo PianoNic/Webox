@@ -296,6 +296,8 @@ pub(super) fn date_de(date: &str) -> String {
 /// Grouping window: a message row starts a new group when it is more than 60 000 ms after the previous row; same sender and
 /// message-type checks come on top.
 pub(super) fn grouped_in_time(prev_ms: i64, ms: i64) -> bool { ms <= prev_ms + 60_000 }
+/// The cozy style's grouping window (`conversation` variant `messages: cozy`): seven minutes, as chat apps with cozy rows do.
+pub(super) fn grouped_cozy(prev_ms: i64, ms: i64) -> bool { ms <= prev_ms + 7 * 60_000 }
 
 pub(super) fn header_time(date: &str, time: &str, today: &str, yesterday: &str) -> String {
     if date.is_empty() || date == today || date == yesterday { time.to_string() } else { format!("{}, {time}", date_de(date)) }

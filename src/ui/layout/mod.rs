@@ -76,7 +76,7 @@ const SPECS: [Spec; 13] = [
         variants: &[("row", &["two_line", "one_line"]), ("footer", &["none", "self_panel"])], parts: &["row", "row.avatar", "row.unread", "self_panel"] },
     Spec { id: "conversation", version: 1, need: Need::Required, min: [420.0, 300.0],
         reads: &["space.selected", "space.selected.direct", "space.selected.closed", "call.active"],
-        emits: &["space.favorite", "call.start", "call.hang_up"], slots: &[], variants: &[("header", &["banner", "bar"])],
+        emits: &["space.favorite", "call.start", "call.hang_up"], slots: &[], variants: &[("header", &["banner", "bar"]), ("messages", &["flat", "cozy"])],
         parts: &["chat_header", "space_tabs", "message_list", "composer"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
         slots: &[], variants: &[], parts: &["row"] },

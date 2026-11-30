@@ -483,7 +483,14 @@ impl App {
         // A closed (read-only) chat has no reply / react / edit toolbar (ui/closed.rs).
         // Nor has a deleted message a plugin keeps: it is gone on the service.
         if hovered && !self.space_closed(id) && m.deleted == 0 { self.message_toolbar(ui, t, c, id, m, boxr, head, bar_key, ui.clip_rect().top()); }
+        // Cozy rows: a grouped message shows its time in the gutter while hovered (the header has it for the first one).
+        if hovered && !head && vis && self.cozy_messages() && !m.time.is_empty() {
+            ui.painter().text(pos2(origin.x + box_left - 8.0, row.top() + top_pad() + 9.0), egui::Align2::RIGHT_CENTER, &m.time, crate::F::Caption.font(), c.head);
+        }
     }
+
+    /// Whether the layout asks for cozy message rows (`conversation` variant `messages: cozy`, Night Chat).
+    pub(crate) fn cozy_messages(&self) -> bool { self.layout.variant(crate::ui::layout::Component::Conversation, "messages") == "cozy" }
 
     /// "(edited)" / the header's "Edited" of message `m` at `r`: while a plugin listens to `message.edit_tag_clicked` it
     /// is a button (e.g. the plugin's edit history dialog). `salt`: the row's sequence number and which of the two it is.
