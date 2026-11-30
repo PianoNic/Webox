@@ -547,6 +547,39 @@ Colours are theme names only, never values: a role of the resolved theme (`win`,
 `white`, `black`, `transparent`. Unknown kinds, keys, colours, fonts, icons and actions are errors. Limits per view: 256
 nodes, 8 levels, 4 KB of text.
 
+A **theme's views** live in its layout file and also bind data (docs/data-api.md §3; plugins cannot use these keys):
+
+```json
+"data": { "scopes": ["me.basic", "people.basic", "people.presence"], "actions": [],
+          "params": { "tab": "online", "q": "" },
+          "sources": { "people": "contacts where ($tab == 'all' or presence.online) and name ~ $q sort name" } },
+"views": { "people": { "column": [
+    { "input": "$q", "hint": "{t('Search')}", "h": 36 },
+    { "text": "{t('Online') | upper} — {count(people)}", "font": "caption", "weight": "semibold", "color": "text2" },
+    { "list": "people", "as": "p", "row_h": 62, "grow": true, "empty": { "text": "{t('Nobody here yet')}" },
+      "item": { "row": [ { "avatar": "{p}", "size": 32, "presence": true },
+                         { "text": "{p.name}", "color": "{p.presence.online ? 'text1' : 'text2'}", "grow": true } ],
+                "gap": 12, "action": "space.open", "args": { "space": "{p.direct}" } } } ] } }
+```
+
+| Kind | Value | Own keys |
+| --- | --- | --- |
+| `list` | a source | `as` (the item's name), `item` (a node, or one per kind: `{"person": ..., "space": ...}`), `row_h`, `empty`, `scrollbar`: `thin` |
+| `repeat` | a source | `as`, `item`, `gap`, `empty`; at most 64 items, those that do not fit whole are left out |
+| `switch` | an expression | `cases` (value → node), `default` |
+| `avatar` | an expression: a person or space | `size`, `presence` |
+| `input` | `$<param>` | `hint`, `font`, `weight` |
+
+Any node of a theme's view also takes `when` and `enabled` (expressions) and `"set": {"<param>": value}` (a click sets a
+param). Texts are format strings: `{expression}` parts, `{{` / `}}` for braces. A `color`, `fill`, `hover_fill` or `icon`
+may be `{condition ? 'a' : 'b'}`. Expressions: paths from an item (`p.presence.state`, `@me.person.name`), `$params` and
+the state keys (`$space.selected`), literals, `not` / `and` / `or`, `==` `!=` `<` `<=` `>` `>=`, `c ? a : b`, `t('…')`
+(translated), `count(source)`, `len(x)`, and the formatters `upper`, `lower`, `date`, `datetime`, `rel`, `presence`,
+`status_line`, `default(x)`. Every field read must be in `data.scopes`; a sensitive scope the user did not grant reads as
+empty. Actions are the theme catalogue: free ones (navigation, `space.open`, `space.new`, `search.open`,
+`settings.open`, `panel.toggle`, ...) and those of a declared tier (`write.spaces`: `space.favorite*`; `write.calls`:
+`call.mute`, `call.video`, `call.hang_up`); they run only from a click.
+
 ```json
 { "row": [
     { "icon": "headset-regular", "size": 20 },

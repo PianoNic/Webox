@@ -684,7 +684,8 @@ icon, separator, spacer) compiled once from JSON with every finding's JSON path,
 the type scale for fonts, actions through the bus or as plugin events; limits of 256 nodes, depth 8 and 4 KB of text;
 `ui.view.set` / `ui.view.clear`, the events `ui.action` and `ui.view.shown`, wake-ups coalesced to 30 per second per plugin
 (`src/extras/plugins/ui_views.rs`); layouts place views as leaves (`{"view": "<plugin>/<id>"}`) that become egui panels at
-the edge they touch. Planned: The `W` renderer on shared primitives, `ui.view.*` and `ui.action`,
+the edge they touch. *Part 2 done (data-api D2):* a layout's own `views` and `data` (sources, params, scopes, tiers),
+bindings with `{expressions}`, and the data widgets `list`, `repeat`, `switch`, `avatar`, `input`. Planned: The `W` renderer on shared primitives, `ui.view.*` and `ui.action`,
 bindings and limits.
 
 **Phase 9: call surfaces (6–8 d).** The call window and dock as layout surfaces. The plugin controls where the stage,

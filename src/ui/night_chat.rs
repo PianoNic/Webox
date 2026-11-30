@@ -73,7 +73,8 @@ pub(crate) fn thin_scroll(ui: &mut egui::Ui) {
     s.dormant_handle_opacity = 0.0; s.active_handle_opacity = 1.0; s.interact_handle_opacity = 1.0;
     s.foreground_color = false;
     let w = &mut ui.visuals_mut().widgets;
-    for v in [&mut w.inactive, &mut w.hovered, &mut w.active] { v.bg_fill = rgb(0x5F606A); v.corner_radius = egui::CornerRadius::same(2); }
+    let thumb = crate::ui::theme::values::C::ScrollThinHandle.fixed();
+    for v in [&mut w.inactive, &mut w.hovered, &mut w.active] { v.bg_fill = thumb; v.corner_radius = egui::CornerRadius::same(2); }
 }
 
 thread_local! { static ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
