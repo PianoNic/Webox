@@ -23,7 +23,7 @@ mod ice_socket; // the call's own ICE socket (survives Windows' ICMP errors)
 mod backoff; // 429 / 503: Retry-After and exponential backoff per host
 mod report; // which job errors the user sees, in which words
 mod mercury;
-pub mod chat_watch; // checks that the socket still delivers chat events, reconnects when it missed some
+mod chat_watch; // periodic catch-up: chat events the socket never delivered are loaded
 mod people;
 mod sample;
 mod space_ops;
@@ -54,8 +54,9 @@ pub const U2C_CATALOG: &str = "https://u2c-a.wbx2.com/u2c/api/v1/catalog?format=
 pub const ACTIVITY_PAGE: u32 = 50;
 pub const CONVERSATION_PAGE: u32 = 100;
 pub const KMS_TIMEOUT_SECS: u64 = 15;
-/// Mercury ping interval in seconds (Webex pongs arrive every 22–25 s: this timer plus the round trip).
-pub const MERCURY_PING_SECS: u64 = 22;
+/// Mercury ping interval in ms: the official client's 0x57e4 = 22500 ms (Webex pongs arrive every 22–25 s: this timer plus
+/// the round trip).
+pub const MERCURY_PING_MS: u64 = 22_500;
 
 #[derive(Clone, Debug, Default)]
 pub struct Space {

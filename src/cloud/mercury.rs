@@ -5,8 +5,9 @@ pub const RECONNECT_FIRST_MS: u64 = 3000;
 /// Later waits double up to this cap (ms).
 pub const RECONNECT_MAX_MS: u64 = 32_000;
 /// A ping that isn't answered within this closes the socket ("Pong not received"). Without it a dead TCP connection
-/// (sleep, network change) would stay "connected" forever and no event would arrive.
-pub const PONG_TIMEOUT_SECS: u64 = 14;
+/// (sleep, network change) would stay "connected" forever and no event would arrive. The official client's pong check
+/// (0x1388 = 5000 ms).
+pub const PONG_TIMEOUT_MS: u64 = 5000;
 
 /// The socket URL: the device's `webSocketUrl` plus only `clientTimestamp` and `mercuryRegistrationStatus`
 /// (no `outboundWireFormat` / `bufferStates` / `aliasHttpStatus`).
@@ -21,44 +22,21 @@ pub fn reconnect_after_close(code: u16, reason: &str) -> bool {
     !matches!((code, reason.to_ascii_lowercase().as_str()), (4000, "replaced") | (4001, _) | (1003, _))
 }
 
-/// Which socket is current. `next_socket` ends the running one (cloud/chat_watch.rs: a socket that stopped delivering chat
-/// events is replaced).
-static SOCKET_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Tells the running socket to end (`wait_socket_gone` waits for it); returns the generation of the one that replaces it.
-pub(super) fn next_socket() -> u64 { SOCKET_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 }
-pub(super) fn socket_gen() -> u64 { SOCKET_GEN.load(std::sync::atomic::Ordering::SeqCst) }
-fn socket_current(sock_gen: u64) -> bool { socket_gen() == sock_gen }
-/// Socket threads still running (one ends within half a second of being replaced, or when its connect attempt times out).
-static RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-struct Running;
-impl Drop for Running { fn drop(&mut self) { RUNNING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); } }
-/// After `next_socket`: waits (at most `max`) until the replaced socket's thread has ended.
-pub(super) fn wait_socket_gone(max: Duration) {
-    let until = Instant::now() + max;
-    while RUNNING.load(std::sync::atomic::Ordering::SeqCst) > 0 && Instant::now() < until { std::thread::sleep(Duration::from_millis(50)); }
-}
-
 /// The real-time socket: authorises, acknowledges every event, forwards key-service answers and activities, pings on a fixed
 /// schedule with a pong timeout and reconnects with back-off. Ends when the session that started it is replaced (sign-out,
-/// new sign-in) or the socket itself is replaced (`next_socket`), so two sockets of one device never fight each other (which
-/// the service answers with close 4000 "replaced").
-pub(super) fn mercury(ws: String, gen: u64, sock_gen: u64, jobs: Sender<Job>, kms: Sender<String>, out: Sender<Resp>) {
+/// new sign-in) so two sockets of one device never fight each other (which the service answers with close 4000 "replaced").
+pub(super) fn mercury(ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<String>, out: Sender<Resp>) {
     use tungstenite::{protocol::frame::coding::CloseCode, stream::MaybeTlsStream, Message as M};
-    let current = || session_current(gen) && socket_current(sock_gen);
-    RUNNING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let _running = Running;
     let mut wait_ms = RECONNECT_FIRST_MS;
     let mut down_since: Option<i64> = None; // when the last socket that was up went down (Unix ms), for the catch-up
     loop {
-        if !current() { return }
+        if !session_current(gen) { return }
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let conn = super::tls::connect_ws(socket_url(&ws, ms).as_str());
         let mut close: Option<(u16, String)> = None;
         match conn {
             Err(e) => dbg_conn(&format!("mercury connect error: {}", e.to_string().chars().take(120).collect::<String>())),
             Ok((mut sock, resp)) => {
-                // Replaced during a slow handshake: never authorise next to the new socket.
-                if !current() { let _ = sock.close(None); let _ = sock.flush(); return }
                 dbg_conn(&format!("mercury connected, http {}", resp.status()));
                 // Short reads so the ping / pong timers and the session check run on time.
                 let t = Some(Duration::from_millis(500));
@@ -74,7 +52,7 @@ pub(super) fn mercury(ws: String, gen: u64, sock_gen: u64, jobs: Sender<Job>, km
                 let mut ping: Option<(String, Instant)> = None;
                 let mut online = false;
                 loop {
-                    if !current() { let _ = sock.close(None); let _ = sock.flush(); return }
+                    if !session_current(gen) { let _ = sock.close(None); let _ = sock.flush(); return }
                     match sock.read() {
                         Ok(M::Text(t)) => if handle(&t, &mut sock, &jobs, &kms, &out, &mut ping, &mut last_pong, &mut online, down_since) == Flow::Stop { return },
                         Ok(M::Binary(b)) => if let Ok(t) = std::str::from_utf8(&b) {
@@ -87,15 +65,15 @@ pub(super) fn mercury(ws: String, gen: u64, sock_gen: u64, jobs: Sender<Job>, km
                         Err(e) => { dbg_conn(&format!("mercury read error: {e}")); break }
                     }
                     if online { wait_ms = RECONNECT_FIRST_MS; } // reset the back-off once mercury is connected
-                    // Fixed ping schedule: a ping MERCURY_PING_SECS after the last pong, closed when its pong doesn't come.
+                    // Fixed ping schedule: a ping MERCURY_PING_MS after the last pong, closed when its pong doesn't come.
                     match &ping {
-                        Some((_, sent)) if sent.elapsed() > Duration::from_secs(PONG_TIMEOUT_SECS) => {
+                        Some((_, sent)) if sent.elapsed() > Duration::from_millis(PONG_TIMEOUT_MS) => {
                             dbg_conn("mercury: pong not received, closing");
                             let _ = sock.close(Some(tungstenite::protocol::CloseFrame { code: CloseCode::Normal, reason: "Pong not received".into() }));
                             let _ = sock.flush();
                             break;
                         }
-                        None if last_pong.elapsed() >= Duration::from_secs(MERCURY_PING_SECS) => {
+                        None if last_pong.elapsed() >= Duration::from_millis(MERCURY_PING_MS) => {
                             let id = jose::uuid();
                             if sock.send(M::Text(json!({"id": id, "type": "ping"}).to_string())).is_err() { break }
                             ping = Some((id, Instant::now()));
@@ -107,7 +85,6 @@ pub(super) fn mercury(ws: String, gen: u64, sock_gen: u64, jobs: Sender<Job>, km
                 if online { down_since = Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)); }
             }
         }
-        if !current() { return } // replaced meanwhile: the status shown belongs to the new socket
         if let Some((code, reason)) = &close {
             if !reconnect_after_close(*code, reason) {
                 dbg_conn(&format!("mercury: closed with {code}, not reconnecting (another socket of this device took over, or permanent)"));
@@ -118,7 +95,7 @@ pub(super) fn mercury(ws: String, gen: u64, sock_gen: u64, jobs: Sender<Job>, km
         let _ = out.send(Resp::Status("Reconnecting…".into()));
         // Wait in small steps so a replaced session ends promptly.
         let until = Instant::now() + Duration::from_millis(wait_ms);
-        while Instant::now() < until { if !current() { return } std::thread::sleep(Duration::from_millis(250)); }
+        while Instant::now() < until { if !session_current(gen) { return } std::thread::sleep(Duration::from_millis(250)); }
         wait_ms = (wait_ms * 2).min(RECONNECT_MAX_MS);
     }
 }
