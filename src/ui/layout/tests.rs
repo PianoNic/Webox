@@ -29,7 +29,7 @@ fn the_default_layout_loads_and_places_the_webex_arrangement() {
     assert_eq!(component(&out, Component::SpaceList), Some(Rect::from_min_max(pos2(60.8, 44.8), pos2(427.8, 720.0))));
     assert_eq!(component(&out, Component::Conversation), Some(Rect::from_min_max(pos2(431.8, 44.8), pos2(1200.0, 720.0))));
     // Cards come before what they hold, components in tree order (the Tab order).
-    let order: Vec<_> = out.iter().map(|p| match p { Placed::Component(c, _, _) => c.id(), Placed::Card(_) => "card" }).collect();
+    let order: Vec<_> = out.iter().map(|p| match p { Placed::Component(c, _, _) => c.id(), Placed::Card(_) => "card", Placed::View(..) => "view" }).collect();
     assert_eq!(order, ["header", "rail", "card", "space_list", "card", "conversation"]);
 }
 
@@ -156,4 +156,23 @@ fn variants_follow_the_placement_and_default_to_the_first_option() {
     c.solve(area, &default_env(&c, "messaging", false), &mut out);
     assert_eq!(c.variant(node_of(&out, Component::SpaceList), Component::SpaceList, "row"), "one_line");
     assert_eq!(c.variant(node_of(&out, Component::Rail), Component::Rail, "labels"), "never");
+}
+
+#[test]
+fn plugin_views_are_leaves_placed_like_components() {
+    let json = r#"{ "schema": "webox-ui-layout/1", "id": "v", "surfaces": { "main": {
+        "dock": "top", "size": { "pref": 40 }, "child": { "slot": "header" },
+        "rest": { "dock": "right", "size": { "pref": 200 }, "child": { "view": "my-plugin/status" },
+          "rest": { "dock": "left", "size": { "pref": 60 }, "child": { "slot": "rail" }, "rest": { "split": "row", "items": [
+            { "size": { "pref": 300 }, "node": { "slot": "space_list" } }, { "node": { "switch": "nav.page", "cases": {
+              "messaging": { "slot": "conversation" },
+              "settings": { "split": "row", "items": [{ "node": { "slot": "settings_nav" } }, { "node": { "slot": "settings_page" } }] },
+              "*": { "slot": "page" } } } } ] } } } } } }"#;
+    let (_, c) = load(json).expect("valid");
+    assert_eq!(c.views, ["my-plugin/status"]);
+    let mut out = vec![];
+    c.solve(Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 600.0)), &default_env(&c, "messaging", false), &mut out);
+    assert!(out.contains(&Placed::View(0, Rect::from_min_max(pos2(800.0, 40.0), pos2(1000.0, 600.0)))));
+    let Err(errs) = load(&json.replace("my-plugin/status", "no-slash")) else { panic!("refused") };
+    assert!(errs.iter().any(|e| e.path.ends_with("child.view") && e.msg.contains("<plugin key>/<view id>")), "{errs:?}");
 }

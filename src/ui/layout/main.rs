@@ -69,6 +69,11 @@ impl Main {
         self.compiled.variant(node.unwrap_or(u32::MAX), c, variant)
     }
 
+    /// The views the last solve placed: (name, rect), in draw order.
+    pub(crate) fn views(&self) -> impl Iterator<Item = (&str, Rect)> + '_ {
+        self.out.iter().filter_map(|p| match p { Placed::View(v, r) => Some((self.compiled.views[*v as usize].as_str(), *r)), _ => None })
+    }
+
     /// The area of the last solve.
     pub(crate) fn area(&self) -> Option<Rect> { self.key.map(|k| k.0) }
 
@@ -80,7 +85,7 @@ impl Main {
 
 impl Main {
     /// A stand-in without nodes while the real one is borrowed for a solve (allocates nothing).
-    fn placeholder() -> Main { Main { compiled: Compiled { nodes: vec![], keys: vec![], lens: vec![] }, lens: vec![], out: vec![], key: None, night: false } }
+    fn placeholder() -> Main { Main { compiled: Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![] }, lens: vec![], out: vec![], key: None, night: false } }
 }
 
 impl crate::App {

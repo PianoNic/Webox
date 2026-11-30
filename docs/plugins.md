@@ -304,6 +304,10 @@ payload version.
   [Translations](#reference).
 - **`data.changed`** (1) — a data subscription's result changed. Payload `{"sub", "rev", "ops"}`. Answer ignored. See
   [Data API](#reference).
+- **`ui.action`** (1) — a node with `"event"` in one of the plugin's views was clicked. Payload `{"view", "id"}`. Answer
+  ignored; set a new view or call `ui.dispatch` from here. See [Views](#reference).
+- **`ui.view.shown`** (1) — one of the plugin's views appeared on screen or went. Payload `{"id", "visible"}`, so a
+  hidden view needs no updates.
 
 </details>
 
@@ -385,6 +389,12 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
   `i18n.strings` sends it. See [Translations](#reference). Safe from any thread.
 - **`data.model`**, **`data.get`**, **`data.query`**, **`data.subscribe`**, **`data.unsubscribe`** (1) — the typed data
   model and its query language, see [Data API](#reference). Safe from any thread.
+- **`ui.view.set`** (1) — `{"id": "status", "tree": {...}}`. A declarative view (see [Views](#reference)), validated and
+  compiled once; it replaces the plugin's view of that id. Returns `{}`, or `{"error"}` listing every finding with its
+  JSON path (nothing is replaced then). `id`: 1 to 64 letters, digits, `.`, `_`, `-`; at most 16 views per plugin. Safe
+  from any thread; sets wake the window at most 30 times a second per plugin.
+- **`ui.view.clear`** (1) — `{"id": "status"}` removes that view, `{}` all of the plugin's views. They also go when the
+  plugin is switched off.
 
 </details>
 
@@ -501,6 +511,48 @@ fn on_event(&mut self, name: &str, payload: &str) -> Option<String> {
     // name == "data.changed": {"sub": "busy", "rev": …, "ops": [...]}; apply the ops to the list kept from `first`
     None
 }
+```
+
+</details>
+
+<details>
+<summary><b>Views</b> (declarative widgets; methods <code>ui.view.*</code>, events <code>ui.action</code>, <code>ui.view.shown</code>)</summary>
+
+A plugin cannot draw, but it can describe a small widget tree that Webox draws with its own primitives
+(docs/theming-engine.md §4). The tree is parsed, validated and compiled once per `ui.view.set`; each frame only lays out
+and paints the compiled tree. A layout places it with `{"view": "<plugin key>/<view id>"}`: a view in a region at the edge
+of what is left becomes a side panel there, one that fills the middle (no component there) becomes the central panel.
+
+A node is an object with exactly one kind key:
+
+| Kind | Value | Own keys |
+| --- | --- | --- |
+| `row`, `column` | the children | `gap` (pt), `align`: `start` / `center` / `end` / `stretch` across the axis (row: `center`, column: `stretch`) |
+| `stack` | the children, on top of each other | (children use `anchor`) |
+| `text` | the text | `font`: a role of the type scale (`caption`, `small`, `secondary`, `label`, `body`, `body_large`, `subtitle`, `title`, `heading`, `banner`, `display`, `hero`) or a size 6–64; `weight`: `regular` / `semibold`; `color`, `hover_color`; `wrap`; `halign` |
+| `icon` | a Momentum icon name (`plus-regular`) | `size` (16), `color` (`text2`), `hover_color` |
+| `separator` | `horizontal` / `vertical` | `color` (`sep`): a 1 pt line along the box's top or left edge |
+| `spacer` | `{}` | grows unless it has `w` / `h` |
+
+Every node also takes: `w`, `h` (pt; default: its content), `grow` (takes a share of what its row or column leaves), `pad`
+(1, 2 or 4 numbers: all, [x, y], [left, top, right, bottom]), `offset` [dx, dy] (after layout), `anchor` in a stack
+(`fill` default, `center`, `left`, `right`, `top`, `bottom`, `top_left`, ...), `fill`, `hover_fill`, `stroke` [width,
+colour], `radius`, `circle`, `fade` (seconds the hover fill fades in), `tooltip`, and what a click does: `"action": "<bus
+id>", "args": {...}` (an action of "Actions and state keys", with the same guards as the built-in UI) or `"event": "<id>"`
+(sent back to the plugin as `ui.action`). A click on a child does not also fire its parent.
+
+Colours are theme names only, never values: a role of the resolved theme (`win`, `card`, `conv`, `composer`, `selected`,
+`hover`, `search`, `text1`, `text2`, `accent`, `link`, `sep`, `green`, `badge`, ... — the fields of `Th` in
+`src/ui/theme/mod.rs`), a component colour (`chat_header.call_button.background`, see `src/ui/theme/values.rs`), or
+`white`, `black`, `transparent`. Unknown kinds, keys, colours, fonts, icons and actions are errors. Limits per view: 256
+nodes, 8 levels, 4 KB of text.
+
+```json
+{ "row": [
+    { "icon": "headset-regular", "size": 20 },
+    { "text": "In a call", "font": "secondary", "color": "text2", "grow": true },
+    { "text": "Mute", "event": "mute", "fill": "accent", "hover_fill": "link", "radius": 8, "pad": [12, 6], "color": "white" } ],
+  "gap": 8, "pad": 8 }
 ```
 
 </details>
@@ -965,6 +1017,8 @@ State keys (read-only):
 | `ui.rail_wide`, `ui.list_hidden` | bool |
 | `unread.count` | number of unread spaces |
 | `window.width_class` | `narrow` (< 720 pt), `medium` (< 1100 pt), `wide`; layout conditions only |
+
+A layout places a plugin's view as a leaf `{"view": "<plugin key>/<view id>"}` (see "Views").
 
 </details>
 

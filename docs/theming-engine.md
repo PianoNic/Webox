@@ -679,7 +679,12 @@ gets parity shots of its own (new baselines) and runs in the behaviour suite.
 adapter, the user-ordered patch list, `--lint-ui`, the error UI, the dev watcher, the Settings > Layout picker and the
 `docs/plugins.md` reference sections (one per component contract).
 
-**Phase 8: views and plugin panels (5–6 d).** The `W` renderer on shared primitives, `ui.view.*` and `ui.action`,
+**Phase 8: views and plugin panels (5–6 d).** *Part 1 done:* `src/ui/view/`: the widget tree (row, column, stack, text,
+icon, separator, spacer) compiled once from JSON with every finding's JSON path, theme roles and component colours only,
+the type scale for fonts, actions through the bus or as plugin events; limits of 256 nodes, depth 8 and 4 KB of text;
+`ui.view.set` / `ui.view.clear`, the events `ui.action` and `ui.view.shown`, wake-ups coalesced to 30 per second per plugin
+(`src/extras/plugins/ui_views.rs`); layouts place views as leaves (`{"view": "<plugin>/<id>"}`) that become egui panels at
+the edge they touch. Planned: The `W` renderer on shared primitives, `ui.view.*` and `ui.action`,
 bindings and limits.
 
 **Phase 9: call surfaces (6–8 d).** The call window and dock as layout surfaces. The plugin controls where the stage,
