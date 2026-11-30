@@ -35,9 +35,11 @@ pub struct Config {
     pub warned: bool,
     /// Plugins of repositories whose index is not signed with Webox's key (or whose signature is wrong) may be installed.
     pub allow_unsigned: bool,
+    /// Packages whose updates are installed without asking (off by default, turned on per plugin).
+    pub auto_install: Vec<String>,
 }
 impl Default for Config {
-    fn default() -> Self { Config { official: OFFICIAL_URL.into(), user: vec![], auto_update: true, last_check: 0, warned: false, allow_unsigned: false } }
+    fn default() -> Self { Config { official: OFFICIAL_URL.into(), user: vec![], auto_update: true, last_check: 0, warned: false, allow_unsigned: false, auto_install: vec![] } }
 }
 impl Config {
     pub fn load(p: &Path) -> Config {
@@ -51,10 +53,11 @@ impl Config {
             last_check: v["lastCheck"].as_u64().unwrap_or(0),
             warned: v["warned"].as_bool().unwrap_or(false),
             allow_unsigned: v["allowUnsigned"].as_bool().unwrap_or(false),
+            auto_install: v["autoInstall"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default(),
         }
     }
     pub fn save(&self, p: &Path) -> Result<(), String> {
-        let v = json!({ "official": self.official, "repos": self.user, "autoUpdate": self.auto_update, "lastCheck": self.last_check, "warned": self.warned, "allowUnsigned": self.allow_unsigned });
+        let v = json!({ "official": self.official, "repos": self.user, "autoUpdate": self.auto_update, "lastCheck": self.last_check, "warned": self.warned, "allowUnsigned": self.allow_unsigned, "autoInstall": self.auto_install });
         store::write_atomic(p, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes())
     }
 }
@@ -83,7 +86,9 @@ impl Job { pub fn fraction(&self) -> Option<f32> { let t = self.total.load(Order
 enum Msg { Index(String, Result<(RepoIndex, sign::Trust), String>), Download(String, Result<(store::Installed, PathBuf), String>) }
 
 /// What the window has to act on after `tick`.
-pub enum Event { Downloaded(store::Installed, PathBuf), Failed(String, String), UpdatesFound(usize) }
+pub enum Event { Downloaded(store::Installed, PathBuf), Failed(String, String), UpdatesFound(usize),
+    /// The index fetches finished: updates of plugins set to update automatically can start (`auto_updates`).
+    Settled }
 
 pub struct Repos {
     pub cfg: Config, pub states: Vec<RepoState>, pub jobs: Vec<Job>,
@@ -159,6 +164,28 @@ impl Repos {
     }
     pub fn set_auto_update(&mut self, on: bool) { self.cfg.auto_update = on; self.save(); }
     pub fn set_allow_unsigned(&mut self, on: bool) { self.cfg.allow_unsigned = on; self.save(); }
+    /// Whether updates of `pkg` are installed without asking.
+    pub fn auto_installs(&self, pkg: &str) -> bool { self.cfg.auto_install.iter().any(|p| p == pkg) }
+    pub fn set_auto_install(&mut self, pkg: &str, on: bool) {
+        self.cfg.auto_install.retain(|p| p != pkg);
+        if on { self.cfg.auto_install.push(pkg.to_string()); }
+        self.save();
+    }
+    /// Whether installing `a` shows the native-code warning first: before the first install at all, and before an install from a
+    /// repository other than the official one, unless it updates a plugin installed from that same repository.
+    pub fn needs_warning(&self, a: &Avail, installed_from: Option<&str>) -> bool {
+        !self.cfg.warned || (!a.official && installed_from != Some(a.repo.as_str()))
+    }
+    /// The update `auto_updates` starts for one plugin: it is set to update automatically, nothing is downloading for it, and the
+    /// install needs no warning (those wait for the person).
+    fn auto_update_for(&self, pkg: &str, have: &str, from: &str) -> Option<Avail> {
+        if !self.auto_installs(pkg) || self.job(pkg).is_some() { return None; }
+        self.update_for(pkg, have, from).filter(|a| !self.needs_warning(a, Some(from)))
+    }
+    /// Updates to start now for the plugins set to update automatically. `installed`: (pkg, version, repo) as for `tick`.
+    pub fn auto_updates(&self, installed: &[(String, String, String)]) -> Vec<Avail> {
+        installed.iter().filter_map(|(p, v, r)| self.auto_update_for(p, v, r)).collect()
+    }
     /// Whether index signatures are checked at all (a key is built in); otherwise only "not checked" is shown.
     pub fn signatures_checked(&self) -> bool { sign::enforced(self.key) }
     /// Whether the plugins of `s` may be installed: signed, or signatures not checked, or unsigned ones allowed.
@@ -243,10 +270,12 @@ impl Repos {
     /// Collects finished work; starts the daily check when it is due. `installed`: (pkg, version, repo) of repository plugins.
     pub fn tick(&mut self, installed: &[(String, String, String)]) -> Vec<Event> {
         let mut ev = vec![];
+        let mut indexed = false;
         while let Ok(m) = self.rx.try_recv() {
             match m {
                 Msg::Index(url, r) => if let Some(s) = self.states.iter_mut().find(|s| s.url == url) {
                     s.loading = false;
+                    indexed = true;
                     match r { Ok((i, t)) => { s.index = Some(i); s.trust = t; s.error = None; } Err(e) => s.error = Some(e) }
                 },
                 Msg::Download(pkg, r) => {
@@ -257,9 +286,11 @@ impl Repos {
         }
         if self.auto_running && !self.states.iter().any(|s| s.loading) {
             self.auto_running = false;
-            let n = installed.iter().filter(|(p, v, r)| self.update_for(p, v, r).is_some()).count();
+            // the ones downloading or installing themselves are announced once they are installed
+            let n = installed.iter().filter(|(p, v, r)| self.job(p).is_none() && self.update_for(p, v, r).is_some() && self.auto_update_for(p, v, r).is_none()).count();
             if n > 0 { ev.push(Event::UpdatesFound(n)); }
         }
+        if indexed && !self.states.iter().any(|s| s.loading) { ev.push(Event::Settled); }
         if !self.sample && self.cfg.auto_update && !installed.is_empty() && now_secs().saturating_sub(self.cfg.last_check) >= DAY {
             self.cfg.last_check = now_secs();
             self.save();

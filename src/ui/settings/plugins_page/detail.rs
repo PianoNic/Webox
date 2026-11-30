@@ -65,6 +65,11 @@ impl App {
                 }
             });
             if s.detail.is_none() { return; }
+            if let Some(pkg) = src.as_ref().map(|x| x.pkg.clone()) {
+                ui.add_space(4.0);
+                let mut auto = self.repos.auto_installs(&pkg);
+                if kit::check(ui, &mut self.icons, t, tr("Update automatically"), &mut auto, true, false) { self.set_auto_install(&pkg, auto, now); }
+            }
         }
         if let Some(x) = &schema_err { kit::section(ui, t, tr("Settings"), "", false, |ui| { kit::text_block(ui, &crate::trq!("The settings of this plugin are broken: %1", x), kit::SECOND, t.at(tok!("listitem-textmissed")), 0.0); }); }
         else if !has_settings { kit::section(ui, t, tr("Settings"), "", false, |ui| { kit::text_block(ui, tr("This plugin has no settings."), kit::BODY, t.text2, 0.0); }); }

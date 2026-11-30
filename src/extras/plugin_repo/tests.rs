@@ -156,6 +156,13 @@ fn repo_list_persists() {
     r3.remove_repo("https://example.com/a/index.json");
     assert_eq!(Repos::new(&d, d.join("root"), false).cfg.user, vec!["https://example.org/b/index.json".to_string()]);
     assert!(Config::default().auto_update);
+    // updating automatically is off by default and set per plugin
+    assert!(Config::default().auto_install.is_empty());
+    r3.set_auto_install("dev.webox.a", true);
+    r3.set_auto_install("dev.webox.b", true);
+    r3.set_auto_install("dev.webox.a", false);
+    let r4 = Repos::new(&d, d.join("root"), false);
+    assert!(!r4.auto_installs("dev.webox.a") && r4.auto_installs("dev.webox.b"));
 }
 
 #[test]
@@ -224,9 +231,17 @@ fn install_update_uninstall() {
     f.put("/repo/index.json", 200, &[], index("1.0.1"));
     r.refresh();
     let have = vec![(pkg.to_string(), "1.0.0".to_string(), f.url("/repo/index.json"))];
-    wait(&mut r, &have, |r, _| !r.states.iter().any(|s| s.loading));
-    let up = r.update_for(pkg, "1.0.0", &have[0].2).expect("update offered");
+    let ev = wait(&mut r, &have, |r, _| !r.states.iter().any(|s| s.loading));
+    assert!(ev.iter().any(|e| matches!(e, Event::Settled)));
+    assert!(r.update_for(pkg, "1.0.0", &have[0].2).is_some(), "update offered");
+    assert!(r.auto_updates(&have).is_empty(), "not installed unasked by default");
+    r.set_auto_install(pkg, true);
+    assert!(r.auto_updates(&have).is_empty(), "never before the first-install warning was confirmed");
+    r.confirm_warning();
+    let up = r.auto_updates(&have).pop().expect("installed automatically: same repository, warning confirmed");
+    assert!(r.auto_updates(&[(pkg.into(), "1.0.0".into(), "https://example.com/other.json".into())]).is_empty(), "from another repository it asks");
     r.start_install(&up).unwrap();
+    assert!(r.auto_updates(&have).is_empty(), "not started twice while downloading");
     let Some(Event::Downloaded(inst, staged)) = wait(&mut r, &have, |_, e| !e.is_empty()).into_iter().next() else { panic!() };
     plugins.install(inst, &staged).unwrap();
     assert!(!root.join(pkg).join("1.0.0").exists() && root.join(pkg).join("1.0.1").join(&name).is_file());

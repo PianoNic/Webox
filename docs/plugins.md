@@ -15,8 +15,9 @@ They are native libraries (`.dll` on Windows, `.so` on Linux) that Webox loads a
 4. Back on **Installed**, use the switch to turn it on or off. **Settings** (or **Details**) opens its page.
 5. To remove it, click **Uninstall**.
 
-Updates show as **Update to vX**. Webox checks once a day ("Automatically check for updates") and never installs
-updates unasked.
+Updates show as **Update to vX**; **Update all** installs every waiting update. Webox checks once a day ("Automatically
+check for updates"). It installs updates unasked only for plugins with **Update automatically** turned on (off by
+default, set per plugin), and only when the update needs no warning: an update from another repository still asks.
 
 ### Add a plugin repository
 
@@ -864,7 +865,8 @@ how many. The rest still loads. Duplicate `pkg` entries keep the first one.
 - **Fetching**: when the page opens and on "Refresh", on worker threads. Responses are cached in `plugin-repos/`
   with `ETag` / `Last-Modified` and revalidated with `If-None-Match` / `If-Modified-Since`. The cached list shows at once
   and stays when a fetch fails. "Automatically check for updates" (on by default) checks once a day, only while
-  repository plugins are installed. It reports updates and never installs them unasked. No other background polling.
+  repository plugins are installed. It reports updates, and installs them only for the packages listed in `autoInstall`
+  (the per-plugin "Update automatically" switch) when no warning is due. No other background polling.
 - **Install**: the platform's file is downloaded off the UI thread with a progress bar.
   - HTTPS only, capped at the index's `size` or 64 MB, 10 s to connect and 5 min overall.
   - Redirects are followed by hand, only to the same host or to GitHub's raw / release CDN (`raw.githubusercontent.com`,

@@ -119,7 +119,7 @@ impl App {
         kit::section(ui, t, tr("Updates"), "", false, |ui| {
             let mut on = self.repos.cfg.auto_update;
             if kit::check(ui, &mut self.icons, t, tr("Check for updates automatically"), &mut on, true, false) { self.repos.set_auto_update(on); }
-            kit::check_desc(ui, t, tr("Once a day. Updates are only shown, not installed automatically."));
+            kit::check_desc(ui, t, tr("Once a day. Updates are only shown, except for plugins set to update automatically (Installed)."));
         });
         // Only once Webox checks signatures (a key is built in, sign.rs): before that nothing is blocked.
         if self.repos.signatures_checked() {
