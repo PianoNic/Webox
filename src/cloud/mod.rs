@@ -23,6 +23,7 @@ mod ice_socket; // the call's own ICE socket (survives Windows' ICMP errors)
 mod backoff; // 429 / 503: Retry-After and exponential backoff per host
 mod report; // which job errors the user sees, in which words
 mod mercury;
+pub mod chat_watch; // checks that the socket still delivers chat events, reconnects when it missed some
 mod people;
 mod sample;
 mod space_ops;

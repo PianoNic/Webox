@@ -123,6 +123,7 @@ impl Session {
             if self.actor_is_me(&a["actor"]) { self.self_read(&id, a); } else { self.read_mark(&id, a); }
             return Ok(());
         }
+        self.note_heard(&id, a); // the socket delivered this space's activity (cloud/chat_watch.rs)
         // A conversation the list doesn't have (a new 1:1, added to a space): fetched once and added (cloud/live_list/).
         if !self.spaces.contains_key(&id) { self.unknown_space(&id, a); }
         // Rename, hide, favourite, mute, lock, moderators, left/removed, team changes made elsewhere (cloud/live_list/).

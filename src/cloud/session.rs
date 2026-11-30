@@ -145,8 +145,7 @@ impl Session {
             }
         }
         self.say("Registering this device…");
-        let body = json!({"deviceName": "webox", "deviceType": "DESKTOP", "localizedModel": "webox", "model": "webox",
-            "name": format!("WebOx on {}", std::env::consts::OS), "systemName": std::env::consts::OS, "systemVersion": env!("CARGO_PKG_VERSION")});
+        let body = device_body();
         // Refresh = PUT on the saved device url; a new registration only when that device is gone (404), so a failed PUT
         // (expired token, 5xx, timeout) never registers one more device for the account.
         let saved = device.filter(|d| !d.is_empty() && webex_host(d));
@@ -189,12 +188,9 @@ impl Session {
                 if let (Some(name), Some(u)) = (k.strip_suffix("ServiceUrl"), v.as_str()) { self.svc.insert(name.to_string(), u.trim_end_matches('/').to_string()); }
             }
         }
-        let ws = st(&dev, "webSocketUrl");
-        if ws.is_empty() { return Err("the device registration has no webSocketUrl".into()); }
-        // The socket is authorised with the bearer: only over TLS to a Webex host, like `http()`.
-        if !url_host(&ws, &["wss"]).is_some_and(|h| WEBEX_DOMAINS.iter().any(|d| subdomain_of(&h, d))) { return Err("the device registration's webSocketUrl is not a Webex wss:// address".into()); }
-        let out = self.out.clone();
-        std::thread::spawn(move || mercury(ws, gen, jobs, kms_tx, out)); // bearer read live, ends with the session
+        let ws = socket_of(&dev)?;
+        let (out, sock_gen) = (self.out.clone(), super::mercury::socket_gen());
+        std::thread::spawn(move || mercury(ws, gen, sock_gen, jobs, kms_tx, out)); // bearer read live, ends with the session
 
         self.say("Opening the key service…");
         let info = self.http("GET", &self.url("encryption", &format!("/kms/{}", self.user)), None)?;
@@ -206,6 +202,35 @@ impl Session {
         }
         if last.is_empty() { Ok(()) } else { Err(last) }
     }
+
+    /// What a restart does to the live connection, without the rest of a sign-in: the device registration is refreshed
+    /// (PUT) and a new socket replaces the running one. A failed refresh keeps the running socket. The old socket ends first,
+    /// so the two never fight over the device.
+    pub(super) fn reopen_socket(&mut self, gen: u64) -> Result<(), String> {
+        let (Some(jobs), true) = (self.calls.jobs.clone(), webex_host(&self.device)) else { return Err("no device registered".into()) };
+        let dev = self.http("PUT", &self.device.clone(), Some(device_body()))?;
+        let ws = socket_of(&dev)?;
+        if !session_current(gen) { return Ok(()) } // signed out / in meanwhile: the new session's socket stays
+        let sock_gen = super::mercury::next_socket();
+        super::mercury::wait_socket_gone(Duration::from_secs(10));
+        let (kms, out) = (self.kms_loop.clone(), self.out.clone());
+        std::thread::spawn(move || mercury(ws, gen, sock_gen, jobs, kms, out));
+        Ok(())
+    }
+}
+
+/// The device registration's body (POST a new one, PUT to refresh it).
+fn device_body() -> Value {
+    json!({"deviceName": "webox", "deviceType": "DESKTOP", "localizedModel": "webox", "model": "webox",
+        "name": format!("WebOx on {}", std::env::consts::OS), "systemName": std::env::consts::OS, "systemVersion": env!("CARGO_PKG_VERSION")})
+}
+
+/// The registration's socket address. The socket is authorised with the bearer: only over TLS to a Webex host, like `http()`.
+fn socket_of(dev: &Value) -> Result<String, String> {
+    let ws = st(dev, "webSocketUrl");
+    if ws.is_empty() { return Err("the device registration has no webSocketUrl".into()); }
+    if !url_host(&ws, &["wss"]).is_some_and(|h| WEBEX_DOMAINS.iter().any(|d| subdomain_of(&h, d))) { return Err("the device registration's webSocketUrl is not a Webex wss:// address".into()); }
+    Ok(ws)
 }
 
 #[cfg(test)]
