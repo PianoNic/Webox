@@ -9,44 +9,69 @@ const LIST_MAX_W: f32 = 400.0;
 /// below the minimum.
 fn list_width_max(screen_w: f32, rail_w: f32) -> f32 { LIST_MAX_W.min(screen_w - rail_w - 4.0 - 560.0).max(LIST_MIN_W) }
 
+/// Night Chat's space list frame: its fill with the rounded top-left corner, and a 1 pt border along its left and top edges
+/// that follows the corner.
+fn night_list_frame(p: &egui::Painter, r: Rect, t: &Th) {
+    let k = crate::ui::night_chat::size::LIST_CORNER;
+    p.rect_filled(r, egui::CornerRadius { nw: k as u8, ..Default::default() }, t.card);
+    let (x, y) = (r.left() + 0.5, r.top() + 0.5);
+    let c = pos2(x + k - 0.5, y + k - 0.5);
+    let mut pts = vec![pos2(x, r.bottom())];
+    pts.extend((0..=12).map(|i| { let a = std::f32::consts::PI * (1.0 + 0.5 * i as f32 / 12.0); c + (k - 0.5) * Vec2::new(a.cos(), a.sin()) }));
+    pts.push(pos2(r.right(), y));
+    p.add(egui::Shape::line(pts, Stroke::new(1.0_f32, t.sep)));
+}
+
 impl App {
     /// Width of the list card (default 367 pt), stored as "list_w" in the settings JSON. Limits: see [`list_width_max`].
     pub(crate) fn list_card_width(&self, ctx: &egui::Context) -> f32 {
-        const DEFAULT: f32 = 367.0;
         let rail_w = self.layout.rect(crate::ui::layout::Component::Rail).map_or(if self.rail_labels() { RAIL_WIDE } else { super::chrome::RAIL_NARROW }, |r| r.width());
-        let max = list_width_max(ctx.screen_rect().width(), rail_w);
+        let (key, default, min, max) = self.list_width_rule(ctx.screen_rect().width(), rail_w);
         let shot = self.shot.is_some().then(|| std::env::var("WEBOX_SHOT_LISTW").ok().and_then(|v| v.parse::<f32>().ok())).flatten();
-        let w = shot.or_else(|| ctx.data(|d| d.get_temp::<f32>(egui::Id::new("list_w")))).or_else(|| self.settings["list_w"].as_f64().map(|v| v as f32)).unwrap_or(DEFAULT);
-        w.clamp(LIST_MIN_W, max)
+        let w = shot.or_else(|| ctx.data(|d| d.get_temp::<f32>(egui::Id::new(key)))).or_else(|| self.settings[key].as_f64().map(|v| v as f32)).unwrap_or(default);
+        w.clamp(min, max)
+    }
+
+    /// The list card's width: its settings key, default, narrowest and widest. Night Chat keeps its own (ui/night_chat.rs
+    /// `size`), the chat keeping 480 pt.
+    fn list_width_rule(&self, screen_w: f32, rail_w: f32) -> (&'static str, f32, f32, f32) {
+        use crate::ui::night_chat::size;
+        if self.layout.night { ("night_list_w", size::LIST, size::LIST_MIN, size::LIST_MAX.min(screen_w - rail_w - 480.0).max(size::LIST_MIN)) }
+        else { ("list_w", 367.0, LIST_MIN_W, list_width_max(screen_w, rail_w)) }
     }
 
     /// The drag handle in the 4 px gap between the list card and the chat card: resize cursor, a thin line on hover, double-click resets.
     pub(crate) fn list_splitter(&mut self, ctx: &egui::Context, t: &Th, card_w: f32) {
         let rail_w = self.layout.rect(crate::ui::layout::Component::Rail).map_or_else(|| self.rail_width(ctx), |r| r.width());
         let e = super::chrome::edge_inset(ctx); // the not-maximised margin around all content
-        let x = e + rail_w + card_w + 2.0;
+        // Night Chat: no gap, the handle is the list's right edge (4 pt wide).
+        let night = self.layout.night;
+        let x = e + rail_w + card_w + if night { 0.0 } else { 2.0 };
         let screen = ctx.screen_rect();
-        let area = Rect::from_min_max(pos2(x - 5.0, e + super::chrome::header_h()), pos2(x + 5.0, screen.bottom() - e));
+        let (key, default, min, max) = self.list_width_rule(screen.width() - 2.0 * e, rail_w);
+        let area = if night { Rect::from_min_max(pos2(x - 4.0, e + super::chrome::header_h()), pos2(x, screen.bottom() - e)) }
+            else { Rect::from_min_max(pos2(x - 5.0, e + super::chrome::header_h()), pos2(x + 5.0, screen.bottom() - e)) };
         egui::Area::new(egui::Id::new("list-splitter")).fixed_pos(area.min).order(egui::Order::Foreground).show(ctx, |ui| {
             let resp = ui.allocate_rect(area, Sense::click_and_drag());
             if resp.hovered() || resp.dragged() {
                 ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                ui.painter().vline(x, (e + super::chrome::header_h() + 10.0)..=(screen.bottom() - e), Stroke::new(2.0_f32, if resp.dragged() { t.focus } else { t.sep }));
+                if night { ui.painter().rect_filled(area, 0.0, if resp.dragged() { t.focus } else { t.selected }); }
+                else { ui.painter().vline(x, (e + super::chrome::header_h() + 10.0)..=(screen.bottom() - e), Stroke::new(2.0_f32, if resp.dragged() { t.focus } else { t.sep })); }
             }
             if resp.dragged() {
                 if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
-                    let max = list_width_max(screen.width() - 2.0 * e, rail_w);
-                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("list_w"), (p.x - e - rail_w - 2.0).clamp(LIST_MIN_W, max)));
+                    let w = p.x - e - rail_w - if night { 0.0 } else { 2.0 };
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::new(key), w.clamp(min, max)));
                 }
             }
-            if resp.double_clicked() { ctx.data_mut(|d| d.insert_temp(egui::Id::new("list_w"), 367.0_f32)); self.save_list_w(367.0); }
-            if resp.drag_stopped() { let w = ctx.data(|d| d.get_temp::<f32>(egui::Id::new("list_w"))).unwrap_or(367.0); self.save_list_w(w); }
+            if resp.double_clicked() { ctx.data_mut(|d| d.insert_temp(egui::Id::new(key), default)); self.save_list_w(key, default); }
+            if resp.drag_stopped() { let w = ctx.data(|d| d.get_temp::<f32>(egui::Id::new(key))).unwrap_or(default); self.save_list_w(key, w); }
         });
     }
 
-    fn save_list_w(&mut self, w: f32) {
+    fn save_list_w(&mut self, key: &str, w: f32) {
         if self.shot.is_some() { return; }
-        self.settings["list_w"] = json!(w);
+        self.settings[key] = json!(w);
         system::save_settings(&self.cfg, &self.settings);
     }
 
@@ -62,21 +87,27 @@ impl App {
         let list = self.layout.rect(crate::ui::layout::Component::SpaceList);
         let card_w = list.map_or(0.0, |r| r.width());
         let footer = self.layout.variant(crate::ui::layout::Component::SpaceList, "footer") == "self_panel";
+        let night = self.layout.night;
         if list.is_some() {
-            // Card with a 4 px gap to the conversation card.
-            egui::SidePanel::left("spaces").exact_width(card_w + 4.0).resizable(false).show_separator_line(false)
-                .frame(egui::Frame::default().inner_margin(egui::Margin { left: 0, right: 4, top: 0, bottom: 0 })).show(ctx, |ui| {
+            // Card with a 4 px gap to the conversation card (Night Chat: none).
+            let gap = if night { 0 } else { 4 };
+            egui::SidePanel::left("spaces").exact_width(card_w + gap as f32).resizable(false).show_separator_line(false)
+                .frame(egui::Frame::default().inner_margin(egui::Margin { left: 0, right: gap, top: 0, bottom: 0 })).show(ctx, |ui| {
                 // List card: theme-gradient-secondary, rounded top corners, flush bottom.
                 let card = ui.available_rect_before_wrap();
                 let _ = ui.allocate_rect(card, Sense::hover());
                 let crect = card;
-                vgrad(ui.painter(), crect, L::CardRadius.get(), t.card, t.card_b); crate::ui::theme::decor::card(ui.painter(), crect, L::CardRadius.get(), true);
-                let bottom = if footer { crect.bottom() - 58.0 - 8.0 } else { crect.bottom() };
+                if night { night_list_frame(ui.painter(), crect, t); }
+                else { vgrad(ui.painter(), crect, L::CardRadius.get(), t.card, t.card_b); crate::ui::theme::decor::card(ui.painter(), crect, L::CardRadius.get(), true); }
+                use crate::ui::night_chat::size;
+                let bottom = if footer { crect.bottom() - size::PANEL - size::INSET } else { crect.bottom() };
+                // Night Chat: the rows run 8 from the list's left (after its 1 pt border) and leave 8 for the thin scroll bar.
+                let (l, r) = if night { (1.0 + 8.0, 0.0) } else { (8.0, 6.0) };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
-                    pos2(crect.left() + 8.0, crect.top() + crate::ui::theme::density::m().list_top), pos2(crect.right() - 6.0, bottom))));
+                    pos2(crect.left() + l, crect.top() + crate::ui::theme::density::m().list_top), pos2(crect.right() - r, bottom))));
                 c.set_min_size(c.available_size());
                 self.space_list(&mut c, t);
-                if footer { self.self_panel(ui, t, Rect::from_min_max(pos2(crect.left() + 8.0, bottom), pos2(crect.right() - 8.0, crect.bottom() - 8.0))); }
+                if footer { self.self_panel(ui, t, Rect::from_min_max(pos2(crect.left() + 1.0 + size::INSET, bottom), pos2(crect.right() - size::INSET, crect.bottom() - size::INSET))); }
             });
         }
 
@@ -108,11 +139,13 @@ impl App {
         use crate::ui::layout::Component as Cp;
         self.list_panel(ctx, t);
         if let Some(r) = self.layout.rect(Cp::ActiveNow) {
-            egui::SidePanel::right("active-now").exact_width(r.width() + 4.0).resizable(false).show_separator_line(false)
-                .frame(egui::Frame::default().inner_margin(egui::Margin { left: 4, right: 0, top: 0, bottom: 0 })).show(ctx, |ui| {
+            // Flush with the Contacts view, a 1 pt border on its left.
+            egui::SidePanel::right("active-now").exact_width(r.width()).resizable(false).show_separator_line(false)
+                .frame(egui::Frame::NONE).show(ctx, |ui| {
                 let card = ui.available_rect_before_wrap();
                 let _ = ui.allocate_rect(card, Sense::hover());
                 vgrad(ui.painter(), card, L::CardRadius.get(), t.conv, t.conv_b);
+                ui.painter().vline(card.left() + 0.5, card.y_range(), Stroke::new(1.0_f32, t.sep));
                 self.active_now(ui, t, card, now);
             });
         }
@@ -176,9 +209,12 @@ impl App {
         });
         ui.add_space(3.0);
         // The scroll bar with arrow buttons (a 16 pt rounded track with a chevron at each end, as on the message list); the rows
-        // leave its width free.
-        crate::ui::widgets::vscroll().auto_shrink([false; 2]).arrow_bar(!t.light).show(ui, |ui| {
-            ui.set_max_width(ui.available_width() - crate::ui::autoscroll::BAR_W);
+        // leave its width free. Night Chat: a thin bar that shows while the list is hovered, in the 8 pt right of the rows.
+        let night = self.layout.night;
+        let area = if night { crate::ui::night_chat::thin_scroll(ui); crate::ui::widgets::vscroll().auto_shrink([false; 2]) }
+            else { crate::ui::widgets::vscroll().auto_shrink([false; 2]).arrow_bar(!t.light) };
+        area.show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - if night { 8.0 } else { crate::ui::autoscroll::BAR_W });
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             ui.add_space(dm.list_scroll_top);
             // "Recommended messages" entry at the top of the list: mint disc with a blue bolt (Settings > Customize the interface can hide it).

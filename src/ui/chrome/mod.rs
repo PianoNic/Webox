@@ -349,8 +349,13 @@ impl App {
         // Row geometry from the density table, or the compact view (Standard: 50 pt rows on a 51 pt pitch), inset from the list's edges.
         let g = crate::ui::theme::density::ListRow::current(self.compact_view());
         let (full, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), g.pitch), Sense::hover());
-        let r = Rect::from_min_max(full.min + Vec2::new(ROW_INSET_L, 0.0), pos2(full.max.x - ROW_INSET_R, full.min.y + g.h));
+        // Night Chat: the rows fill the list's width, 1 pt below the previous one, corner 8; hover and selection in its greys,
+        // the name in the primary text when hovered too, an unread row marked by the 4 x 8 pill at the list's left edge.
+        let night = crate::ui::night_chat::on();
+        let r = if night { Rect::from_min_size(full.min + Vec2::new(0.0, 1.0), Vec2::new(full.width(), g.h)) }
+            else { Rect::from_min_max(full.min + Vec2::new(ROW_INSET_L, 0.0), pos2(full.max.x - ROW_INSET_R, full.min.y + g.h)) };
         let resp = ui.interact(r, ui.id().with(("row", title, sub, self.row_salt.clone())), Sense::click());
+        if night { return self.night_row(ui, t, r, &resp, title, sub, sub_color, selected, unread, space, av_bg, status, photo); }
         let rad = g.h / 2.0;
         if selected { ui.painter().rect_filled(r, rad, t.selected); if crate::ui::theme::decor::on(collabhost_plugin_api::deco::SELECTED_ROW) { crate::ui::theme::decor::outline(ui.painter(), r, rad, 1.5, &crate::ui::theme::decor::stripes(), 0.0); } } else if resp.is_pointer_button_down_on() { ui.painter().rect_filled(r, rad, t.at(tok!("listitem-background:pressed"))); } else if resp.hovered() { ui.painter().rect_filled(r, rad, t.at(tok!("listitem-background:hovered"))); } // listitem-background: 7 % hover, 11 % pressed
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(pos2(r.left() + (g.avatar_left + g.avatar / 2.0), r.center().y), Vec2::splat(g.avatar))));
