@@ -7,7 +7,7 @@ Webox looks and sounds like the official Webex desktop app because it can use th
 | Files | Count | Source | Licence | In the repository |
 | --- | --- | --- | --- | --- |
 | `assets/icons/*.svg` | 3,724 | [Momentum Design](https://github.com/momentum-design/momentum-design) (`packages/assets/icons`, `illustrations`) and [Momentum UI](https://github.com/momentum-design/momentum-ui) (`icons`, `icons-rebrand`, `illustrations`); the five `*_16_em` toolbar glyphs are the `*_16` ones re-framed by `scripts/emoji/gen_em_icons.py` | MIT | yes |
-| `assets/emoji/*.svg` | 3,205 | [Twemoji](https://github.com/jdecked/twemoji) | CC-BY 4.0 | yes, with credit |
+| `assets/emoji/*.svg` | 3,743 | [Twemoji](https://github.com/jdecked/twemoji) | CC-BY 4.0 | yes, with credit |
 | `assets/emoji_data.tsv` | 1 | emoji order and groups, German names and keywords from [Unicode CLDR](https://github.com/unicode-org/cldr) (`annotations/de.xml`) | Unicode-3.0 | yes |
 | `assets/emoji_shortcodes.tsv` | 1 | English names from CLDR (`annotations/en.xml`, `annotationsDerived/en.xml`), written by `scripts/emoji/gen_emoji_shortcodes.py` | Unicode-3.0 | yes |
 | `assets/keyboard-shortcuts.json` | 1 | command ids, default keys and flags of the official shortcuts, without their descriptions | MIT | yes |
