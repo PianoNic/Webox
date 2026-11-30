@@ -327,6 +327,12 @@ fn grouping_window_is_the_originals_60_s() {
 }
 
 #[test]
+fn cozy_rows_group_seven_minutes() {
+    assert!(super::grouped_cozy(0, 420_000));
+    assert!(!super::grouped_cozy(0, 420_001));
+}
+
+#[test]
 fn seen_row_is_placed_like_the_original() {
     // A 78.4 pt label and 2 avatars: the label starts 97.2 pt left of the centre.
     let (left, slot0) = super::seen_layout(0.0, 78.4, 2, 0.0);
