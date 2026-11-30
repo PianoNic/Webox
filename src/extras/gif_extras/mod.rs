@@ -62,7 +62,7 @@ pub fn settings_schema() -> String {
         .section(&crate::trq!("Favorite stars"), &crate::trq!("A star saves a GIF to the favorites of the extended GIF picker."))
         .toggle("stars_chat", &crate::trq!("Star on GIFs in the chat"), &crate::trq!("Appears in the top right corner of a GIF while the mouse pointer is over it."), true)
         .toggle("stars_viewer", &crate::trq!("Star in the image viewer"), &crate::trq!("A star button next to the image viewer's buttons."), true)
-        .toggle("stars_uploads", &crate::trq!("Uploads too"), &crate::trq!("Starred uploads are kept on this computer (folder gif-favorites): GIFs in the chat, any picture in the image viewer."), true)
+        .toggle("stars_uploads", &crate::trq!("Uploads too"), &crate::trq!("Starred uploads are kept on this computer (folder gif-favorites): any picture in the chat or the image viewer."), true)
         .section(&crate::trq!("Storage location"), "")
         .button("open_folder", &crate::trq!("Open favorites folder"), &crate::trq!("The folder with the kept uploaded GIFs and pictures."))
         .to_json()

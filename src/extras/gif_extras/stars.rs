@@ -22,7 +22,7 @@ fn tip(fav: bool) -> std::borrow::Cow<'static, str> { if fav { crate::tr!("AppPi
 impl Plugin {
     /// The round star chip on a Giphy GIF in the chat (28 pt, 8 pt from the picture's top right corner).
     pub(super) fn star_chip(&mut self, app: &mut App, ui: &mut egui::Ui, r: Rect, a: &cloud::Attachment, salt: (&str, usize), ready: bool) {
-        let Some(g) = giphy_to_gif(a) else { return self.upload_star_chip(app, ui, r, a, ready, salt) }; // an uploaded GIF: upload_stars.rs
+        let Some(g) = giphy_to_gif(a) else { return self.upload_star_chip(app, ui, r, a, ready, salt) }; // an uploaded picture: upload_stars.rs
         let forced = app.shot.is_some() && std::env::var("WEBOX_SHOT_HOVER_IMG").is_ok(); // screenshot checks only
         if !((crate::ui::widgets::hover_ok(ui, r) && ready) || forced) { return }
         let fav = self.favs(app).contains(&g.id, false);

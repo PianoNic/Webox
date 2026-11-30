@@ -142,20 +142,19 @@ impl Plugin {
         if p.asked && !viewing { app.release_full_image(&p.a.key); }
     }
 
-    /// The round star chip at the picture's top right while the pointer is over it (the same chip the Giphy GIFs get). GIFs only.
+    /// The round star chip at the picture's top right while the pointer is over it (the same chip the Giphy GIFs get), on every
+    /// picture that can be kept. It works like the menu entry: a picture whose original isn't loaded yet is kept once it arrives.
     pub(super) fn upload_star_chip(&mut self, app: &mut App, ui: &mut egui::Ui, r: Rect, a: &Attachment, ready: bool, salt: (&str, usize)) {
-        if !uploaded_gif(a) { return; }
+        if !uploaded_picture(a) { return; }
         let forced = app.shot.is_some() && std::env::var("WEBOX_SHOT_HOVER_IMG").is_ok(); // screenshot checks only
         if !((crate::ui::widgets::hover_ok(ui, r) && ready) || forced) { return; }
-        let Some(fav) = self.upload_fav_state(app, a) else { return };
+        let ctx = ui.ctx().clone();
+        let Some(fav) = self.picture_menu_state(app, &ctx, a) else { return };
         let cr = Rect::from_center_size(pos2(r.right() - 8.0 - 14.0, r.top() + 8.0 + 14.0), Vec2::splat(28.0));
         let sr = ui.interact(cr, egui::Id::new(("upload-gif-fav", salt.0, salt.1)), Sense::click());
         ui.painter().circle_filled(cr.center(), 14.0, Color32::from_black_alpha(if sr.hovered() { 215 } else { 150 }));
         app.icons.paint(ui, if fav { "favorite-filled" } else { "favorite-regular" }, Rect::from_center_size(cr.center(), Vec2::splat(16.0)), if fav { hex(0xF5B800) } else { Color32::WHITE });
-        if sr.on_hover_text(tip(fav)).clicked() {
-            let now = ui.input(|i| i.time);
-            self.upload_fav_toggle(app, a, now);
-        }
+        if sr.on_hover_text(tip(fav)).clicked() { self.picture_menu_pick(app, &ctx, a); }
     }
 
     /// The viewer's star for an uploaded picture (once its bytes are here; the viewer loads the original); whether it was drawn.
