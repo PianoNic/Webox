@@ -909,6 +909,7 @@ impl Plugins {
     }
 
     /// Decorations of the last enabled design plugin that has any, for the base theme `th`.
+    #[cfg_attr(not(test), allow(dead_code))] // the theme resolves per plugin (`design_of`)
     pub fn decor(&self, th: &ThemeInfo) -> Option<Decor> {
         let mut out = None;
         for l in self.active() { if let Some(d) = decor_of(l, th) { out = Some(d) } }
@@ -916,18 +917,30 @@ impl Plugins {
     }
 
     /// Accent colours of the last enabled accent theme, computed for the base theme `th`.
+    #[cfg_attr(not(test), allow(dead_code))] // the theme resolves per plugin (`design_of`)
     pub fn accents(&self, th: &ThemeInfo) -> Option<Accents> {
         let mut out = None;
         for l in self.active() { if let Some(a) = accents_of(l, th) { out = Some(a) } }
         out
     }
 
-    /// The last enabled theme plugin wins, like the last theme in a theme list.
-    pub fn palette(&self) -> Option<Palette> {
-        let mut out = None;
-        for l in self.active() { let mut p = Palette::default(); if (l.c.palette)(l.inst, &mut p) == 1 { out = Some(p) } }
-        out
+    /// The enabled, loaded plugins' keys in load order (the default order of their theme patches).
+    pub fn active_keys(&self) -> Vec<String> { self.list.iter().filter(|e| e.enabled && e.loaded.is_some()).map(|e| e.key.clone()).collect() }
+
+    fn loaded_key(&self, key: &str) -> Option<&Loaded> { self.list.iter().find(|e| e.enabled && e.key == key).and_then(|e| e.loaded.as_ref()) }
+
+    /// One enabled plugin's palette (1.0), for the legacy adapter (`App::resolve_theme`); called only while the theme is resolved.
+    pub fn palette_of(&self, key: &str) -> Option<Palette> {
+        let l = self.loaded_key(key)?;
+        let mut p = Palette::default();
+        ((l.c.palette)(l.inst, &mut p) == 1).then_some(p)
     }
+
+    /// One enabled plugin's decorations (1.4) and accents (1.3) for the base theme `th`, for the legacy adapter.
+    pub fn design_of(&self, key: &str, th: &ThemeInfo) -> (Option<Decor>, Option<Accents>) {
+        self.loaded_key(key).map_or((None, None), |l| (decor_of(l, th), accents_of(l, th)))
+    }
+
 }
 
 fn stem_of(f: &Path) -> String { f.file_stem().unwrap_or_default().to_string_lossy().trim_start_matches("lib").to_string() }

@@ -269,3 +269,35 @@ fn new_manifest_keys_are_checked() {
     assert_eq!(package::colour("#97979F @ 20%"), Some(crate::alpha(crate::hex(0x97979F), 0.2)));
     assert_eq!(package::colour("#97979F80 @ 20%"), None, "a colour with its own alpha takes no opacity");
 }
+
+#[test]
+fn patches_are_ordered_by_the_person() {
+    let pk = |id: &str| id == "dev.example.p1" || id == "dev.example.p2";
+    let plugins = vec!["pride".to_string(), "other".to_string()];
+    let ids = |v: serde_json::Value| patch_order(&v, pk, &plugins).iter().map(PatchRef::key).collect::<Vec<_>>();
+    // Nothing stored: the enabled plugins in plugin order (as before patches existed).
+    assert_eq!(ids(json!(null)), ["plugin:pride", "plugin:other"]);
+    // Stored order first (unknown, off and repeated entries left out), then the plugins it does not name.
+    assert_eq!(ids(json!(["dev.example.p2", "plugin:other", "plugin:gone", "dev.example.nope", "dev.example.p2", "dev.example.p1"])),
+        ["dev.example.p2", "plugin:other", "dev.example.p1", "plugin:pride"]);
+}
+
+#[test]
+fn a_patch_has_only_colours_and_values() {
+    let d = tmp("patch");
+    write_dir(&d, &manifest("dev.example.patch", json!({ "kind": "patch", "density": "compact" })));
+    let (p, f) = package::load(&Source::Dir(d.clone()));
+    assert!(p.is_none());
+    let paths: Vec<&str> = f.iter().filter(|f| f.error).map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["layout", "density"]);
+    let mut m: serde_json::Value = serde_json::from_str(&manifest("dev.example.patch", json!({ "kind": "patch" }))).unwrap();
+    m.as_object_mut().unwrap().remove("layout");
+    std::fs::write(d.join(package::MANIFEST), m.to_string()).unwrap();
+    let (p, f) = package::load(&Source::Dir(d.clone()));
+    assert!(p.as_ref().is_some_and(|p| p.patch), "{f:?}");
+    // A patch is added to the patch list, never used as the theme.
+    let mut t = Themes::new(&d, &d.join("plugins"), true);
+    t.add(p.unwrap());
+    assert!(t.select(Some("dev.example.patch")).is_err() && t.active.is_none());
+    assert!(t.patch_pkg("dev.example.patch").is_some());
+}

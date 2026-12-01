@@ -67,6 +67,8 @@ pub struct Package {
     pub density: Option<crate::ui::theme::density::Density>,
     /// `presence: "dots"`: presence as plain coloured dots with a cut-out (`presence.*` colours) instead of the badges.
     pub presence_dots: bool,
+    /// `"kind": "patch"`: a theme patch (colours and values only), applied over the base theme in the person's patch order.
+    pub patch: bool,
 }
 
 impl Package {
@@ -171,7 +173,7 @@ fn manifest(l: &mut L) -> Option<Package> {
         Err(e) => { l.err(MANIFEST, &crate::trq!("line {{0}} column {{1}}", e.line(), e.column()), e.to_string()); return None }
     };
     let Some(o) = v.as_object() else { l.err(MANIFEST, "", crate::trq!("expected an object")); return None };
-    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "extends", "density", "presence"]);
+    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "extends", "density", "presence", "kind"]);
     match o.get("schema").and_then(J::as_str) {
         Some(SCHEMA) => {}
         s => l.err(MANIFEST, "schema", crate::trq!("expected \"{{0}}\", found {{1}}", SCHEMA, s.unwrap_or("nothing"))),
@@ -287,5 +289,16 @@ fn manifest(l: &mut L) -> Option<Package> {
         Some(Some("dots")) => true,
         _ => { l.err(MANIFEST, "presence", crate::trq!("expected \"badges\" or \"dots\"")); false }
     };
-    Some(Package { id, name, version, description: s("description"), authors, layout, dark, light, fonts, images, icons, base, density, presence_dots })
+    let patch = match o.get("kind").map(|v| v.as_str()) {
+        None | Some(Some("theme")) => false,
+        Some(Some("patch")) => true,
+        _ => { l.err(MANIFEST, "kind", crate::trq!("expected \"theme\" or \"patch\"")); false }
+    };
+    if patch {
+        // A patch changes colours and values over whatever theme is in use; the rest belongs to a theme.
+        for k in ["layout", "fonts", "icons", "extends", "density", "presence"] {
+            if o.contains_key(k) { l.err(MANIFEST, k, crate::trq!("a theme patch has only tokens, roles and values")) }
+        }
+    }
+    Some(Package { id, name, version, description: s("description"), authors, layout, dark, light, fonts, images, icons, base, density, presence_dots, patch })
 }
