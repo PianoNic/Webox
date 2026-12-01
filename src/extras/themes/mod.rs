@@ -38,6 +38,34 @@ pub fn builtin() -> Vec<(Option<Package>, Vec<Finding>)> {
     BUILTIN.iter().map(|files| package::load(&Source::Zip(files.iter().map(|(n, b)| (n.to_string(), b.as_bytes().to_vec())).collect()))).collect()
 }
 
+/// Settings key: the person's theme patches in order, later ones winning: patch packages by id (listed = on) and design
+/// plugins as `"plugin:<key>"` (their switch on the Plugins page turns them on; the list only orders them).
+pub const PATCHES: &str = "ui_theme_patches";
+
+/// One entry of the patch order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PatchRef { Package(String), Plugin(String) }
+impl PatchRef {
+    pub fn key(&self) -> String { match self { PatchRef::Package(id) => id.clone(), PatchRef::Plugin(k) => format!("plugin:{k}") } }
+}
+
+/// The patches in the person's order: the stored list (unknown packages and plugins that are off left out, repeats once),
+/// then the enabled plugins it does not name, in plugin order. Plugins without design hooks cost nothing: the adapter gets
+/// nothing from them.
+pub fn patch_order(stored: &serde_json::Value, is_patch: impl Fn(&str) -> bool, plugins: &[String]) -> Vec<PatchRef> {
+    let mut out: Vec<PatchRef> = vec![];
+    for s in stored.as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
+        let r = match s.strip_prefix("plugin:") {
+            Some(k) if plugins.iter().any(|p| p == k) => PatchRef::Plugin(k.to_string()),
+            None if is_patch(s) => PatchRef::Package(s.to_string()),
+            _ => continue,
+        };
+        if !out.contains(&r) { out.push(r) }
+    }
+    for k in plugins { let r = PatchRef::Plugin(k.clone()); if !out.contains(&r) { out.push(r) } }
+    out
+}
+
 /// A package as last loaded: the last good version (if any) and the findings of the last attempt.
 #[derive(Default)]
 pub struct Entry { pub pkg: Option<Arc<Package>>, pub findings: Vec<Finding> }
@@ -53,6 +81,8 @@ pub struct Themes {
     pub entries: HashMap<String, Entry>,
     /// The ids of the built-in packages, in the order the Themes page lists them.
     pub builtin: Vec<String>,
+    /// The enabled plugins whose design hooks gave something at the last theme resolution (listed as patches).
+    pub design: Vec<String>,
     /// The id of the applied package; `None` is the built-in look.
     pub active: Option<String>,
     /// Bumped whenever what is applied changes; the window applies layout and fonts when it differs from `applied`.
@@ -69,10 +99,13 @@ impl Themes {
         let root = plugin_root.with_file_name("themes");
         if !sample { store::clean(&root); }
         let mut t = Themes { installed: if sample { vec![] } else { store::read(&root) }, root, images_dir: config.join("theme-images"), dev: None,
-            entries: HashMap::new(), builtin: vec![], active: None, gen: 0, applied: 0, started: false, fonts_on: false, watch: None, fetching: HashSet::new(), sample };
+            entries: HashMap::new(), builtin: vec![], design: vec![], active: None, gen: 0, applied: 0, started: false, fonts_on: false, watch: None, fetching: HashSet::new(), sample };
         for p in builtin().into_iter().filter_map(|b| b.0) { t.builtin.push(p.id.clone()); t.add(p); }
         t
     }
+
+    /// A loaded patch package by id.
+    pub fn patch_pkg(&self, id: &str) -> Option<Arc<Package>> { self.entries.get(id)?.pkg.clone().filter(|p| p.patch) }
 
     /// The applied package.
     pub fn active_pkg(&self) -> Option<Arc<Package>> { self.active.as_ref().and_then(|id| self.entries.get(id)?.pkg.clone()) }
@@ -107,6 +140,7 @@ impl Themes {
     pub fn select(&mut self, id: Option<&str>) -> Result<(), String> {
         let good = |me: &mut Self, id: &str| if me.on_disk(id) { me.load(id) } else { me.entries.get(id).is_some_and(|e| e.pkg.is_some()) };
         let r = match id {
+            Some(id) if good(self, id) && self.entries[id].pkg.as_ref().is_some_and(|p| p.patch) => Err(id.to_string()),
             Some(id) if good(self, id) => { self.active = Some(id.to_string()); Ok(()) }
             Some(id) => { self.active = None; Err(id.to_string()) }
             None => { self.active = None; Ok(()) }

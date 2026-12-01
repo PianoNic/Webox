@@ -194,10 +194,21 @@ A theme is a folder with a manifest, `webox-ui.json`, and the files it names. Ex
 | `dark`, `light` | `tokens`, `values` and `roles` for dark or light themes only, over the top-level ones. The Momentum theme chosen under Appearance decides which applies. |
 | `extends` | a Momentum theme (`MomentumDark`, `MomentumDefault`, ... as stored under Appearance) the theme is always drawn on; the Appearance choice is then ignored. Windows high contrast still wins. |
 | `density` | `standard` or `compact`: the theme's density, over the person's choice. |
+| `kind` | `theme` (default) or `patch` (see **Theme patches** below). |
 | `presence` | `badges` (default) or `dots`: presence as plain coloured dots with a cut-out ring (`presence.online`, `presence.idle`, `presence.dnd`). |
 | `fonts` | `body`, `semibold` and `bold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. `body` is the UI font, `semibold` the weight of titles, names and selected labels, `bold` the weight of bold markup and headings in messages (without it, the semibold font). Remote fonts are refused. WOFF and WOFF2 files are not read: convert them to TTF first. |
 | `images` | name → a bundled PNG, JPEG, GIF or WebP file (4 MB each at most), or a fixed `https://` URL. Webox fetches a URL once, without cookies and without adding anything to it, and caches it; the theme's card lists the hosts. `preview` is shown on the theme's card. |
 | `icons` | Webox icon name (`chat-filled`, `settings-regular`, ..., as in `assets/icons` and the names layouts use) → a bundled `.svg` file drawn in place of that icon. It is drawn like the icon it replaces: as a shape in the colour Webox gives that icon (text and icon colours, hover and selected states), so its own colours do not matter; use `currentColor` or black. An icon file must be 256 KB at most, must not contain scripts, `<image>`, `<foreignObject>`, `<!DOCTYPE>` / entities or `@import`, may only link to `#id`s inside itself, and must draw something. A file that fails any check, an unknown icon name or a missing file is a warning: the built-in icon stays and the rest of the theme applies. |
+
+### Theme patches
+
+A package with `"kind": "patch"` is a **theme patch**: only `tokens`, `roles` and `values` (top level, `dark`, `light`)
+and a `preview` image; no layout, fonts, icons, `extends`, `density` or `presence`. It is not used as the theme but **added**
+on its card (Settings > Themes) and then applies over whatever theme is in use. Every added patch and every enabled
+design plugin is listed under **Theme patches** in the person's order (**Move up** / **Move down**); a later patch wins
+per colour and value. Design plugins take part through the legacy adapter: their palette (1.0) becomes roles, their accents
+(1.3) the accent roles and token overrides, computed for the theme as patched so far, and their decorations (1.4) the
+decorations (the last patch with any wins). The order is stored as `ui_theme_patches` (package ids, `"plugin:<key>"`).
 
 Unknown keys are errors, so a misspelt key never silently does nothing. Paths are relative to the folder and must stay
 inside it.
@@ -905,7 +916,8 @@ section and plugin name. A hit opens that plugin's page.
 A design plugin either replaces the base theme's main colours (`palette()`, contract 1.0: backgrounds, text, accent,
 links) or, since 1.3, only its accents (`accents(&ThemeInfo)`). With accents, backgrounds and body text stay the base
 theme's, so an accent theme works on all ten themes, dark and light. Example: `plugins/pride-theme`. The last enabled
-design plugin wins.
+design plugin wins, unless the person orders them under Settings > Themes > **Theme patches**: there each design
+plugin is a patch in a user-ordered list, applied in that order (see [Themes](#themes)).
 
 **Accents (1.3).** Webox calls `accents` with the active base theme (`ThemeInfo`: `light`, `background` = the content
 cards, `surface` = the window, `text` = primary text, as 0xRRGGBBAA) and uses what comes back. A field left at 0 keeps
@@ -1155,39 +1167,122 @@ A layout places a plugin's view as a leaf `{"view": "<plugin key>/<view id>"}` (
 </details>
 
 <details>
-<summary><b>UI components</b> (layout contracts, unstable until theme packages ship)</summary>
+<summary><b>UI components</b> (layout contracts: one section per contract)</summary>
 
 A layout (`webox-ui-layout/1`, docs/theming-engine.md) places components; each keeps all of its behaviour in Webox. A
 component's contract says what a layout or theme may rely on: its need, its smallest size, the state keys it reads, the
 actions it dispatches, its slots, variants (the first option is the default) and stylable parts. Additions keep the
-version; a change of meaning gets a new id. The authoritative table is `SPECS` in `src/ui/layout/mod.rs`.
+version; a change of meaning gets a new id. The authoritative table is `SPECS` in `src/ui/layout/mod.rs`; one section per
+contract follows.
 
-| Contract | Need | Min (pt) | Reads | Emits | Slots | Variants | Parts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `header@1` | required | 560 × 32 | `call.active`, `unread.count` | `nav.back`, `nav.forward`, `search.open`, `space.new` | `actions` | `bar`: full, title (a slim title bar: the open conversation's name and the window controls; the status menu opens where `menu.status` was clicked) | `search`, `avatar`, `device_button` |
-| `rail@1` | required, or reachable | 48 × 300 | `nav.page`, `ui.rail_wide`, `unread.count` | `nav.page`, `ui.rail_wide`, `settings.open` | `items`, `more_menu` | `orientation`: vertical; `labels`: when_wide, never, always; `source`: pages, teams_and_spaces (the server bar) | `item`, `item.badge` |
-| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top` (a view above the rows, as high as it wants), `row.trailing`, `footer` (a view under the rows), `row` (a view that draws each row) | `row`: two_line, one_line; `style`: card, flat (full-width 42 pt rows, a bordered list with a rounded corner, a thin scroll bar); `header`: title, none (no title row, filter, tabs or recommended messages); `sections`: favorites, flat; `home`: all, no_teams (a team's spaces only under the team) | `row`, `row.avatar`, `row.unread` |
-| `conversation@1` | required | 420 × 300 | `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active` | `space.favorite`, `call.start`, `call.hang_up` | `header` (a view that draws the header, as high as its root), `composer_tools` (a view at the boxed composer's right, as wide as it wants) | `header`: banner, bar (48 pt, no cover), pills (a 49 pt bar with the space tabs as pills in it); `messages`: flat, cozy (7 min groups, time in the gutter on hover); `composer`: bar, box (a rounded box with its buttons inline); `receipts`: row, none (no "Seen by" row); `send`: buttons, enter (no Send / Send later buttons in the box); `replies`: quote, line (with cozy rows, a reply's quote as one line above it) | `chat_header`, `space_tabs`, `message_list`, `composer` |
-| `settings_nav@1` | required, or reachable | 200 × 300 | | `settings.open` | | | `row` |
-| `settings_page@1` | required | 360 × 300 | | | | | |
-| `page@1` | required | 420 × 300 | `nav.page` | `space.open`, `call.start` | | | `list`, `detail` |
-| `chat_header@1` | part of `conversation` | 420 × 60 | `space.selected`, `space.selected.direct`, `call.active` | `space.favorite`, `call.start` | `actions` | | `banner`, `title`, `call_button`, `share_button` |
-| `space_tabs@1` | part of `conversation` | 300 × 28 | `space.selected` | | `tabs` | | `tab` |
-| `message_list@1` | part of `conversation` | 300 × 120 | `space.selected` | `space.open` | `hover_bar` | | `row`, `bubble`, `jump_button` |
-| `composer@1` | part of `conversation` | 300 × 60 | `space.selected.closed` | `composer.command` | `toolbar` | | `toolbar`, `send`, `popup` |
+**Needs.** *Required*: every layout places it. *Required, or reachable*: placed, or reachable through a route the layout
+declares (a toggle, a switch case or a menu entry). *Part of `conversation`*: drawn inside the conversation; a layout that
+places a part on its own is refused until the composite's next contract version.
 
-Parts draw inside their composite; a layout that places one on its own is refused until the composite's next contract
-version.
+**Slots** take the layout's own views: `{"slot": "space_list", "slots": {"footer": "self_panel", "row": "dm_row"}}`. The
+component keeps the behaviour (selection, menus, scrolling); the view draws.
 
-A placement fills a component's slots with the layout's own views: `{"slot": "space_list", "slots": {"footer":
-"self_panel", "row": "dm_row"}}`. The component keeps the behaviour (selection, menus, scrolling); the view draws. A
-`space_list` `row` view gets the row as `row`: `row.id`, `row.title`, `row.sub`, `row.sub_color` (a colour),
-`row.selected`, `row.unread`, `row.hovered`, `row.pressed`, `row.draft`, `row.menu` (the row has a menu), `row.direct`
-(a 1:1 conversation), `row.channel` (a group space listed under its team), and `{"avatar": "{row}"}` draws the row's
-picture. Its `top` view gets `list.team` (the name of the team the list shows, "" for the conversations) and
-`list.page`. A `conversation` `header` view gets the open space as `chat`: `chat.id`, `chat.title`, `chat.direct`,
-`chat.sub` and `chat.sub_color` (a 1:1 partner's presence line, else the team's name), `chat.favorite`, `chat.closed`,
-`chat.meeting`, `chat.in_call`, `chat.tab` (as in `conv.tab`) and `chat.members`; a `composer_tools` view gets
-`composer.gif_open`, `composer.emoji_open` and `composer.has_text`.
+#### `header@1` (required, at least 560 × 32 pt)
+
+The window's top bar: back and forward, the search pill, "Start a conversation", "Connect to a device", the profile
+picture with the status menu, and the window controls. If a layout leaves it out, the window still gets a caption strip
+with the controls.
+
+- Reads `call.active`, `unread.count`. Emits `nav.back`, `nav.forward`, `search.open`, `space.new`.
+- Slots: `actions` (the top bar's buttons; Settings > Customize the interface, "Top bar").
+- Variants: `bar`: `full`, `title` (a slim title bar: the open conversation's name and the window controls; the status menu
+  opens where `menu.status` was clicked). Parts: `search`, `avatar`, `device_button`.
+
+#### `rail@1` (required, or reachable; at least 48 × 300 pt)
+
+Navigation between the pages (Messaging, Meetings, Calling, ...), or a server bar of teams and favourite spaces.
+
+- Reads `nav.page`, `ui.rail_wide`, `unread.count`. Emits `nav.page`, `ui.rail_wide`, `settings.open`.
+- Slots: `items` (the tabs, in the person's order), `more_menu` (the "…" menu).
+- Variants: `orientation`: `vertical`. `labels`: `when_wide` (labels in the wide rail, Alt+Shift+Q), `never`, `always`.
+  `source`: `pages`, `teams_and_spaces` (the server bar: home, teams as coloured icons that filter the list, favourite
+  spaces outside teams, "+", the other pages at the bottom).
+- Parts: `item`, `item.badge`. Settings stays reachable: the rail's gear and its "…" menu are never both hidden.
+
+#### `space_list@1` (required, or reachable; at least 220 × 200 pt)
+
+The list of spaces with its tabs (All, Direct, Spaces, Public), filters, sections (favourites, other) and rows. Selection,
+unread state, drag to reorder favourites, the row menu and scrolling stay in Webox.
+
+- Reads `space.selected`, `unread.count`. Emits `space.open`, `space.favorite`, `space.new`, `list.tab`.
+- Slots: `top` (above the rows: Recommended messages, or a view as high as it wants; it gets `list.team`, the name of the
+  team the list shows, "" for the conversations, and `list.page`), `row.trailing`, `footer` (a view under the rows, e.g. a
+  self panel), `row` (a view that draws each row; it gets the row as `row`: `row.id`, `row.title`, `row.sub`,
+  `row.sub_color`, `row.selected`, `row.unread`, `row.hovered`, `row.pressed`, `row.draft`, `row.menu`, `row.direct` (a 1:1
+  conversation), `row.channel` (a group space listed under its team), and `{"avatar": "{row}"}` draws its picture).
+- Variants: `row`: `two_line`, `one_line` (the compact view). `style`: `card` (a rounded card, inset rows), `flat` (a list
+  with a 1 pt border and a rounded top-left corner, full-width 42 pt rows, a thin scroll bar that shows on hover, no gap
+  to the conversation). `header`: `title`, `none` (no title row, filter, tabs or recommended messages). `sections`:
+  `favorites`, `flat`. `home`: `all`, `no_teams` (a team's spaces only under the team).
+- Parts: `row`, `row.avatar`, `row.unread`. Values: `space_list.width`, `space_list.width.min`, `space_list.width.max`,
+  `space_list.corner`, `space_list.footer.height`, `space_list.footer.inset`.
+
+#### `conversation@1` (required, at least 420 × 300 pt)
+
+The selected space: header, tabs, messages and composer, as one composite. It keeps the couplings between its parts (the
+composer's height pushing the list, reply and edit banners, the jump button above the composer).
+
+- Reads `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active`. Emits `space.favorite`,
+  `call.start`, `call.hang_up`.
+- Slots: `header` (a view that draws the header, as high as its root; it gets the open space as `chat`: `chat.id`,
+  `chat.title`, `chat.direct`, `chat.sub` and `chat.sub_color` (a 1:1 partner's presence line, else the team's name),
+  `chat.favorite`, `chat.closed`, `chat.meeting`, `chat.in_call`, `chat.tab` and `chat.members`), `composer_tools` (a view
+  at the boxed composer's right, as wide as it wants; it gets `composer.gif_open`, `composer.emoji_open` and
+  `composer.has_text`).
+- Variants: `header`: `banner` (the cover banner), `bar` (48 pt, no cover, the tabs in a row below), `pills` (a 49 pt bar
+  with the space tabs as pills in it). `messages`: `flat`, `cozy` (7 minute groups, 40 pt avatars, the time in the gutter
+  on hover). `composer`: `bar` (the toolbar under the text), `box` (a rounded box 8 pt from the sides, its buttons inline).
+  `receipts`: `row`, `none` (no "Seen by" row). `send`: `buttons`, `enter` (no Send / Send later buttons in the box).
+  `replies`: `quote`, `line` (with cozy rows, a reply's quote as one line above it).
+- Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below). Values: `conversation.width.min`,
+  `icon_button.size`, `icon_button.icon`, `icon_button.gap`.
+
+#### `chat_header@1` (part of `conversation`, at least 420 × 60 pt)
+
+The space's title, favourite star, call and meeting buttons, screen share.
+
+- Reads `space.selected`, `space.selected.direct`, `call.active`. Emits `space.favorite`, `call.start`.
+- Slots: `actions`. Parts: `banner`, `title`, `call_button`, `share_button` (colours `chat_header.call_button.*`,
+  `chat_header.share_button.*`).
+
+#### `space_tabs@1` (part of `conversation`, at least 300 × 28 pt)
+
+Messages, People, Content, Meetings, Apps.
+
+- Reads `space.selected`. Slots: `tabs` (Settings > Customize the interface, "Space tabs"). Parts: `tab`.
+
+#### `message_list@1` (part of `conversation`, at least 300 × 120 pt)
+
+The messages: read state and receipts, the scroll anchor, "new messages" and jump buttons, the hover bar, the context
+menu, threads, reactions, attachments.
+
+- Reads `space.selected`. Emits `space.open`.
+- Slots: `hover_bar` (the actions over a message; "Message actions"). Parts: `row`, `bubble`, `jump_button`.
+
+#### `composer@1` (part of `conversation`, at least 300 × 60 pt)
+
+Text editing, formatting, mentions, emoji and GIF pickers, attachments, drafts per space, send and schedule.
+
+- Reads `space.selected.closed`. Emits `composer.command`.
+- Slots: `toolbar` (its buttons, in the person's order; "Message box toolbar"). Parts: `toolbar`, `send`, `popup`.
+
+#### `settings_nav@1` (required, or reachable; at least 200 × 300 pt)
+
+Settings' page list and its search. Emits `settings.open`. Parts: `row`.
+
+#### `settings_page@1` (required, at least 360 × 300 pt)
+
+The open Settings page. A layout places it but cannot restructure the pages.
+
+#### `page@1` (required, at least 420 × 300 pt)
+
+Every other page (Meetings, Calling, Contacts, Teams, Whiteboards, Voicemail) drawn whole.
+
+- Reads `nav.page`. Emits `space.open`, `call.start`. Parts: `list`, `detail`.
 
 </details>

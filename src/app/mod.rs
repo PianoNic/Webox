@@ -375,36 +375,39 @@ impl App {
         // (the high-contrast mapping wins; geometry and fonts still apply). Its core tokens also reach `Th::tk` / `Th::at`
         // through the overrides below.
         crate::ui::theme::values::reset();
-        let mut pkg_tokens = vec![];
-        if let Some(p) = self.themes.active_pkg() {
-            let m = p.mode(t.light);
-            let hc = id == ThemeId::HighContrast;
-            for (name, v) in &m.values {
-                if !(hc && matches!(v, crate::ui::theme::values::Value::Color(_))) { crate::ui::theme::values::set(name, *v); }
-            }
-            if !hc {
-                for (name, c) in &m.tokens { t.set_token(name, *c); pkg_tokens.push((*name, *c)); }
-                for (name, c) in &m.roles { t.set_role(name, *c); }
+        let hc = id == ThemeId::HighContrast;
+        // Token overrides for `Th::tk`; the first match counts, so each later patch's block goes in front.
+        let mut ov: Vec<(&'static str, Color32)> = vec![];
+        if let Some(p) = self.themes.active_pkg() { apply_mode(&mut t, &p, hc, &mut ov); }
+        // Theme patches in the person's order (Settings > Themes), later ones winning. Design plugins come in through the legacy
+        // adapter (docs/theming-engine.md §5): palette (1.0) -> roles, accents (1.3) -> the accent roles and token overrides of
+        // `accents::apply`, computed for the theme as patched so far, decorations (1.4) -> the resolved decorations (the last
+        // patch with any wins).
+        use crate::extras::themes::{patch_order, PatchRef, PATCHES};
+        let order = patch_order(&self.settings[PATCHES], |id| self.themes.patch_pkg(id).is_some(), &self.plugins.active_keys());
+        let (mut decor, mut grad, mut sel) = (None, vec![], None);
+        let mut design = vec![];
+        for r in order {
+            match r {
+                PatchRef::Package(id) => if let Some(p) = self.themes.patch_pkg(&id) { apply_mode(&mut t, &p, hc, &mut ov) },
+                PatchRef::Plugin(key) => {
+                    let pal = self.plugins.palette_of(&key);
+                    if let Some(p) = &pal { crate::ui::theme::accents::palette(&mut t, p); }
+                    let (d, a) = self.plugins.design_of(&key, &crate::ui::theme::accents::info(&t));
+                    if pal.is_some() || d.is_some() || a.is_some() { design.push(key); }
+                    if d.is_some() { decor = d; }
+                    if let Some(a) = a {
+                        let a = crate::ui::theme::accents::apply(&mut t, &a);
+                        ov.splice(0..0, a.overrides);
+                        grad = a.gradient;
+                        sel = a.selection.or(sel);
+                    }
+                }
             }
         }
-        // Design plugins (plugin API palette) paint over the selected theme's colours.
-        if let Some(p) = self.plugins.palette() {
-            let set = |c: &mut Color32, v: u32| if let Some(x) = rgba(v) { *c = x };
-            for c in [&mut t.conv, &mut t.conv_b, &mut t.card, &mut t.card_b, &mut t.composer] { set(c, p.bg_primary) }
-            for c in [&mut t.win, &mut t.win_b, &mut t.top] { set(c, p.bg_secondary) }
-            for c in [&mut t.selected, &mut t.hover, &mut t.search, &mut t.rail_sel] { set(c, p.bg_tertiary) }
-            set(&mut t.text1, p.text_primary); set(&mut t.text2, p.text_secondary);
-            for c in [&mut t.accent, &mut t.focus, &mut t.unread, &mut t.banner_b] { set(c, p.accent) }
-            set(&mut t.link, p.hyperlink);
-        }
-        // Accent themes (plugin-api 1.3): accent roles only, computed by the plugin for this base theme (ui/theme/accents.rs).
-        let info = crate::ui::theme::accents::info(&t);
-        // Decorations (plugin-api 1.4): washes, host-drawn decorations and effects (ui/theme/decor.rs, fx.rs).
-        crate::ui::theme::decor::set(self.plugins.decor(&info).map(|d| crate::ui::theme::decor::from_api(&d)), &self.me.name);
-        let acc = self.plugins.accents(&info).map(|a| crate::ui::theme::accents::apply(&mut t, &a));
-        let sel = acc.as_ref().and_then(|a| a.selection).unwrap_or(t.accent);
-        let (mut ov, grad): (Vec<_>, Vec<_>) = acc.map_or_else(Default::default, |a| (a.overrides, a.gradient));
-        ov.extend(pkg_tokens); // an accent plugin's token wins over the package's (the first match counts)
+        self.themes.design = design;
+        crate::ui::theme::decor::set(decor.map(|d| crate::ui::theme::decor::from_api(&d)), &self.me.name);
+        let sel = sel.unwrap_or(t.accent);
         crate::ui::theme::set_accent_overrides(ov, grad);
         crate::icons::set_art_ink(t.text1);
         if self.applied != Some(t) || ctx.style().visuals.selection.stroke.color != sel {
@@ -423,6 +426,20 @@ impl App {
         self.theme_sel = Some(sel);
         t
     }
+}
+
+/// A theme package's or patch's block for the active mode: its values always, its colours (core tokens, then roles) unless
+/// Windows high contrast is on (the high-contrast mapping wins; geometry and fonts still apply). Its core tokens also reach
+/// `Th::tk` / `Th::at` through `ov`, in front of what earlier blocks put there.
+fn apply_mode(t: &mut Th, p: &crate::extras::themes::Package, hc: bool, ov: &mut Vec<(&'static str, Color32)>) {
+    let m = p.mode(t.light);
+    for (name, v) in &m.values {
+        if !(hc && matches!(v, crate::ui::theme::values::Value::Color(_))) { crate::ui::theme::values::set(name, *v); }
+    }
+    if hc { return; }
+    for (name, c) in &m.tokens { t.set_token(name, *c); }
+    ov.splice(0..0, m.tokens.iter().copied());
+    for (name, c) in &m.roles { t.set_role(name, *c); }
 }
 
 mod signin;

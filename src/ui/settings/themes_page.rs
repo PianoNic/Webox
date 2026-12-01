@@ -4,7 +4,7 @@
 //! warning; the repository list itself is managed on the Plugins page. Screenshot env: `WEBOX_SHOT_SETTINGS=themes`.
 use super::kit;
 use crate::extras::plugin_repo::{index, sign::Trust, Avail};
-use crate::extras::themes::{Finding, Image};
+use crate::extras::themes::{patch_order, Finding, Image, PatchRef, PATCHES};
 use crate::*;
 
 /// Settings keys: the applied theme's id, and the development folder.
@@ -13,7 +13,7 @@ pub(crate) const DEV: &str = "ui_theme_dev";
 /// The old layout choice ("webex" / "night-chat"), moved to `ui_theme` on start.
 const LEGACY_LAYOUT: &str = "ui_layout";
 
-enum Do { Use(Option<String>), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
+enum Do { Use(Option<String>), Patch(String, bool), MovePatch(usize, bool), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
 
 impl App {
     /// Starts the theme packages: the development folder (`WEBOX_UI_DEV`, else the stored one) and the stored choice.
@@ -89,7 +89,10 @@ impl App {
             let pkg = entry.and_then(|e| e.pkg.clone());
             let findings: Vec<Finding> = entry.map(|e| e.findings.clone()).unwrap_or_default();
             let inst = id.as_ref().and_then(|id| self.themes.installed.iter().find(|i| &i.pkg == id).cloned());
-            let on = self.themes.active == id;
+            // A theme patch is added to (or removed from) the patch list instead of being used as the theme.
+            let patch = pkg.as_ref().is_some_and(|p| p.patch);
+            let on = if patch { id.as_ref().is_some_and(|id| self.settings[PATCHES].as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(id)))) }
+                else { self.themes.active == id };
             let preview = pkg.as_ref().and_then(|p| Some((format!("{}@{}", p.id, p.version), p.image("preview")?.clone())));
             let tex = preview.and_then(|(key, img)| self.theme_preview(ui.ctx(), key, &img));
             let update = inst.as_ref().and_then(|i| self.repos.update_for(&i.pkg, &i.version, &i.repo));
@@ -98,7 +101,8 @@ impl App {
             egui::Frame::default().stroke(Stroke::new(1.0_f32, if on { t.link } else { k.border })).corner_radius(8.0).inner_margin(12).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    if on { ui.label(RichText::new(tr("In use")).size(kit::SECOND).color(t.text2)); }
+                    if patch { if kit::pill(ui, t, if on { tr("Remove") } else { tr("Add") }, true, true).clicked() { act = Some(Do::Patch(id.clone().unwrap_or_default(), !on)); } }
+                    else if on { ui.label(RichText::new(tr("In use")).size(kit::SECOND).color(t.text2)); }
                     else if kit::pill(ui, t, tr("Use"), true, id.is_none() || pkg.is_some()).clicked() { act = Some(Do::Use(id.clone())); }
                     if let Some(tex) = &tex { ui.add_space(12.0); ui.add(egui::Image::new(tex).max_size(Vec2::new(160.0, 100.0)).corner_radius(6.0)); }
                     ui.vertical(|ui| {
@@ -148,9 +152,39 @@ impl App {
                 });
             });
         }
+        // The patches over the theme, in order (patch packages that are added, and design plugins); a later one wins.
+        let order = patch_order(&self.settings[PATCHES], |id| self.themes.patch_pkg(id).is_some(), &self.themes.design);
+        if !order.is_empty() {
+            let names: Vec<String> = order.iter().map(|r| match r {
+                PatchRef::Package(id) => self.themes.patch_pkg(id).map_or_else(|| id.clone(), |p| p.name.clone()),
+                PatchRef::Plugin(k) => self.plugins.list.iter().find(|e| &e.key == k).map_or_else(|| k.clone(), |e| e.name.clone()),
+            }).collect();
+            ui.add_space(12.0);
+            kit::section(ui, t, tr("Theme patches"), tr("Applied over the theme in this order; a later patch wins. Design plugins are switched on and off on the Plugins page."), false, |ui| {
+                let n = names.len();
+                for (i, name) in names.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(name).size(kit::BODY).color(t.text1));
+                        ui.add_space(8.0);
+                        if kit::pill(ui, t, tr("Move up"), true, i > 0).clicked() { act = Some(Do::MovePatch(i, true)); }
+                        if kit::pill(ui, t, tr("Move down"), true, i + 1 < n).clicked() { act = Some(Do::MovePatch(i, false)); }
+                    });
+                }
+            });
+        }
         self.available_themes(ui, t, &mut act);
         match act {
             Some(Do::Use(id)) => self.use_theme(id, now),
+            Some(Do::Patch(id, add)) => {
+                let mut v: Vec<String> = self.settings[PATCHES].as_array().into_iter().flatten().filter_map(|v| v.as_str()).filter(|s| *s != id).map(String::from).collect();
+                if add { v.push(id); }
+                self.set_patches(v);
+            }
+            Some(Do::MovePatch(i, up)) => {
+                let mut v: Vec<String> = order.iter().map(PatchRef::key).collect();
+                v.swap(i, if up { i - 1 } else { i + 1 });
+                self.set_patches(v);
+            }
             Some(Do::Uninstall(id)) => match self.themes.uninstall(&id) {
                 Ok(()) => { if self.themes.active.is_none() && self.settings[ACTIVE] == json!(id) { self.use_theme(None, now); } self.toast(crate::trq!("%1 uninstalled", id), now) }
                 Err(e) => self.toast(format!("{id}: {e}"), now),
@@ -167,6 +201,13 @@ impl App {
             }
             None => {}
         }
+    }
+
+    /// Stores the patch order and resolves the theme again.
+    fn set_patches(&mut self, v: Vec<String>) {
+        self.settings[PATCHES] = json!(v);
+        self.theme_cache = None;
+        if self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
     }
 
     /// The themes the repositories offer, with Install / Update / progress.

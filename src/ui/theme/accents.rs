@@ -13,6 +13,17 @@ pub(crate) fn info(t: &Th) -> ThemeInfo {
         text_secondary: pack(t.text2) }
 }
 
+/// A palette (plugin-api 1.0) as roles over `t`: backgrounds, text, accent and links (a field left at 0 keeps the colour).
+pub(crate) fn palette(t: &mut Th, p: &collabhost_plugin_api::Palette) {
+    let set = |c: &mut Color32, v: u32| if let Some(x) = crate::rgba(v) { *c = x };
+    for c in [&mut t.conv, &mut t.conv_b, &mut t.card, &mut t.card_b, &mut t.composer] { set(c, p.bg_primary) }
+    for c in [&mut t.win, &mut t.win_b, &mut t.top] { set(c, p.bg_secondary) }
+    for c in [&mut t.selected, &mut t.hover, &mut t.search, &mut t.rail_sel] { set(c, p.bg_tertiary) }
+    set(&mut t.text1, p.text_primary); set(&mut t.text2, p.text_secondary);
+    for c in [&mut t.accent, &mut t.focus, &mut t.unread, &mut t.banner_b] { set(c, p.accent) }
+    set(&mut t.link, p.hyperlink);
+}
+
 /// What applying accents gives besides the changed fields of `t`.
 pub(crate) struct Applied { pub overrides: Vec<(&'static str, Color32)>, pub gradient: Vec<Color32>, pub selection: Option<Color32> }
 
