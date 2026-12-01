@@ -163,14 +163,17 @@ impl eframe::App for App {
         }
         crate::ui::theme::decor::chrome(ctx); // a design plugin's flag band on the rail / stripe under the header
         // Views the layout places (ui/view/): side panels first, so the content keeps the rest.
-        let center_free = [Cp::Conversation, Cp::ContactsView, Cp::SettingsPage, Cp::Page].iter().all(|c| self.layout.rect(*c).is_none());
+        let center_free = [Cp::Conversation, Cp::SettingsPage, Cp::Page].iter().all(|c| self.layout.rect(*c).is_none());
         self.view_panels(ctx, &t, false);
         // The content: the conversation (with the space list when the layout shows it), Settings, or a page (ui/page_kit.rs).
         if self.layout.rect(Cp::Conversation).is_some() { self.messaging(ctx, &t, now) }
-        else if self.layout.rect(Cp::ContactsView).is_some() { self.contacts_views(ctx, &t, now) } // Night Chat's Contacts (ui/night_views.rs)
         else if self.layout.rect(Cp::SettingsPage).is_some() { self.settings_tab(ctx, &t, now) } // in-window Settings page (ui/settings/)
         else if self.layout.rect(Cp::Page).is_some() { self.pages_frame(ctx, &t, now) }
-        if center_free { self.view_panels(ctx, &t, true); } // a view filling the middle
+        else if self.layout.rect(Cp::SpaceList).is_some() { self.list_panel(ctx, &t) } // the list next to views (Night Chat's Contacts)
+        if center_free {
+            self.view_panels(ctx, &t, true); // a view filling the middle
+            if self.layout.rect(Cp::SpaceList).is_some() { self.space_menus(ctx, &t, now); }
+        }
         self.plugins.views_frame_end(); // ui.view.shown for plugin views that appeared or went
         self.splash_overlay(ctx, &t, splash_area, load.splash.as_deref());
         }

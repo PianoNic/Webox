@@ -55,6 +55,8 @@ impl Act {
             Act::CopyInfo => "space.copy_info", Act::Composer(_) => "composer.command", Act::SpaceOpen(_) => "space.open",
             Act::SpaceFavorite(..) => "space.favorite", Act::CallStart { .. } => "call.start", Act::CallHangUp => "call.hang_up",
             Act::CallMute => "call.mute", Act::CallVideo => "call.video", Act::PanelToggle(_) => "panel.toggle",
+            Act::MenuStatus => "menu.status", Act::SpaceMenu(_) => "menu.space", Act::ProfileOpen(_) => "profile.open",
+            Act::OpenDirect(_) => "space.open_direct", Act::CallJoin(_) => "call.join", Act::SettingsAt(_) => "settings.open",
         }
     }
 
@@ -65,7 +67,11 @@ impl Act {
         Some(match id {
             "nav.page" => Act::Tab(tab_parse(s("page")?)?),
             "nav.back" => Act::Back, "nav.forward" => Act::Forward, "nav.prev_space" => Act::Prev, "nav.next_space" => Act::Next,
-            "search.open" => Act::Search, "settings.open" => Act::Prefs, "shortcuts.toggle" => Act::Shortcuts, "space.new" => Act::CreateSpace,
+            "search.open" => Act::Search,
+            "settings.open" => match s("page") {
+                None => Act::Prefs,
+                Some(p) => Act::SettingsAt(crate::ui::settings::nav::NAV.iter().map(|n| n.0).find(|x| format!("{x:?}").eq_ignore_ascii_case(p))?),
+            }, "shortcuts.toggle" => Act::Shortcuts, "space.new" => Act::CreateSpace,
             "contacts.open" => Act::Contact, "app.zoom_in" => Act::ZoomIn, "app.zoom_out" => Act::ZoomOut,
             "list.tab" => Act::List(match s("tab")? { "all" => ListTab::All, "direct" => ListTab::Direct, "spaces" => ListTab::Spaces, "public" => ListTab::Public, _ => return None }),
             "space.favorite_toggle" => Act::Favorite, "ui.rail_wide" => Act::ToggleRail, "space.add_people" => Act::AddPeople,
@@ -75,6 +81,9 @@ impl Act {
             "call.start" => Act::CallStart { email: s("email")?.to_string(), name: s("name").unwrap_or_default().to_string(), video: b("video").unwrap_or(false) },
             "call.hang_up" => Act::CallHangUp, "call.mute" => Act::CallMute, "call.video" => Act::CallVideo,
             "panel.toggle" => Act::PanelToggle(Panel::parse(s("panel")?)?),
+            "menu.status" => Act::MenuStatus, "menu.space" => Act::SpaceMenu(s("space")?.to_string()),
+            "profile.open" => Act::ProfileOpen(s("person")?.to_string()), "space.open_direct" => Act::OpenDirect(s("person")?.to_string()),
+            "call.join" => Act::CallJoin(s("space")?.to_string()),
             // app.quit, list.filter and composer.command stay built-in: quitting and formatting are the user's own keys.
             _ => return None,
         })
@@ -85,10 +94,11 @@ impl Act {
 /// navigation and the window's own state). Anything else, such as leaving a space, stays with the built-in UI and its
 /// confirmations.
 pub(crate) fn theme_tier(id: &str) -> Option<(&'static str, Option<&'static str>)> {
-    const FREE: [&str; 15] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
-        "shortcuts.toggle", "space.new", "contacts.open", "space.open", "list.tab", "ui.rail_wide", "panel.toggle", "space.copy_info"];
-    const WRITE: [(&str, &str); 5] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
-        ("call.mute", "write.calls"), ("call.video", "write.calls")];
+    const FREE: [&str; 19] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
+        "shortcuts.toggle", "space.new", "contacts.open", "space.open", "list.tab", "ui.rail_wide", "panel.toggle", "space.copy_info",
+        "menu.status", "menu.space", "profile.open", "space.open_direct"];
+    const WRITE: [(&str, &str); 6] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
+        ("call.mute", "write.calls"), ("call.video", "write.calls"), ("call.join", "write.calls")];
     FREE.iter().find(|x| **x == id).map(|x| (*x, None)).or_else(|| WRITE.iter().find(|x| x.0 == id).map(|x| (x.0, Some(x.1))))
 }
 
@@ -114,7 +124,8 @@ impl App {
     fn guard(&self, a: &Act) -> Result<(), Refusal> {
         let no = |s: &str| Err(Refusal(tr(s).to_string()));
         match a {
-            Act::SpaceOpen(id) | Act::SpaceFavorite(id, _) if !self.spaces.iter().any(|s| &s.id == id) => no("This space is not available."),
+            Act::SpaceOpen(id) | Act::SpaceFavorite(id, _) | Act::CallJoin(id) | Act::SpaceMenu(id) if !self.spaces.iter().any(|s| &s.id == id) => no("This space is not available."),
+            Act::ProfileOpen(id) | Act::OpenDirect(id) if self.person_by_id(id).is_none() => no("This person is not available."),
             Act::CallStart { email, .. } => {
                 if self.call_active() { return no("A call is already in progress."); }
                 if let Err(e) = cloud::locus::call_allowed(email, std::env::var(cloud::locus::GUARD_ENV).ok().as_deref()) { return Err(Refusal(e)); }
@@ -138,6 +149,18 @@ impl App {
             Act::CallMute => self.apply_call_actions(crate::ui::call::CallActions { mute: true, ..Default::default() }),
             Act::CallVideo => self.apply_call_actions(crate::ui::call::CallActions { video: true, ..Default::default() }),
             Act::PanelToggle(Panel::List) => self.list_hidden = !self.list_hidden,
+            Act::MenuStatus => crate::ui::menu::menu_open(ctx, "status"),
+            Act::SpaceMenu(space) => {
+                // At the widget that asked (a theme's button sets the anchor); a second click on the same row closes it.
+                let at = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor"))).unwrap_or(Rect::NOTHING);
+                let key = egui::Id::new("row-menu-target");
+                let same = ctx.data(|d| d.get_temp::<(String, Rect)>(key)).is_some_and(|(s, _)| s == space) && crate::ui::menu::menu_is_open(ctx, "row");
+                if same { crate::ui::menu::menu_close(ctx, "row"); } else { ctx.data_mut(|d| d.insert_temp(key, (space, at))); crate::ui::menu::menu_open(ctx, "row"); }
+            }
+            Act::ProfileOpen(id) => if let Some(p) = self.person_by_id(&id) { Self::contact_card_open(ctx, &p) },
+            Act::OpenDirect(id) => if let Some(p) = self.person_by_id(&id) { if !self.nav_open_chat(&p) { Self::contact_card_open(ctx, &p) } },
+            Act::CallJoin(id) => if let Some(s) = self.spaces.iter().find(|s| s.id == id).cloned() { self.join_space_meeting(&s, now) },
+            Act::SettingsAt(page) => { self.act_builtin(Act::Prefs, ctx); ctx.data_mut(|d| d.insert_temp(egui::Id::new("settings-goto"), page)); }
             other => self.act_builtin(other, ctx),
         }
     }
@@ -154,6 +177,7 @@ impl App {
             StateKey::UiRailWide => StateVal::Bool(self.rail_wide),
             StateKey::UiListHidden => StateVal::Bool(self.list_hidden),
             StateKey::UnreadCount => StateVal::Num(self.spaces.iter().filter(|s| s.unread).count() as f64),
+            StateKey::CallMuted => StateVal::Bool(self.call.muted),
         }
     }
 
@@ -172,17 +196,17 @@ impl App {
 /// The state keys (docs/plugins.md, "State keys").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[allow(dead_code)]
-pub(crate) enum StateKey { NavPage, SpaceSelected, SpaceSelectedDirect, SpaceSelectedClosed, CallActive, UiRailWide, UiListHidden, UnreadCount }
+pub(crate) enum StateKey { NavPage, SpaceSelected, SpaceSelectedDirect, SpaceSelectedClosed, CallActive, UiRailWide, UiListHidden, UnreadCount, CallMuted }
 
 #[allow(dead_code)]
 impl StateKey {
-    pub(crate) const ALL: [StateKey; 8] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
-        StateKey::CallActive, StateKey::UiRailWide, StateKey::UiListHidden, StateKey::UnreadCount];
+    pub(crate) const ALL: [StateKey; 9] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
+        StateKey::CallActive, StateKey::UiRailWide, StateKey::UiListHidden, StateKey::UnreadCount, StateKey::CallMuted];
     pub(crate) fn id(self) -> &'static str {
         match self {
             StateKey::NavPage => "nav.page", StateKey::SpaceSelected => "space.selected", StateKey::SpaceSelectedDirect => "space.selected.direct",
             StateKey::SpaceSelectedClosed => "space.selected.closed", StateKey::CallActive => "call.active", StateKey::UiRailWide => "ui.rail_wide",
-            StateKey::UiListHidden => "ui.list_hidden", StateKey::UnreadCount => "unread.count",
+            StateKey::UiListHidden => "ui.list_hidden", StateKey::UnreadCount => "unread.count", StateKey::CallMuted => "call.muted",
         }
     }
     pub(crate) fn parse(s: &str) -> Option<StateKey> { Self::ALL.into_iter().find(|k| k.id() == s) }
@@ -224,6 +248,9 @@ mod tests {
             (Act::CallStart { email: "a@b.c".into(), name: "A".into(), video: true }, json!({"email": "a@b.c", "name": "A", "video": true})),
             (Act::CallHangUp, json!({})), (Act::CallMute, json!({})), (Act::CallVideo, json!({})),
             (Act::PanelToggle(Panel::List), json!({"panel": "list"})), (Act::List(ListTab::Direct), json!({"tab": "direct"})),
+            (Act::MenuStatus, json!({})), (Act::SpaceMenu("s1".into()), json!({"space": "s1"})), (Act::ProfileOpen("p".into()), json!({"person": "p"})),
+            (Act::OpenDirect("p".into()), json!({"person": "p"})), (Act::CallJoin("s1".into()), json!({"space": "s1"})),
+            (Act::SettingsAt(crate::ui::settings::nav::Page::Audio), json!({"page": "audio"})),
         ];
         for (a, args) in cases { assert_eq!(Act::parse(a.id(), &args).as_ref(), Some(&a), "{}", a.id()); }
     }

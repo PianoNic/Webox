@@ -1117,6 +1117,10 @@ plan with them (docs/theming-engine.md, decision 7); they may still change until
 | `panel.toggle` | `panel`: `list` | |
 | `call.start` | `email`, `name`?, `video`? | no call in progress; `locus::call_allowed`; connected |
 | `call.hang_up`, `call.mute`, `call.video` | | a call is in progress |
+| `call.join` | `space` | the space is known; no call in progress |
+| `settings.open` | `page`? (`audio`, `video`, `appearance`, ... — the Settings pages) | |
+| `menu.status`, `menu.space` | `menu.space`: `space` | opens the built-in menu at the widget |
+| `profile.open`, `space.open_direct` | `person` (the data model's person id) | the person is known; `space.open_direct` opens the 1:1 conversation, else the profile card |
 | `app.zoom_in`, `app.zoom_out` | | |
 
 Built-in only (not dispatchable from outside): `app.quit`, `list.filter` and `composer.command` (formatting keys).
@@ -1129,6 +1133,7 @@ State keys (read-only):
 | `space.selected` | the selected space's id, or none |
 | `space.selected.direct`, `space.selected.closed` | bool |
 | `call.active` | bool |
+| `call.muted` | bool: my microphone is muted |
 | `ui.rail_wide`, `ui.list_hidden` | bool |
 | `unread.count` | number of unread spaces |
 | `window.width_class` | `narrow` (< 720 pt), `medium` (< 1100 pt), `wide`; layout conditions only |
@@ -1149,7 +1154,7 @@ version; a change of meaning gets a new id. The authoritative table is `SPECS` i
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `header@1` | required | 560 × 32 | `call.active`, `unread.count` | `nav.back`, `nav.forward`, `search.open`, `space.new` | `actions` | | `search`, `avatar`, `device_button` |
 | `rail@1` | required, or reachable | 48 × 300 | `nav.page`, `ui.rail_wide`, `unread.count` | `nav.page`, `ui.rail_wide`, `settings.open` | `items`, `more_menu` | `orientation`: vertical; `labels`: when_wide, never, always; `source`: pages, teams_and_spaces (the server bar) | `item`, `item.badge` |
-| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top`, `row.trailing` | `row`: two_line, one_line; `footer`: none, self_panel | `row`, `row.avatar`, `row.unread`, `self_panel` |
+| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top`, `row.trailing`, `footer` (a view under the rows), `row` (a view that draws each row) | `row`: two_line, one_line | `row`, `row.avatar`, `row.unread` |
 | `conversation@1` | required | 420 × 300 | `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active` | `space.favorite`, `call.start`, `call.hang_up` | | `header`: banner, bar (48 pt, no cover); `messages`: flat, cozy (7 min groups, time in the gutter on hover) | `chat_header`, `space_tabs`, `message_list`, `composer` |
 | `settings_nav@1` | required, or reachable | 200 × 300 | | `settings.open` | | | `row` |
 | `settings_page@1` | required | 360 × 300 | | | | | |
@@ -1158,10 +1163,14 @@ version; a change of meaning gets a new id. The authoritative table is `SPECS` i
 | `space_tabs@1` | part of `conversation` | 300 × 28 | `space.selected` | | `tabs` | | `tab` |
 | `message_list@1` | part of `conversation` | 300 × 120 | `space.selected` | `space.open` | `hover_bar` | | `row`, `bubble`, `jump_button` |
 | `composer@1` | part of `conversation` | 300 × 60 | `space.selected.closed` | `composer.command` | `toolbar` | | `toolbar`, `send`, `popup` |
-| `contacts_view@1` | optional | 420 × 300 | `nav.page` | `space.new`, `space.open` | | | `tab`, `search`, `row`, `row.button` |
-| `active_now@1` | optional | 240 × 200 | `call.active` | `call.join` | | | `card`, `join_button` |
 
 Parts draw inside their composite; a layout that places one on its own is refused until the composite's next contract
 version.
+
+A placement fills a component's slots with the layout's own views: `{"slot": "space_list", "slots": {"footer":
+"self_panel", "row": "dm_row"}}`. The component keeps the behaviour (selection, menus, scrolling); the view draws. A
+`space_list` `row` view gets the row as `row`: `row.id`, `row.title`, `row.sub`, `row.sub_color` (a colour),
+`row.selected`, `row.unread`, `row.hovered`, `row.pressed`, `row.draft`, `row.menu` (the row has a menu), and
+`{"avatar": "{row}"}` draws the row's picture.
 
 </details>

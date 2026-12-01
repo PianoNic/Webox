@@ -86,7 +86,7 @@ impl App {
         // The list card's width and whether it shows come from the layout (its region is the card).
         let list = self.layout.rect(crate::ui::layout::Component::SpaceList);
         let card_w = list.map_or(0.0, |r| r.width());
-        let footer = self.layout.variant(crate::ui::layout::Component::SpaceList, "footer") == "self_panel";
+        let footer = self.layout.slot_view(crate::ui::layout::Component::SpaceList, "footer").map(str::to_string);
         let night = self.layout.night;
         if list.is_some() {
             // Card with a 4 px gap to the conversation card (Night Chat: none).
@@ -100,14 +100,15 @@ impl App {
                 if night { night_list_frame(ui.painter(), crect, t); }
                 else { vgrad(ui.painter(), crect, L::CardRadius.get(), t.card, t.card_b); crate::ui::theme::decor::card(ui.painter(), crect, L::CardRadius.get(), true); }
                 use crate::ui::night_chat::size;
-                let bottom = if footer { crect.bottom() - size::PANEL - size::INSET } else { crect.bottom() };
+                let bottom = if footer.is_some() { crect.bottom() - size::PANEL - size::INSET } else { crect.bottom() };
                 // Night Chat: the rows run 8 from the list's left (after its 1 pt border) and leave 8 for the thin scroll bar.
                 let (l, r) = if night { (1.0 + 8.0, 0.0) } else { (8.0, 6.0) };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
                     pos2(crect.left() + l, crect.top() + crate::ui::theme::density::m().list_top), pos2(crect.right() - r, bottom))));
                 c.set_min_size(c.available_size());
                 self.space_list(&mut c, t);
-                if footer { self.self_panel(ui, t, Rect::from_min_max(pos2(crect.left() + 1.0 + size::INSET, bottom), pos2(crect.right() - size::INSET, crect.bottom() - size::INSET))); }
+                // The footer view (Night Chat's self panel) under the rows.
+                if let Some(v) = footer { self.draw_view(ui, t, &v, Rect::from_min_max(pos2(crect.left() + 1.0 + size::INSET, bottom), pos2(crect.right() - size::INSET, crect.bottom() - size::INSET)), None); }
             });
         }
 
@@ -129,31 +130,6 @@ impl App {
                 else if self.selected.is_none() && super::new_message::is_open(ui.ctx()) { self.new_message_screen(ui, t, now) }
                 else if self.selected.is_none() && super::invite::is_open(ui.ctx()) { self.invite_screen(ui, t, now) }
                 else { self.conversation(ui, t, now) }
-        });
-        self.space_menus(ctx, t, now);
-    }
-
-    /// Night Chat's Contacts arrangement: the space list, the Contacts view and the "Active now" column, each where the
-    /// layout puts it.
-    pub(crate) fn contacts_views(&mut self, ctx: &egui::Context, t: &Th, now: f64) {
-        use crate::ui::layout::Component as Cp;
-        self.list_panel(ctx, t);
-        if let Some(r) = self.layout.rect(Cp::ActiveNow) {
-            // Flush with the Contacts view, a 1 pt border on its left.
-            egui::SidePanel::right("active-now").exact_width(r.width()).resizable(false).show_separator_line(false)
-                .frame(egui::Frame::NONE).show(ctx, |ui| {
-                let card = ui.available_rect_before_wrap();
-                let _ = ui.allocate_rect(card, Sense::hover());
-                vgrad(ui.painter(), card, L::CardRadius.get(), t.conv, t.conv_b);
-                ui.painter().vline(card.left() + 0.5, card.y_range(), Stroke::new(1.0_f32, t.sep));
-                self.active_now(ui, t, card, now);
-            });
-        }
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
-            let card = ui.available_rect_before_wrap();
-            let _ = ui.allocate_rect(card, Sense::hover());
-            vgrad(ui.painter(), card, L::CardRadius.get(), t.conv, t.conv_b);
-            self.contacts_view(ui, t, card);
         });
         self.space_menus(ctx, t, now);
     }

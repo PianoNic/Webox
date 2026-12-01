@@ -355,7 +355,18 @@ impl App {
         let r = if night { Rect::from_min_size(full.min + Vec2::new(0.0, 1.0), Vec2::new(full.width(), g.h)) }
             else { Rect::from_min_max(full.min + Vec2::new(ROW_INSET_L, 0.0), pos2(full.max.x - ROW_INSET_R, full.min.y + g.h)) };
         let resp = ui.interact(r, ui.id().with(("row", title, sub, self.row_salt.clone())), Sense::click());
-        if night { return self.night_row(ui, t, r, &resp, title, sub, sub_color, selected, unread, space, av_bg, status, photo); }
+        // A layout that fills the list's `row` slot draws the row as a view (Night Chat's DM rows); the list keeps the behaviour.
+        if let Some(v) = self.layout.slot_view(crate::ui::layout::Component::SpaceList, "row").map(str::to_string) {
+            use crate::ui::view::bind::V;
+            use std::borrow::Cow;
+            let sub = sub.replace('\n', " ");
+            let salt = self.row_salt.clone();
+            let given = crate::ui::view::Given { key: &salt, avatar: Some(crate::ui::view::Pic { name: title, space, bg: av_bg, status, photo }), vals: vec![
+                V::Str(Cow::Borrowed(&salt)), V::Str(Cow::Borrowed(title)), V::Str(Cow::Borrowed(&sub)), V::Color(sub_color), V::Bool(selected), V::Bool(unread),
+                V::Bool(ui.rect_contains_pointer(r)), V::Bool(resp.is_pointer_button_down_on()), V::Bool(self.row_draft), V::Bool(!salt.is_empty())] };
+            self.draw_view(ui, t, &v, r, Some(&given));
+            return resp;
+        }
         let rad = g.h / 2.0;
         if selected { ui.painter().rect_filled(r, rad, t.selected); if crate::ui::theme::decor::on(collabhost_plugin_api::deco::SELECTED_ROW) { crate::ui::theme::decor::outline(ui.painter(), r, rad, 1.5, &crate::ui::theme::decor::stripes(), 0.0); } } else if resp.is_pointer_button_down_on() { ui.painter().rect_filled(r, rad, t.at(tok!("listitem-background:pressed"))); } else if resp.hovered() { ui.painter().rect_filled(r, rad, t.at(tok!("listitem-background:hovered"))); } // listitem-background: 7 % hover, 11 % pressed
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(pos2(r.left() + (g.avatar_left + g.avatar / 2.0), r.center().y), Vec2::splat(g.avatar))));

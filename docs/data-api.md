@@ -777,10 +777,10 @@ Appearance > Layout. It has the server bar (`rail.source = teams_and_spaces`: ho
 the list, favourite spaces outside teams, "+", the other pages at the bottom), one-line space rows, the conversation
 header as a 49 pt bar with the space tabs as pills (`conversation.header = bar`), cozy message rows (`conversation.messages =
 cozy`), a rounded composer box, its dark palette and sizes (9.4), flat cards and the compact density, and as
-native components the layout places (`src/ui/night_views.rs`, until P8 / D2 make them data): the self panel under the list
-(`space_list.footer = self_panel`), the Contacts view with Online / All / Pending (`contacts_view`), the "Active now"
-column with Join for running space meetings (`active_now`), and two-line DM rows with presence and status line. Their
-data goes through a read model with the data model's names (presence state, online, in_call, activity items).
+views written as data in the layout file (`views`, bound to the data store with `data.sources`): the self panel under
+the list (`space_list` slot `footer`), the Contacts view with Online / All / Pending, the "Active now" column with Join
+for running space meetings, and two-line DM rows with presence and status line (`space_list` slot `row`). Only its palette
+and sizes are still Rust (`night_chat.rs`), until theme packages carry them.
 
 The user's reference is a saved page of a popular gaming chat app on its friends page (dark, "darker" variant, compact
 density, 16 px base font). Only its structure and sizes were read. No names, content, logos, icons, artwork, sounds or

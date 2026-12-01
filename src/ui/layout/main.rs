@@ -82,6 +82,12 @@ impl Main {
         })
     }
 
+    /// The view the active layout put into `c`'s slot `slot` where it is shown.
+    pub(crate) fn slot_view(&self, c: Component, slot: &str) -> Option<&str> {
+        let node = self.out.iter().find_map(|p| match p { Placed::Component(x, _, n) if *x == c => Some(*n), _ => None })?;
+        self.compiled.slot_view(node, slot)
+    }
+
     /// The area of the last solve.
     pub(crate) fn area(&self) -> Option<Rect> { self.key.map(|k| k.0) }
 
