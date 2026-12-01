@@ -60,7 +60,7 @@ impl App {
         crate::icons::set_overrides(p.as_ref().map(|p| p.icons.clone()).unwrap_or_default());
         let fonts = p.map(|p| p.fonts.clone()).unwrap_or_default();
         let custom = fonts.iter().any(Option::is_some);
-        if custom || self.themes.fonts_on { crate::set_fonts_with(ctx, fonts); self.themes.fonts_on = custom; }
+        if custom || self.themes.fonts_on { crate::set_fonts_with(ctx, fonts); crate::ui::widgets::fonts_replaced(); self.themes.fonts_on = custom; }
         self.theme_cache = None; // colours and values: resolved again this frame
     }
 
