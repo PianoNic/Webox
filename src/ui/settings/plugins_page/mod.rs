@@ -55,6 +55,13 @@ impl App {
                         Err(e) => self.toast(format!("{name}: {e}"), now),
                     }
                 }
+                Event::ThemeDownloaded(inst, staged) => {
+                    let (name, version) = (inst.name.clone(), inst.version.clone());
+                    match self.themes.install(inst, &staged) {
+                        Ok(()) => self.toast(crate::trq!("%1 %2 installed", name, version), now),
+                        Err(e) => self.toast(format!("{name}: {e}"), now),
+                    }
+                }
                 Event::Failed(pkg, e) => self.toast(crate::trq!("Download of %1 failed: %2", pkg, e), now),
                 Event::UpdatesFound(n) => self.toast(if n == 1 { tr("1 plugin update available (Settings > Plugins)").to_string() }
                     else { crate::trq!("%1 plugin updates available (Settings > Plugins)", n) }, now),
@@ -116,7 +123,7 @@ impl App {
         s.detail = None;
         self.repos.page_shown(now);
         let updates = self.plugins.list.iter().filter_map(|e| e.source.as_ref()).filter(|i| self.repos.update_for(&i.pkg, &i.version, &i.repo).is_some()).count();
-        let n_avail = self.repos.available().len();
+        let n_avail = self.repos.available().iter().filter(|a| a.plugin.kind == crate::extras::plugin_repo::index::Kind::Plugin).count();
         let inst_label = if updates > 0 { format!("{} ({}) · {}", tr("Installed"), self.plugins.list.len(), if updates == 1 { tr("1 update").to_string() } else { crate::trq!("%1 updates", updates) }) }
             else { format!("{} ({})", tr("Installed"), self.plugins.list.len()) };
         tabs(ui, t, &mut s.tab, &[(PTab::Installed, inst_label), (PTab::Available, format!("{} ({n_avail})", tr("Available")))]);

@@ -13,8 +13,9 @@ impl App {
         let mut plugins = extras::plugins::Plugins::new(&cfg);
         if a.sample { plugins.use_memory_secrets(); } // demo runs never touch the OS keyring
         let repos = extras::plugin_repo::Repos::new(&cfg, plugins.install_root.clone(), a.sample);
+        let themes = extras::themes::Themes::new(&cfg, &plugins.install_root, a.sample);
         let mut app = App {
-            plugins, repos, cfg, settings, client: None, status: "Offline (sample data)".into(),
+            plugins, repos, themes, cfg, settings, client: None, status: "Offline (sample data)".into(),
             me, spaces, teams, people, meetings, messages: HashMap::new(), tab: Tab::Messaging, list_tab: ListTab::All,
             filter: Filter::None, conv_tab: ConvTab::Messages, selected: None, team_sel: None, search: String::new(), focus_search: false,
             drafts: HashMap::new(), flags: HashSet::new(), collapsed: HashSet::new(), list_hidden: false, history: vec![], hpos: 0,
@@ -341,6 +342,8 @@ impl App {
             // only load them (14 MB from disk) when they are missing.
             if !ctx.fonts(|f| f.families().contains(&egui::FontFamily::Name("semibold".into()))) { set_fonts(ctx); }
         }
+        // Theme packages: start, hot reload, and the applied package's layout and fonts (ui/settings/themes_page.rs).
+        self.theme_package_frame(ctx);
         // Resolved once per change, not every frame: the theme's tokens and the design plugins' palette / accents / decorations
         // (calls across the plugin ABI that allocate). Again when the theme, a plugin or its settings, my name or the minute
         // changes (plugins may follow the clock), or when egui replaced the visuals (it does on a system light / dark switch);
@@ -363,6 +366,18 @@ impl App {
         let light_mode = !id.is_dark();
         let mut t = Th::of(id);
         if id != ThemeId::HighContrast && crate::ui::night_chat::active(&self.settings) { crate::ui::night_chat::recolour(&mut t); }
+        // The applied theme package: its values, and its colours unless Windows high contrast is on (the high-contrast mapping
+        // wins; geometry and fonts still apply). Its core tokens also reach `Th::tk` / `Th::at` through the overrides below.
+        crate::ui::night_chat::apply_values(crate::ui::night_chat::active(&self.settings)); // Night Chat's values, else the defaults
+        let mut pkg_tokens = vec![];
+        if let Some(p) = self.themes.active_pkg() {
+            let m = p.mode(t.light);
+            let hc = id == ThemeId::HighContrast;
+            for (name, v) in &m.values {
+                if !(hc && matches!(v, crate::ui::theme::values::Value::Color(_))) { crate::ui::theme::values::set(name, *v); }
+            }
+            if !hc { for (name, c) in &m.tokens { t.set_token(name, *c); pkg_tokens.push((*name, *c)); } }
+        }
         // Design plugins (plugin API palette) paint over the selected theme's colours.
         if let Some(p) = self.plugins.palette() {
             let set = |c: &mut Color32, v: u32| if let Some(x) = rgba(v) { *c = x };
@@ -379,7 +394,8 @@ impl App {
         crate::ui::theme::decor::set(self.plugins.decor(&info).map(|d| crate::ui::theme::decor::from_api(&d)), &self.me.name);
         let acc = self.plugins.accents(&info).map(|a| crate::ui::theme::accents::apply(&mut t, &a));
         let sel = acc.as_ref().and_then(|a| a.selection).unwrap_or(t.accent);
-        let (ov, grad) = acc.map_or_else(Default::default, |a| (a.overrides, a.gradient));
+        let (mut ov, grad): (Vec<_>, Vec<_>) = acc.map_or_else(Default::default, |a| (a.overrides, a.gradient));
+        ov.extend(pkg_tokens); // an accent plugin's token wins over the package's (the first match counts)
         crate::ui::theme::set_accent_overrides(ov, grad);
         crate::icons::set_art_ink(t.text1);
         if self.applied != Some(t) || ctx.style().visuals.selection.stroke.color != sel {

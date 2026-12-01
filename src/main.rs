@@ -128,7 +128,9 @@ struct App {
     flags: HashSet<(String, String)>, collapsed: HashSet<&'static str>, list_hidden: bool, history: Vec<(Tab, Option<String>)>, hpos: usize,
     plugins: extras::plugins::Plugins, icons: icons::Icons,
     /// Plugin repositories: indexes, downloads, the repository list (extras/plugin_repo/).
-    repos: extras::plugin_repo::Repos, toasts: Vec<(String, f64)>, plugin_log: Vec<String>, code_input: String,
+    repos: extras::plugin_repo::Repos,
+    /// Theme packages: installed, the development folder, the applied one (extras/themes/).
+    themes: extras::themes::Themes, toasts: Vec<(String, f64)>, plugin_log: Vec<String>, code_input: String,
     new_space: Option<String>, dial: String, show_shortcuts: bool, pending_space: Option<String>,
     shot: Option<PathBuf>, frames: u32, applied: Option<Th>, minimize: bool,
     /// The resolved theme and what it was resolved for (`apply_theme`): theme, plugin generation, minute, my name.
@@ -192,7 +194,10 @@ fn round_corners(_cc: &eframe::CreationContext<'_>) {}
 /// Points scrolled per mouse-wheel notch (egui's default is 40).
 const WHEEL_PT_PER_NOTCH: f32 = 60.0;
 
-fn set_fonts(ctx: &egui::Context) {
+fn set_fonts(ctx: &egui::Context) { set_fonts_with(ctx, [None, None]); }
+
+/// The fonts, with a theme package's regular and semibold font files first when it has them (extras/themes).
+fn set_fonts_with(ctx: &egui::Context, theme: [Option<Vec<u8>>; 2]) {
     let dir = std::env::var("WINDIR").map(|w| PathBuf::from(w).join("Fonts")).unwrap_or_default();
     let mut fonts = egui::FontDefinitions::default();
     // Font files are mapped / loaded once and handed to egui as static slices, never copied (assets/font_file.rs).
@@ -219,6 +224,12 @@ fn set_fonts(ctx: &egui::Context) {
     windows_fallback_fonts(&mut fonts, &dir);
     #[cfg(not(windows))]
     linux_fonts(&mut fonts);
+    let [body, semibold] = theme;
+    for (key, bytes, family) in [("theme", body, egui::FontFamily::Proportional), ("theme-sb", semibold, egui::FontFamily::Name("semibold".into()))] {
+        let Some(b) = bytes else { continue };
+        fonts.font_data.insert(key.into(), std::sync::Arc::new(egui::FontData::from_owned(b)));
+        if let Some(list) = fonts.families.get_mut(&family) { list.insert(0, key.into()); }
+    }
     ctx.set_fonts(fonts);
 }
 
@@ -351,6 +362,12 @@ fn main() -> eframe::Result<()> {
     if platform::nmhost::is_host_call(&raw) { platform::nmhost::run(&system::config_dir()); return Ok(()); }
     // The updater runs a downloaded program with --version before it replaces this one.
     if raw.iter().skip(1).any(|a| a == "--version") { println!("webox {}", env!("CARGO_PKG_VERSION")); return Ok(()); }
+    // `webox --lint-ui <path>`: checks a theme package or a layout file and prints the findings (extras/themes).
+    if let Some(i) = raw.iter().position(|a| a == "--lint-ui") {
+        #[cfg(windows)] // a GUI program has no console of its own: print into the one it was started from
+        unsafe { let _ = windows::Win32::System::Console::AttachConsole(windows::Win32::System::Console::ATTACH_PARENT_PROCESS); }
+        std::process::exit(extras::themes::lint_cli(raw.get(i + 1).map(String::as_str)));
+    }
     let _ = rustls::crypto::ring::default_provider().install_default();
     icons::prewarm(); // rasterise the first screens' icons on a worker while the window is created
     let args = system::args();

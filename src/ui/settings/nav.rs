@@ -17,10 +17,12 @@ pub(crate) enum Page {
     Development,
     /// Webox only: the installed plugins.
     Plugins,
+    /// Webox only: theme packages (data only; extras/themes).
+    Themes,
 }
 
 /// (page, English title (translated with `tr` when drawn), icon, depth) in display order.
-pub(crate) const NAV: [(Page, &str, &str, u8); 26] = [
+pub(crate) const NAV: [(Page, &str, &str, u8); 27] = [
     (Page::General, "General", "settings-regular", 0),
     (Page::Audio, "Audio", "speaker-regular", 0),
     (Page::SmartAudio, "Smart Audio", "audio-enhancement-regular", 1),
@@ -47,6 +49,7 @@ pub(crate) const NAV: [(Page, &str, &str, u8); 26] = [
     (Page::Accessories, "Accessories", "headset-regular", 0),
     (Page::Development, "Development", "tools-regular", 0), // Webox only
     (Page::Plugins, "Plugins", "integrations-regular", 0), // Webox only, after the Webex entries
+    (Page::Themes, "Themes", "colour-palette-regular", 0),
 ];
 
 /// The page title in the active language.
@@ -68,7 +71,7 @@ pub(crate) fn by_name(s: &str) -> Option<Page> {
         "notifmeetings" => Page::NotifMeetings, "appearance" => Page::Appearance, "accessibility" => Page::Accessibility, "shortcuts" => Page::Shortcuts,
         "privacy" => Page::Privacy, "messaging" => Page::Messaging, "meetings" => Page::Meetings, "join" => Page::MeetJoin, "layout" => Page::MeetLayout,
         "lobby" => Page::MeetLobby, "calling" => Page::Calling, "dock" => Page::CallDock, "block" => Page::CallBlock, "devices" => Page::Devices,
-        "accessories" => Page::Accessories, "customize" | "sidebar" => Page::Customize, "plugins" => Page::Plugins, "development" | "dev" => Page::Development, _ => return None,
+        "accessories" => Page::Accessories, "customize" | "sidebar" => Page::Customize, "plugins" => Page::Plugins, "themes" => Page::Themes, "development" | "dev" => Page::Development, _ => return None,
     })
 }
 

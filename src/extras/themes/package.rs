@@ -1,0 +1,234 @@
+//! A theme package (docs/plugins.md, "Themes"): a folder or zip with the manifest `webox-ui.json`, an optional layout
+//! (`webox-ui-layout/1`, checked by the layout validator), core-token and value overrides per mode, and optional bundled fonts
+//! and images. Data only: nothing in it runs. [`load`] checks everything and returns the package only when there is no
+//! error; every finding names its file and JSON path, so `webox --lint-ui` and the Themes page show the same list.
+use crate::extras::plugin_repo::index::valid_pkg;
+use crate::ui::theme::values::{self, Value};
+use crate::ui::theme::TokenId;
+use eframe::egui::Color32;
+use serde_json::{Map, Value as J};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+pub const MANIFEST: &str = "webox-ui.json";
+pub const SCHEMA: &str = "webox-ui/1";
+const JSON_MAX: usize = 1 << 20;
+const FONT_MAX: usize = 8 << 20;
+const IMAGE_MAX: usize = 4 << 20;
+
+/// One lint finding: an error refuses the package, a warning does not.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding { pub error: bool, pub file: String, pub path: String, pub msg: String }
+impl std::fmt::Display for Finding {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}: {}", if self.error { "error" } else { "warning" }, self.file)?;
+        if !self.path.is_empty() { write!(f, ": {}", self.path)?; }
+        write!(f, ": {}", self.msg)
+    }
+}
+
+/// Where a package's files come from.
+pub enum Source { Dir(PathBuf), Zip(BTreeMap<String, Vec<u8>>) }
+impl Source {
+    /// A file of the package, at most `max` bytes. `rel` must stay inside the package.
+    pub fn read(&self, rel: &str, max: usize) -> Result<Vec<u8>, String> {
+        if !super::zip::safe_path(rel) { return Err(crate::trq!("not a path inside the package").into()); }
+        let b = match self {
+            Source::Dir(d) => std::fs::read(d.join(rel)).map_err(|e| crate::trq!("cannot be read: {{0}}", e))?,
+            Source::Zip(m) => m.get(rel).cloned().ok_or_else(|| crate::trq!("missing from the package").into_owned())?,
+        };
+        if b.len() > max { return Err(crate::trq!("larger than {{0}} MB", (max >> 20).max(1))); }
+        Ok(b)
+    }
+}
+
+/// A picture a theme declares: bundled, or a static https URL that Webox fetches once and caches.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Image { Bundled(Vec<u8>), Remote(String) }
+
+/// What a package changes in one mode (dark or light themes).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mode { pub tokens: Vec<(&'static str, Color32)>, pub values: Vec<(String, Value)> }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Package {
+    pub id: String, pub name: String, pub version: String, pub description: String, pub authors: Vec<String>,
+    /// The layout file's JSON, validated (compiled again when the theme is applied).
+    pub layout: Option<String>,
+    pub dark: Mode, pub light: Mode,
+    /// Regular and semibold font files.
+    pub fonts: [Option<Vec<u8>>; 2],
+    pub images: Vec<(String, Image)>,
+}
+
+impl Package {
+    pub fn mode(&self, light: bool) -> &Mode { if light { &self.light } else { &self.dark } }
+    pub fn image(&self, name: &str) -> Option<&Image> { self.images.iter().find(|i| i.0 == name).map(|i| &i.1) }
+    /// The hosts the package's remote images come from (shown on the Themes page).
+    pub fn image_hosts(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.images.iter().filter_map(|(_, i)| match i { Image::Remote(u) => url::Url::parse(u).ok()?.host_str().map(String::from), _ => None }).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
+struct L<'a> { src: &'a Source, out: Vec<Finding> }
+impl L<'_> {
+    fn err(&mut self, file: &str, path: &str, msg: impl Into<String>) { self.out.push(Finding { error: true, file: file.into(), path: path.into(), msg: msg.into() }) }
+    fn warn(&mut self, file: &str, path: &str, msg: impl Into<String>) { self.out.push(Finding { error: false, file: file.into(), path: path.into(), msg: msg.into() }) }
+    fn known(&mut self, o: &Map<String, J>, path: &str, keys: &[&str]) {
+        for k in o.keys().filter(|k| !keys.contains(&k.as_str())) { self.err(MANIFEST, &join(path, k), crate::trq!("unknown key")) }
+    }
+    fn file(&mut self, rel: &str, path: &str, max: usize) -> Option<Vec<u8>> {
+        match self.src.read(rel, max) { Ok(b) => Some(b), Err(e) => { self.err(MANIFEST, path, format!("{rel}: {e}")); None } }
+    }
+}
+
+fn join(path: &str, k: &str) -> String { if path.is_empty() { k.to_string() } else { format!("{path}.{k}") } }
+
+/// `#RRGGBB` or `#RRGGBBAA`.
+pub fn colour(s: &str) -> Option<Color32> {
+    let h = s.strip_prefix('#').filter(|h| (h.len() == 6 || h.len() == 8) && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let v = u32::from_str_radix(h, 16).ok()?;
+    let [r, g, b, a] = if h.len() == 6 { (v << 8 | 0xFF).to_be_bytes() } else { v.to_be_bytes() };
+    Some(Color32::from_rgba_unmultiplied(r, g, b, a))
+}
+
+/// A static image URL: https, no credentials, no placeholders.
+fn image_url_ok(u: &str) -> bool {
+    url::Url::parse(u).is_ok_and(|p| p.scheme() == "https" && p.host_str().is_some() && p.username().is_empty() && p.password().is_none()) && !u.contains(['{', '}'])
+}
+
+/// `tokens` and `values` of the manifest's top level or of a `dark` / `light` block, merged into `m` (a later key wins).
+fn overrides(l: &mut L, o: &Map<String, J>, path: &str, m: &mut Mode) {
+    if let Some(t) = o.get("tokens") {
+        let p = join(path, "tokens");
+        match t.as_object() {
+            None => l.err(MANIFEST, &p, crate::trq!("expected an object")),
+            Some(t) => for (k, v) in t {
+                let kp = join(&p, k);
+                let Some(c) = v.as_str().and_then(colour) else { l.err(MANIFEST, &kp, crate::trq!("expected a colour (#RRGGBB or #RRGGBBAA)")); continue };
+                match TokenId::find(k) {
+                    Some(id) => { m.tokens.retain(|x| x.0 != id.name()); m.tokens.push((id.name(), c)) }
+                    None => l.warn(MANIFEST, &kp, crate::trq!("unknown core token; it is ignored")),
+                }
+            },
+        }
+    }
+    if let Some(t) = o.get("values") {
+        let p = join(path, "values");
+        match t.as_object() {
+            None => l.err(MANIFEST, &p, crate::trq!("expected an object")),
+            Some(t) => for (k, v) in t {
+                let kp = join(&p, k);
+                let val = match v { J::Number(n) => n.as_f64().map(|x| Value::Px(x as f32)), J::String(s) => colour(s).map(Value::Color), _ => None };
+                match val { Some(x) if values::valid(k, x) => { m.values.retain(|y| y.0 != *k); m.values.push((k.clone(), x)) }
+                    _ => l.err(MANIFEST, &kp, crate::trq!("unknown value, or a value of the wrong kind (a number of points or seconds, or a colour)")) }
+            },
+        }
+    }
+}
+
+/// Checks and loads a package. The package comes back only when there is no error; warnings come with it.
+pub fn load(src: &Source) -> (Option<Package>, Vec<Finding>) {
+    let mut l = L { src, out: vec![] };
+    let pkg = manifest(&mut l);
+    let ok = !l.out.iter().any(|f| f.error);
+    (pkg.filter(|_| ok), l.out)
+}
+
+fn manifest(l: &mut L) -> Option<Package> {
+    let bytes = l.file(MANIFEST, "", JSON_MAX)?;
+    let v: J = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(e) => { l.err(MANIFEST, &crate::trq!("line {{0}} column {{1}}", e.line(), e.column()), e.to_string()); return None }
+    };
+    let Some(o) = v.as_object() else { l.err(MANIFEST, "", crate::trq!("expected an object")); return None };
+    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "dark", "light", "fonts", "images"]);
+    match o.get("schema").and_then(J::as_str) {
+        Some(SCHEMA) => {}
+        s => l.err(MANIFEST, "schema", crate::trq!("expected \"{{0}}\", found {{1}}", SCHEMA, s.unwrap_or("nothing"))),
+    }
+    let s = |k: &str| o.get(k).and_then(J::as_str).map(str::trim).unwrap_or_default().to_string();
+    let (id, name, version) = (s("id"), s("name"), s("version"));
+    if !valid_pkg(&id) { l.err(MANIFEST, "id", crate::trq!("expected a reverse-DNS id such as dev.example.nord")) }
+    if name.is_empty() { l.err(MANIFEST, "name", crate::trq!("missing")) }
+    if semver::Version::parse(&version).is_err() { l.err(MANIFEST, "version", crate::trq!("expected a version such as 1.0.0")) }
+    if let Some(m) = o.get("minWebox") {
+        match m.as_str().and_then(|m| semver::Version::parse(m).ok()) {
+            None => l.err(MANIFEST, "minWebox", crate::trq!("expected a version such as 1.0.0")),
+            Some(m) if semver::Version::parse(env!("CARGO_PKG_VERSION")).is_ok_and(|have| have < m) => l.err(MANIFEST, "minWebox", crate::trq!("needs Webox {{0}} or newer", m)),
+            _ => {}
+        }
+    }
+    let authors = match o.get("authors") {
+        Some(J::Array(a)) => a.iter().filter_map(J::as_str).map(String::from).collect(),
+        Some(J::String(s)) => vec![s.clone()],
+        _ => vec![],
+    };
+    // The layout: the same pipeline as every layout (parse, validate, compile), its findings under its own file name.
+    let layout = o.get("layout").and_then(|f| {
+        let Some(rel) = f.as_str() else { l.err(MANIFEST, "layout", crate::trq!("expected a file name")); return None };
+        let text = String::from_utf8(l.file(rel, "layout", JSON_MAX)?).map_err(|_| l.err(rel, "", crate::trq!("not UTF-8 text"))).ok()?;
+        match crate::ui::layout::load(&text) {
+            Ok((_, c)) => {
+                for n in c.lens.iter().filter(|n| !crate::ui::layout::main::LENS.contains(&n.as_str())) {
+                    l.warn(rel, "", crate::trq!("unknown length \"{{0}}\"; it is 0 (known: {{1}})", n, crate::ui::layout::main::LENS.join(", ")));
+                }
+                Some(text)
+            }
+            Err(errs) => { for e in errs { l.err(rel, &e.path, e.msg) } None }
+        }
+    });
+    let (mut dark, mut light) = (Mode::default(), Mode::default());
+    overrides(l, o, "", &mut dark);
+    light.clone_from(&dark);
+    for (k, m) in [("dark", &mut dark), ("light", &mut light)] {
+        let Some(b) = o.get(k) else { continue };
+        match b.as_object() {
+            Some(b) => { l.known(b, k, &["tokens", "values"]); overrides(l, b, k, m) }
+            None => l.err(MANIFEST, k, crate::trq!("expected an object")),
+        }
+    }
+    let mut fonts = [None, None];
+    if let Some(f) = o.get("fonts") {
+        match f.as_object() {
+            None => l.err(MANIFEST, "fonts", crate::trq!("expected an object")),
+            Some(f) => {
+                l.known(f, "fonts", &["body", "semibold"]);
+                for (i, k) in ["body", "semibold"].into_iter().enumerate() {
+                    let Some(v) = f.get(k) else { continue };
+                    let p = join("fonts", k);
+                    match v.as_str() {
+                        Some(u) if u.contains("://") => l.err(MANIFEST, &p, crate::trq!("remote fonts are not allowed; bundle the font file")),
+                        Some(rel) => if let Some(b) = l.file(rel, &p, FONT_MAX) {
+                            if ab_glyph::FontRef::try_from_slice(&b).is_ok() { fonts[i] = Some(b) } else { l.err(MANIFEST, &p, format!("{rel}: {}", crate::trq!("not a TrueType or OpenType font"))) }
+                        },
+                        None => l.err(MANIFEST, &p, crate::trq!("expected a file name")),
+                    }
+                }
+            }
+        }
+    }
+    let mut images = vec![];
+    if let Some(f) = o.get("images") {
+        match f.as_object() {
+            None => l.err(MANIFEST, "images", crate::trq!("expected an object")),
+            Some(f) => for (k, v) in f {
+                let p = join("images", k);
+                match v.as_str() {
+                    Some(u) if u.contains("://") => {
+                        if image_url_ok(u) { images.push((k.clone(), Image::Remote(u.to_string()))) }
+                        else { l.err(MANIFEST, &p, crate::trq!("an image address must be a fixed https:// URL without credentials or placeholders")) }
+                    }
+                    Some(rel) => if let Some(b) = l.file(rel, &p, IMAGE_MAX) {
+                        if image::load_from_memory(&b).is_ok() { images.push((k.clone(), Image::Bundled(b))) } else { l.err(MANIFEST, &p, format!("{rel}: {}", crate::trq!("not a PNG, JPEG, GIF or WebP picture"))) }
+                    },
+                    None => l.err(MANIFEST, &p, crate::trq!("expected a file name or an https:// URL")),
+                }
+            },
+        }
+    }
+    Some(Package { id, name, version, description: s("description"), authors, layout, dark, light, fonts, images })
+}
