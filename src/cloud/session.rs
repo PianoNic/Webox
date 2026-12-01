@@ -4,6 +4,10 @@ use super::*;
 /// Where `http()` may send the bearer: the token hosts plus the public REST API (`meetcall::HYDRA`, webexapis.com).
 pub(super) fn bearer_host(url: &str) -> bool { images::token_host(url) || url_host(url, &["https"]).is_some_and(|h| h == HYDRA_HOST) }
 
+/// The `Date` header of the newest answer (Unix ms, 0 before any): the service's clock (cloud/chat_watch.rs).
+static SERVER_DATE_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+pub(super) fn server_date_ms() -> i64 { SERVER_DATE_MS.load(std::sync::atomic::Ordering::Relaxed) }
+
 impl Session {
     /// Participant ids in the conversation list are email-style (not the device's user uuid), so "me" is
     /// recognised by either the uuid or the account email.
@@ -53,7 +57,11 @@ impl Session {
         match &resp { Ok(r) => span.http_status(r.status()), Err(ureq::Error::Status(c, _)) => span.http_status(*c), Err(e) => span.failed(&e.to_string()) }
         match resp {
             // a signalling request sent through a wait leaves the wait for polling as it is
-            Ok(r) => { if !urgent { backoff::BACKOFF.ok(&host); } Ok(r.into_json::<Value>().unwrap_or(Value::Null)) }
+            Ok(r) => {
+                if !urgent { backoff::BACKOFF.ok(&host); }
+                if let Some(d) = r.header("Date").and_then(|d| backoff::parse_retry_after(d, 0)) { SERVER_DATE_MS.store(d.as_millis() as i64, std::sync::atomic::Ordering::Relaxed); }
+                Ok(r.into_json::<Value>().unwrap_or(Value::Null))
+            }
             Err(ureq::Error::Status(code, r)) => {
                 if backoff::is_throttle(code) {
                     let after = r.header("Retry-After").and_then(|v| backoff::parse_retry_after(v, keepalive_now() / 1000));
@@ -189,8 +197,8 @@ impl Session {
             }
         }
         let ws = socket_of(&dev)?;
-        let (out, sock_gen) = (self.out.clone(), super::mercury::socket_gen());
-        std::thread::spawn(move || mercury(ws, gen, sock_gen, jobs, kms_tx, out)); // bearer read live, ends with the session
+        let out = self.out.clone();
+        std::thread::spawn(move || mercury(ws, gen, jobs, kms_tx, out)); // bearer read live, ends with the session
 
         self.say("Opening the key service…");
         let info = self.http("GET", &self.url("encryption", &format!("/kms/{}", self.user)), None)?;
@@ -203,20 +211,25 @@ impl Session {
         if last.is_empty() { Ok(()) } else { Err(last) }
     }
 
-    /// What a restart does to the live connection, without the rest of a sign-in: the device registration is refreshed
-    /// (PUT) and a new socket replaces the running one. A failed refresh keeps the running socket. The old socket ends first,
-    /// so the two never fight over the device.
-    pub(super) fn reopen_socket(&mut self, gen: u64) -> Result<(), String> {
-        let (Some(jobs), true) = (self.calls.jobs.clone(), webex_host(&self.device)) else { return Err("no device registered".into()) };
-        let dev = self.http("PUT", &self.device.clone(), Some(device_body()))?;
-        let ws = socket_of(&dev)?;
-        if !session_current(gen) { return Ok(()) } // signed out / in meanwhile: the new session's socket stays
-        let sock_gen = super::mercury::next_socket();
-        super::mercury::wait_socket_gone(Duration::from_secs(10));
-        let (kms, out) = (self.kms_loop.clone(), self.out.clone());
-        std::thread::spawn(move || mercury(ws, gen, sock_gen, jobs, kms, out));
-        Ok(())
+    /// The periodic device-registration refresh (the official client's scheduler FUN_186bffe30): a PUT on the same device url,
+    /// like at sign-in; the socket stays as it is. `gen`: the session that scheduled it; nothing is sent, and the answer is
+    /// dropped, when a sign-out / new sign-in happened. Returns whether it worked.
+    pub(super) fn refresh_device(&mut self, gen: u64) -> bool {
+        if !session_current(gen) || !webex_host(&self.device) { return false }
+        let r = self.http("PUT", &self.device.clone(), Some(device_body())); // `self.token`: this session's live bearer
+        if !session_current(gen) { return false }
+        match r {
+            Ok(_) => { dbg_conn("device registration refreshed"); true }
+            Err(e) => { dbg_conn(&format!("device registration refresh failed ({})", http_status(&e).map_or("transport".into(), |c| c.to_string()))); false }
+        }
     }
+}
+
+/// When the next device refresh is due: rand(20 h, 24 h) after one that worked (the sign-in's registration counts as one, so
+/// none follows it soon), rand(30, 90) min after a failed one. `r`: random in 0..1.
+pub(super) fn refresh_wait(worked: bool, r: f64) -> Duration {
+    let (lo, hi) = if worked { (20 * 3600, 24 * 3600) } else { (30 * 60, 90 * 60) };
+    Duration::from_secs(lo) + Duration::from_secs(hi - lo).mul_f64(r.clamp(0.0, 1.0))
 }
 
 /// The device registration's body (POST a new one, PUT to refresh it).
