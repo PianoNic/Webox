@@ -112,7 +112,9 @@ impl eframe::App for App {
         // Darstellungsdichte (ui/theme/density.rs): read every frame, so a change applies at once
         if self.frames == 1 && self.shot.is_some() { if let Ok(v) = std::env::var("WEBOX_SHOT_DENSITY") { self.settings["density"] = json!(v); }
             if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); } }
-        // A theme package may bring its density (Night Chat: compact); otherwise the person's choice.
+        // A theme package may bring its density (Night Chat: compact); otherwise the person's choice. The packages start first,
+        // so the very first frame already has the stored theme's density.
+        if !self.themes.started { self.start_themes(ctx); }
         match self.themes.active_pkg().and_then(|p| p.density) { Some(d) => crate::ui::theme::density::set(d), None => crate::ui::theme::density::set_from(&self.settings) }
         crate::ui::widgets::note_font_atlas(ctx);
         let t = self.apply_theme(ctx);
