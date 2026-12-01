@@ -11,7 +11,7 @@
 //!  7. `POST conversation/content?transcode=true&async=false` (see `GIF_SHARE_PATH`) with the share
 //!     activity: object `{objectType:"content", contentCategory, displayName?, content?, mentions?, files:{items:[{objectType:"file",
 //!     displayName (JWE), fileSize, mimeType, url, scr (JWE of the SCR), encryptionKeyUrl, width?, height?, image?{width,height,url,scr}}]}}`.
-//!     `encryptionKeyUrl` is set per file item, as in received shares (gif_share_body).
+//!     `encryptionKeyUrl` is set per file item, as in received shares.
 //!
 //! RECEIVE (`Req::DownloadFile`): the file's `scr` (JWE, kms key of the file / activity) -> SCR -> `POST https://<files host>/v1/download/endpoints`
 //! `{endpoints:[loc]}` -> signed URL -> GET -> AES-256-GCM open, as `images.rs` does it for thumbnails.
