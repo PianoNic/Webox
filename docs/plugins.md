@@ -160,8 +160,9 @@ Under Windows high contrast, a theme's colours are ignored; its layout, sizes an
 ### Write a theme
 
 A theme is a folder with a manifest, `webox-ui.json`, and the files it names. Examples are
-[`tests/fixtures/themes/nord`](../tests/fixtures/themes/nord) and the built-in Night Chat,
-[`themes/night-chat`](../themes/night-chat) (a whole layout with views, its palette as `roles`):
+[`themes/nord`](../themes/nord) (colours and a few values over a layout with the rail on the right) and the built-in Night
+Chat, [`themes/night-chat`](../themes/night-chat) (a whole layout with views, its palette as `roles`). Both are checked in CI:
+the behaviour suite loads every folder in `themes/` and fails on any finding.
 
 ```json
 {

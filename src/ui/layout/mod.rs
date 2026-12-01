@@ -14,6 +14,8 @@ pub(crate) mod main;
 mod parse;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod behaviour;
 pub(crate) use parse::parse;
 
 /// The built-in layout of the main window: header, rail, then per page the list and conversation cards, the settings
