@@ -1,0 +1,11 @@
+{
+  "call_window": {
+    "switch": "panel.roster.open",
+    "cases": {
+      "true": { "dock": "right", "id": "roster", "size": { "pref": 320 },
+                "child": { "slot": "call_roster" }, "rest": { "slot": "call_stage" } }
+    },
+    "default": { "slot": "call_stage" }
+  },
+  "dock": { "slot": "call_stage" }
+}

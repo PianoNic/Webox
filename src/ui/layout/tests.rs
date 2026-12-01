@@ -184,3 +184,58 @@ fn plugin_views_are_leaves_placed_like_components() {
     let Err(errs) = load(&json.replace("my-plugin/status", "no-slash")) else { panic!("refused") };
     assert!(errs.iter().any(|e| e.msg.contains("no view \"no-slash\" in views")), "{errs:?}");
 }
+
+/// Solves a call surface with the participants panel open or not.
+fn call_solve(c: &Compiled, area: Rect, open: bool) -> Vec<Placed> {
+    struct E<'a>(&'a Compiled, bool);
+    impl Env for E<'_> {
+        fn key(&self, k: usize) -> KeyVal<'_> { if self.0.keys[k] == "panel.roster.open" { KeyVal::Bool(self.1) } else { KeyVal::None } }
+        fn len(&self, _: usize) -> f32 { 0.0 }
+    }
+    let mut out = vec![];
+    c.solve(area, &E(c, open), &mut out);
+    out
+}
+
+#[test]
+fn the_built_in_call_surfaces_keep_todays_placement() {
+    let m = main::Main::default();
+    let cw = m.surface(Surface::CallWindow).expect("every layout has call surfaces");
+    let body = Rect::from_min_max(pos2(0.0, 40.0), pos2(1000.0, 700.0));
+    // Panel open: 320 pt on the right, the stage takes the rest; closed: the stage takes all.
+    let out = call_solve(cw, body, true);
+    assert!(out.iter().any(|p| matches!(p, Placed::Component(Component::CallRoster, r, _) if *r == Rect::from_min_max(pos2(680.0, 40.0), body.max))), "{out:?}");
+    assert!(out.iter().any(|p| matches!(p, Placed::Component(Component::CallStage, r, _) if *r == Rect::from_min_max(body.min, pos2(680.0, 700.0)))), "{out:?}");
+    assert!(call_solve(cw, body, false).iter().any(|p| matches!(p, Placed::Component(Component::CallStage, r, _) if *r == body)));
+    let dock = m.surface(Surface::Dock).unwrap();
+    assert!(call_solve(dock, body, true).iter().all(|p| !matches!(p, Placed::Component(Component::CallRoster, ..))), "the dock has no panel by default");
+}
+
+#[test]
+fn a_layout_arranges_the_call_window() {
+    let with = DEFAULT_LAYOUT.trim_end().strip_suffix('}').unwrap().trim_end().strip_suffix('}').unwrap().to_string()
+        + r#", "call_window": { "dock": "left", "size": { "pref": 300 }, "child": { "slot": "call_roster" },
+              "rest": { "slot": "call_stage", "variants": { "arrangement": "grid", "controls": "top", "filmstrip": "bottom" } } } } }"#;
+    let (l, c) = load(&with).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(l.call_window.is_some() && l.dock.is_none());
+    let m = main::Main::new(c);
+    let cw = m.surface(Surface::CallWindow).unwrap();
+    let body = Rect::from_min_max(pos2(0.0, 40.0), pos2(1000.0, 700.0));
+    let out = call_solve(cw, body, true);
+    let stage = out.iter().find_map(|p| match p { Placed::Component(Component::CallStage, r, n) => Some((*r, *n)), _ => None }).unwrap();
+    assert_eq!(stage.0, Rect::from_min_max(pos2(300.0, 40.0), body.max));
+    assert_eq!([cw.variant(stage.1, Component::CallStage, "arrangement"), cw.variant(stage.1, Component::CallStage, "controls"),
+        cw.variant(stage.1, Component::CallStage, "filmstrip"), cw.variant(stage.1, Component::CallStage, "stats")], ["grid", "top", "bottom", "center"]);
+    // The dock falls back to the built-in one.
+    assert!(m.surface(Surface::Dock).is_some());
+}
+
+#[test]
+fn call_components_stay_on_the_call_surfaces() {
+    let bad = DEFAULT_LAYOUT.replace(r#""child": { "slot": "conversation" }"#, r#""child": { "slot": "call_stage" }"#);
+    assert!(errors(&bad).iter().any(|m| m.contains("call_stage belongs on surfaces.call_window or surfaces.dock")), "{:?}", errors(&bad));
+    let no_stage = DEFAULT_LAYOUT.trim_end().strip_suffix('}').unwrap().trim_end().strip_suffix('}').unwrap().to_string()
+        + r#", "dock": { "slot": "header" } } }"#;
+    let e = errors(&no_stage);
+    assert!(e.iter().any(|m| m.contains("header belongs on surfaces.main")) && e.iter().any(|m| m.contains("call_stage is not placed")), "{e:?}");
+}

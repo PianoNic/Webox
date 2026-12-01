@@ -89,6 +89,11 @@ impl Main {
     /// The area of the last solve.
     pub(crate) fn area(&self) -> Option<Rect> { self.key.map(|k| k.0) }
 
+    /// The compiled call window (`Surface::CallWindow`) or calling dock (`Surface::Dock`) tree.
+    pub(crate) fn surface(&self, s: super::Surface) -> Option<&Compiled> {
+        self.compiled.call.as_ref().map(|c| &c[usize::from(s == super::Surface::Dock)])
+    }
+
     /// Whether the layout places `c` anywhere (a part: its composite).
     pub(crate) fn places(&self, c: Component) -> bool { self.compiled.places(c) }
 
@@ -103,7 +108,7 @@ impl Main {
 
 impl Main {
     /// A stand-in without nodes while the real one is borrowed for a solve (allocates nothing).
-    fn placeholder() -> Main { Main { compiled: Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![], set: None }, lens: vec![], out: vec![], key: None, set: None, rt: Default::default() } }
+    fn placeholder() -> Main { Main { compiled: Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![], set: None, call: None }, lens: vec![], out: vec![], key: None, set: None, rt: Default::default() } }
 }
 
 impl crate::App {
