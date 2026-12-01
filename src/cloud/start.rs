@@ -33,7 +33,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
         // Running / upcoming meetings: at start and every ~36 min (cloud/polls.rs).
         let loci_every = Duration::from_secs(polls::loci_period_s());
         let mut loci_at = Instant::now();
-        // Missed chat events: a catch-up every 40–50 min and on focus (cloud/chat_watch.rs). The device registration: refreshed every 20–24 h,
+        // Missed chat events: a catch-up every 40–50 min, on focus and every 5 min without focus (cloud/chat_watch.rs). The device registration: refreshed every 20–24 h,
         // like the official client (the sign-in's registration was the first).
         let mut watch = super::chat_watch::Watch::new(Instant::now(), session::server_date_ms(), backoff::jitter());
         let mut refresh_at = Instant::now() + session::refresh_wait(true, backoff::jitter());
