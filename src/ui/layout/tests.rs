@@ -117,8 +117,16 @@ fn contracts_line_up_with_the_components() {
 #[test]
 fn every_contract_is_documented() {
     let docs = include_str!("../../../docs/plugins.md");
+    // One section per contract, naming its slots and every variant option.
     for c in Component::ALL {
-        assert!(docs.contains(&format!("| `{}@{}` |", c.id(), c.spec().version)), "docs/plugins.md lacks {}@{}", c.id(), c.spec().version);
+        let head = format!("#### `{}@{}`", c.id(), c.spec().version);
+        let Some(at) = docs.find(&head) else { panic!("docs/plugins.md lacks a section {head}") };
+        let rest = &docs[at + head.len()..];
+        let section = &rest[..rest.find("####").or_else(|| rest.find("</details>")).unwrap_or(rest.len())];
+        for s in c.spec().slots { assert!(section.contains(&format!("`{s}`")), "{head}: slot {s} undocumented"); }
+        for (v, opts) in c.spec().variants {
+            for o in *opts { assert!(section.contains(&format!("`{v}`")) && section.contains(&format!("`{o}`")), "{head}: variant {v} = {o} undocumented"); }
+        }
     }
 }
 
