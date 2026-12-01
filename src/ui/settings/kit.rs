@@ -69,6 +69,7 @@ pub(crate) fn text_block(ui: &mut egui::Ui, text: &str, size: f32, col: Color32,
 
 /// Settings section: header (semibold), optional description (secondary), then the content.
 pub(crate) fn section(ui: &mut egui::Ui, t: &Th, title: &str, desc: &str, first: bool, add: impl FnOnce(&mut egui::Ui)) {
+    if super::pill::on() { return super::pill::section(ui, t, title, desc, first, add); }
     if !first { ui.add_space(crate::ui::theme::density::m().settings_section_gap); } // Standard 16
     if !title.is_empty() { ui.label(RichText::new(title).font(F::Title.semibold()).color(t.text1)); ui.add_space(4.0); }
     if !desc.is_empty() { text_block(ui, desc, SECOND, t.text2, 0.0); ui.add_space(4.0); }
@@ -77,6 +78,7 @@ pub(crate) fn section(ui: &mut egui::Ui, t: &Th, title: &str, desc: &str, first:
 
 /// A check box row. `child` indents by 24. Returns true when toggled.
 pub(crate) fn check(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th, label: &str, on: &mut bool, enabled: bool, child: bool) -> bool {
+    if super::pill::on() { return super::pill::check(ui, ic, t, label, on, enabled, child); }
     let k = tok(t);
     let indent = if child { 24.0 } else { 0.0 };
     let width = ui.available_width();
@@ -110,6 +112,7 @@ pub(crate) fn more_info(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th, text: 
 
 /// A checkbox whose label is followed by a more-info button (row spacing 4).
 pub(crate) fn check_more(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th, label: &str, on: &mut bool, info: &str) -> bool {
+    if super::pill::on() { return super::pill::check_more(ui, ic, t, label, on, info); }
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -123,10 +126,14 @@ pub(crate) fn check_more(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th, label
 }
 
 /// A checkbox row's description under it (checkBoxWithDescription: left margin 32).
-pub(crate) fn check_desc(ui: &mut egui::Ui, t: &Th, text: &str) { ui.add_space(2.0); text_block(ui, text, SECOND, t.text2, 26.0); }
+pub(crate) fn check_desc(ui: &mut egui::Ui, t: &Th, text: &str) {
+    if super::pill::on() { text_block(ui, text, 14.0, t.text2, 0.0); return; }
+    ui.add_space(2.0); text_block(ui, text, SECOND, t.text2, 26.0);
+}
 
 /// A radio button row; returns true when clicked.
 pub(crate) fn radio(ui: &mut egui::Ui, t: &Th, label: &str, selected: bool, desc: &str) -> bool {
+    if super::pill::on() { return super::pill::radio(ui, t, label, selected, desc); }
     let k = ctl(t);
     let width = ui.available_width();
     let g = ui.painter().layout(label.to_string(), font(BODY), t.text1, (width - 24.0 - 12.0).max(40.0));
@@ -156,6 +163,7 @@ pub(crate) fn combo(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th, id: &str, 
 
 /// A slider (track 2 px / radius 2, handle 16) over `from..=to`; `steps` > 0 snaps to that many positions. Returns true on change.
 pub(crate) fn slider(ui: &mut egui::Ui, t: &Th, v: &mut f32, from: f32, to: f32, steps: usize, width: f32) -> bool {
+    if super::pill::on() { return super::pill::slider(ui, t, v, from, to, steps, width); }
     let k = ctl(t);
     let (r, resp) = ui.allocate_exact_size(Vec2::new(width.min(ui.available_width()), 20.0), Sense::click_and_drag());
     let (x0, x1) = (r.left() + 8.0, r.right() - 8.0);
@@ -177,6 +185,7 @@ pub(crate) fn slider(ui: &mut egui::Ui, t: &Th, v: &mut f32, from: f32, to: f32,
 
 /// A pill button, secondary style: S = 28 high, XS = 24, outline, hover fill button-secondary.hovered.
 pub(crate) fn pill(ui: &mut egui::Ui, t: &Th, label: &str, small: bool, enabled: bool) -> egui::Response {
+    if super::pill::on() { return super::pill::button(ui, t, label, small, enabled, false); }
     let k = tok(t);
     let h = if small { 28.0 } else { 24.0 };
     let w = ui.fonts(|f| f.layout_no_wrap(label.to_string(), semibold(BODY), t.text1).size().x) + 32.0;
@@ -199,6 +208,7 @@ pub(crate) fn link(ui: &mut egui::Ui, t: &Th, text: &str) -> egui::Response {
 
 /// A plain text field (32 high, radius 8, inputBackground / inputOutline, focus ring).
 pub(crate) fn text_field(ui: &mut egui::Ui, t: &Th, text: &mut String, hint: &str, width: f32) -> egui::Response {
+    if super::pill::on() { return super::pill::text_field(ui, t, text, hint, width); }
     let k = tok(t);
     let (r, _) = ui.allocate_exact_size(Vec2::new(width.min(ui.available_width()), 32.0), Sense::hover());
     ui.painter().rect_filled(r, 8.0, k.input_bg);

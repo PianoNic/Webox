@@ -92,6 +92,12 @@ $Scenes = [ordered]@{
     'night_chat_direct'     = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2' }
     'night_chat_menu'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'status' }
     'night_chat_settings'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'appearance' }
+    'night_chat_set_general'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general' }
+    'night_chat_set_notifications' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'notifications' }
+    'night_chat_set_smartaudio'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'smartaudio' }
+    'night_chat_set_plugins'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'plugins' }
+    'night_chat_set_search'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general'; WEBOX_SHOT_SETTINGS_SEARCH = 'theme' }
+    'night_chat_set_wide'          = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'accessibility'; WEBOX_SHOT_SIZE = '1920x1080' }
     'night_chat_contacts'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TAB = 'contacts' }
     'night_chat_team'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TEAM = '0' }
     'night_chat_reactions'  = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '1186,400'; WEBOX_SHOT_WHEEL = '40-59:75' }

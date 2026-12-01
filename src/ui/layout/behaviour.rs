@@ -69,8 +69,11 @@ fn every_layout_behaves_the_same() {
                     for (i, a) in comps.iter().enumerate() {
                         for b in &comps[i + 1..] { assert!(a.1.intersect(b.1).area() < 1.0, "{at}: {} overlaps {}", a.0.id(), b.0.id()); }
                     }
-                    // Navigation and Settings are always reachable (the rail has the gear and the pages).
-                    assert!(placed(Component::Rail), "{at}: no rail");
+                    // Navigation and Settings are always reachable (the rail has the gear and the pages). Settings drawn as a
+                    // layer over the window (`settings_page` variant `frame: overlay`) leads back with its close button and Esc.
+                    let overlay = page == "settings" && out.iter().any(|p| matches!(p, Placed::Component(Component::SettingsPage, _, n)
+                        if c.variant(*n, Component::SettingsPage, "frame") == "overlay"));
+                    assert!(overlay || placed(Component::Rail), "{at}: no rail");
                     match page {
                         // Selection sync needs the chat, and the list unless the person hid it.
                         "messaging" => {

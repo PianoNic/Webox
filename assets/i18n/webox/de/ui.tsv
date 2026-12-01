@@ -492,3 +492,6 @@ Available themes	Verfügbare Designs
 From the repositories listed under Settings > Plugins > Available.	Aus den Repositorys unter Einstellungen > Plugins > Verfügbar.
 No themes found in the repositories.	In den Repositorys wurden keine Designs gefunden.
 Allow unsigned repositories under Settings > Plugins to install it.	Erlauben Sie unsignierte Repositorys unter Einstellungen > Plugins, um es zu installieren.
+# Settings navigation groups (settings_nav style: groups)
+User Settings	Benutzereinstellungen
+App Settings	App-Einstellungen

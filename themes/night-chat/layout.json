@@ -5,7 +5,11 @@
   "surfaces": { "main": {
     "dock": "top", "id": "header", "size": { "pref": 32 },
     "child": { "slot": "header", "variants": { "bar": "title", "profile": "card" }, "slots": { "lead": "title_nav" } },
-    "rest": {
+    "rest": { "switch": "nav.page", "cases": {
+      "settings": { "split": "row", "id": "settings-split", "gap": 0, "items": [
+        { "size": { "pref": "{settings.nav_width}" }, "node": { "slot": "settings_nav", "variants": { "style": "groups" } } },
+        { "node": { "slot": "settings_page", "variants": { "frame": "overlay", "controls": "pill" } } } ] },
+      "*": {
       "dock": "left", "id": "server-bar", "size": { "pref": 72 },
       "child": { "slot": "rail", "variants": { "source": "teams_and_spaces", "labels": "never" } },
       "rest": { "switch": "nav.page", "cases": {
@@ -25,10 +29,7 @@
               "slots": { "top": "list_top", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 420 }, "node": { "card": "content", "child": { "view": "contacts" } } },
           { "size": { "min": 264, "pref": 264, "max": 264 }, "node": { "card": "content", "child": { "view": "active_now" } } } ] },
-        "settings": { "split": "row", "id": "settings-split", "gap": 4, "items": [
-          { "size": { "pref": "{settings.nav_width}" }, "node": { "card": "list", "child": { "slot": "settings_nav" } } },
-          { "node": { "card": "content", "child": { "slot": "settings_page" } } } ] },
-        "*": { "slot": "page" } } } } } },
+        "*": { "slot": "page" } } } } } } } },
 
   "data": {
     "scopes": ["app", "me.basic", "people.basic", "people.presence", "people.email", "spaces.list", "calls.state"],

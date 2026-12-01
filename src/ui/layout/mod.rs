@@ -96,8 +96,12 @@ const SPECS: [Spec; 13] = [
             ("reactions", &["chips", "pills"]), ("pickers", &["separate", "tabs"])],
         parts: &["chat_header", "space_tabs", "message_list", "composer"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
-        slots: &[], variants: &[], parts: &["row"] },
-    Spec { id: "settings_page", version: 1, need: Need::Required, min: [360.0, 300.0], reads: &[], emits: &[], slots: &[], variants: &[], parts: &[] },
+        slots: &[], variants: &[("style", &["tree", "groups"])], parts: &["row", "header", "search"] },
+    // `frame: overlay` draws Settings as a layer over the whole window below the header (such a layout leaves the rail out of
+    // its settings case; the close button and Esc lead back); `controls: pill` gives the pages' controls the switch look.
+    Spec { id: "settings_page", version: 1, need: Need::Required, min: [360.0, 300.0], reads: &[], emits: &["nav.back"], slots: &[],
+        variants: &[("frame", &["page", "overlay"]), ("controls", &["webex", "pill"])],
+        parts: &["title", "section", "toggle", "radio", "slider", "button", "close"] },
     Spec { id: "page", version: 1, need: Need::Required, min: [420.0, 300.0], reads: &["nav.page"], emits: &["space.open", "call.start"],
         slots: &[], variants: &[], parts: &["list", "detail"] },
     Spec { id: "chat_header", version: 1, need: Need::PartOf(Component::Conversation), min: [420.0, 60.0],
