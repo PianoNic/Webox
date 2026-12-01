@@ -66,6 +66,8 @@ impl eframe::App for App {
             if let Ok(h) = frame.window_handle() {
                 if let RawWindowHandle::Win32(w) = h.as_raw() { self.hwnd = Some(w.hwnd.get()); }
             }
+            // Restarted by an update: the window opens where the old one was (before eframe shows it after this first frame).
+            if let (Some(h), Some(s)) = (self.hwnd, crate::platform::updater::handover::take_window()) { crate::platform::tray::place_main(h, &s); }
         }
         // Linux: X11 window id (0 on Wayland), the session type and the scale factor for the toast / tray helpers (src/platform/linux/).
         #[cfg(target_os = "linux")]

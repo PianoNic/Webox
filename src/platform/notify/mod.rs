@@ -124,6 +124,8 @@ pub(crate) struct Hub {
 }
 
 impl Hub {
+    /// Takes the tray icon away now (the process is about to exit without dropping the app).
+    pub(crate) fn remove_tray(&mut self) { self.tray = None; }
     fn clock(&mut self) -> f64 { self.t0.get_or_insert_with(Instant::now).elapsed().as_secs_f64() }
     pub(crate) fn push(&mut self, mut t: Toast) {
         let now = self.clock();
