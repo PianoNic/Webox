@@ -469,8 +469,22 @@ Webex (default)	Webex (Standard)
 The built-in layout and the colors of the theme chosen under Appearance.	Das eingebaute Layout und die Farben des unter Darstellung gewählten Designs.
 From a folder; reloaded when a file changes	Aus einem Ordner; wird neu geladen, wenn sich eine Datei ändert
 Loads pictures from: %1	Lädt Bilder von: %1
-Uses fonts and icons imported on this computer; none are there yet (%1)	Verwendet auf diesem Computer importierte Schriften und Symbole; noch keine vorhanden (%1)
-Fonts and icons imported on this computer: %1 of %2 (%3)	Auf diesem Computer importierte Schriften und Symbole: %1 von %2 (%3)
+Uses fonts, icons and sounds from this computer; none are there yet (%1)	Verwendet Schriften, Symbole und Töne von diesem Computer; noch keine vorhanden (%1)
+Fonts, icons and sounds on this computer: %1 of %2 found (%3)	Schriften, Symbole und Töne auf diesem Computer: %1 von %2 gefunden (%3)
+Theme sounds	Design-Töne
+Play the sounds a theme brings. A ringtone or message sound you chose yourself always wins.	Die Töne eines Designs abspielen. Ein selbst gewählter Klingelton oder Nachrichtenton hat immer Vorrang.
+Getting Discord's look…	Discords Aussehen wird geladen …
+Discord's look is ready.	Discords Aussehen ist bereit.
+Couldn't get Discord's look: %1	Discords Aussehen konnte nicht geladen werden: %1
+Re-import	Erneut importieren
+Download Discord's font, icons and sounds from discord.com again.	Discords Schrift, Symbole und Töne erneut von discord.com laden.
+Remove imported files	Importierte Dateien entfernen
+Removed %1 imported files.	%1 importierte Dateien entfernt.
+Home icon:	Startsymbol:
+Chat bubble	Sprechblase
+Webex logo (monochrome)	Webex-Logo (einfarbig)
+Discord logo (monochrome)	Discord-Logo (einfarbig)
+How the window is arranged. WebCord puts your teams and favourite spaces in a bar on the left and brings its own dark colours and the compact density. Discord is WebCord in Discord's colours, with Discord's font, icons and sounds downloaded onto this computer.	Wie das Fenster aufgebaut ist. WebCord zeigt Ihre Teams und Favoriten in einer Leiste links und bringt eigene dunkle Farben und die kompakte Dichte mit. Discord ist WebCord in Discords Farben, mit Discords Schrift, Symbolen und Tönen, die auf diesen Computer geladen werden.
 This version has errors; the last good version is used.	Diese Version enthält Fehler; die letzte fehlerfreie Version wird verwendet.
 This theme has errors and can't be used.	Dieses Design enthält Fehler und kann nicht verwendet werden.
 and %1 more (webox --lint-ui shows all)	und %1 weitere (webox --lint-ui zeigt alle)

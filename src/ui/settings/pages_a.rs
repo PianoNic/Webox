@@ -179,12 +179,12 @@ impl App {
             if hc { ui.add_space(4.0); kit::text_block(ui, tr("To choose this theme, first turn off high contrast in Windows settings."), kit::SECOND, t.text2, 0.0); }
             if let Some(id) = pick { self.sset("theme", json!(id.key())); self.applied = None; }
         });
-        // Layout: a shortcut to the active theme package (Settings > Themes): the built-in look or the built-in Night Chat theme
-        // (a server bar, its own dark palette, compact). Another theme package in use selects neither.
-        section(ui, t, tr("Layout"), tr("How the window is arranged. Night Chat puts your teams and favourite spaces in a bar on the left and brings its own dark colours and the compact density."), false, |ui| {
-            use crate::extras::themes::NIGHT_CHAT;
+        // Layout: a shortcut to the active theme package (Settings > Themes): the built-in look, the built-in WebCord theme (code
+        // name Night Chat: a server bar, its own dark palette, compact) or the built-in Discord theme. Another theme selects none.
+        section(ui, t, tr("Layout"), tr("How the window is arranged. WebCord puts your teams and favourite spaces in a bar on the left and brings its own dark colours and the compact density. Discord is WebCord in Discord's colours, with Discord's font, icons and sounds downloaded onto this computer."), false, |ui| {
+            use crate::extras::themes::{DISCORD, NIGHT_CHAT};
             let cur = self.themes.active.clone();
-            for (id, label) in [(None, "Webex"), (Some(NIGHT_CHAT), "Night Chat")] {
+            for (id, label) in [(None, "Webex"), (Some(NIGHT_CHAT), "WebCord"), (Some(DISCORD), "Discord")] {
                 if kit::radio(ui, t, label, cur.as_deref() == id, "") && cur.as_deref() != id { self.use_theme(id.map(String::from), ui.input(|i| i.time)); }
             }
         });

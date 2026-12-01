@@ -20,6 +20,8 @@ pub const SCHEMA: &str = "webox-ui/1";
 const JSON_MAX: usize = 1 << 20;
 const FONT_MAX: usize = 8 << 20;
 const IMAGE_MAX: usize = 4 << 20;
+/// Sound files are read up to this size so that a too-large one gets its own message (`media::sounds::THEME_SOUND_MAX_BYTES`).
+const SOUND_READ_MAX: usize = 4 << 20;
 /// The prefix of a file in the theme's user-assets folder (`"userAssets": true`).
 pub const USER: &str = "user:";
 /// The prefix of a built-in package's layout (`"layout": "webox:night-chat"`, [`super::BUILTIN_LAYOUTS`]).
@@ -76,6 +78,9 @@ pub struct Package {
     pub images: Vec<(String, Image)>,
     /// Webox icon name -> a bundled SVG drawn in its place (checked by `icons::check_svg`; a bad one is left out with a warning).
     pub icons: Vec<(String, Vec<u8>)>,
+    /// Webox sound id (`media::sounds::THEME_SOUNDS`) -> the sound, decoded to 48 kHz mono (2 MB and 30 s at most; a bad one is
+    /// left out with a warning and Webox's own sound stays).
+    pub sounds: Vec<(String, std::sync::Arc<Vec<i16>>)>,
     /// `extends`: the Momentum theme always used under this package (the Appearance choice is ignored), e.g. MomentumDark.
     pub base: Option<crate::ThemeId>,
     /// `density`: the package's density, over the person's choice.
@@ -212,7 +217,7 @@ fn manifest(l: &mut L) -> Option<Package> {
         Err(e) => { l.err(MANIFEST, &crate::trq!("line {{0}} column {{1}}", e.line(), e.column()), e.to_string()); return None }
     };
     let Some(o) = v.as_object() else { l.err(MANIFEST, "", crate::trq!("expected an object")); return None };
-    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "extends", "density", "presence", "kind", "userAssets"]);
+    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "sounds", "extends", "density", "presence", "kind", "userAssets"]);
     match o.get("schema").and_then(J::as_str) {
         Some(SCHEMA) => {}
         s => l.err(MANIFEST, "schema", crate::trq!("expected \"{{0}}\", found {{1}}", SCHEMA, s.unwrap_or("nothing"))),
@@ -342,6 +347,29 @@ fn manifest(l: &mut L) -> Option<Package> {
             },
         }
     }
+    // Sounds: Webox sound id -> a bundled or user: WAV, MP3, OGG or FLAC file. Any problem is a warning; Webox's sound stays.
+    let mut sounds = vec![];
+    if let Some(f) = o.get("sounds") {
+        match f.as_object() {
+            None => l.err(MANIFEST, "sounds", crate::trq!("expected an object")),
+            Some(f) => for (k, v) in f {
+                let p = join("sounds", k);
+                let Some(rel) = v.as_str() else { l.warn(MANIFEST, &p, crate::trq!("expected a file name; Webox's sound stays")); continue };
+                if !crate::media::sounds::THEME_SOUNDS.iter().any(|e| e.0 == k) { l.warn(MANIFEST, &p, crate::trq!("unknown sound name; it is ignored")); continue }
+                let ext = rel.rsplit('.').next().map(str::to_ascii_lowercase);
+                if rel.contains("://") || !matches!(ext.as_deref(), Some("wav" | "mp3" | "ogg" | "flac")) { l.warn(MANIFEST, &p, crate::trq!("expected a .wav, .mp3, .ogg or .flac file; Webox's sound stays")); continue }
+                let user = rel.strip_prefix(USER);
+                let bytes = match user {
+                    Some(u) => match l.user_file(u, &p, SOUND_READ_MAX) { Some(b) => b, None => continue },
+                    None => match l.src.read(rel, SOUND_READ_MAX) { Ok(b) => b, Err(e) => { l.warn(MANIFEST, &p, format!("{rel}: {e}; {}", crate::trq!("Webox's sound stays"))); continue } },
+                };
+                match crate::media::sounds::decode_theme_sound(bytes, ext.as_deref()) {
+                    Ok(pcm) => { sounds.push((k.clone(), std::sync::Arc::new(pcm))); if user.is_some() { l.found += 1 } }
+                    Err(e) => l.warn(MANIFEST, &p, format!("{rel}: {e}; {}", crate::trq!("Webox's sound stays"))),
+                }
+            },
+        }
+    }
     let base = o.get("extends").and_then(|v| {
         let b = v.as_str().and_then(crate::ThemeId::from_key).filter(|b| *b != crate::ThemeId::HighContrast);
         if b.is_none() { l.err(MANIFEST, "extends", crate::trq!("expected a Momentum theme such as MomentumDark or MomentumDefault")) }
@@ -363,10 +391,10 @@ fn manifest(l: &mut L) -> Option<Package> {
     };
     if patch {
         // A patch changes colours and values over whatever theme is in use; the rest belongs to a theme.
-        for k in ["layout", "fonts", "icons", "extends", "density", "presence", "userAssets"] {
+        for k in ["layout", "fonts", "icons", "sounds", "extends", "density", "presence", "userAssets"] {
             if o.contains_key(k) { l.err(MANIFEST, k, crate::trq!("a theme patch has only tokens, roles and values")) }
         }
     }
     let user_assets = l.user_on.then(|| UserAssets { dir: l.user.clone().unwrap_or_default(), found: l.found, wanted: l.wanted });
-    Some(Package { id, name, version, description: s("description"), authors, layout, user_assets, dark, light, fonts, images, icons, base, density, presence_dots, patch })
+    Some(Package { id, name, version, description: s("description"), authors, layout, user_assets, dark, light, fonts, images, icons, sounds, base, density, presence_dots, patch })
 }

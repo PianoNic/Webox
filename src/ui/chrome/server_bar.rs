@@ -28,7 +28,9 @@ impl App {
             // Home: Messaging without a team.
             let home = self.team_sel.is_none();
             let unread_dm = self.spaces.iter().any(|s| s.unread && s.team.is_empty());
-            if self.bar_item(ui, t, pos2(cx, y), Face::Glyph("chat-filled"), home, unread_dm, tr("Messaging"), ("sb-home", "")).clicked() {
+            // WebCord's home icon: the chat bubble, or the Webex or Discord logo when chosen and available (themes_page.rs).
+            let glyph = if crate::icons::has_override(crate::icons::HOME_LOGO) { crate::icons::HOME_LOGO } else { "chat-filled" };
+            if self.bar_item(ui, t, pos2(cx, y), Face::Glyph(glyph), home, unread_dm, tr("Messaging"), ("sb-home", "")).clicked() {
                 self.act(Act::Tab(Tab::Messaging), ctx);
             }
             y += ICON / 2.0 + GAP;
