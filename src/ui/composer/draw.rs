@@ -189,7 +189,7 @@ impl App {
         match act {
             Some(KeyAct::Fmt(f)) => self.apply_format(&ctx, &id, f),
             Some(KeyAct::ToggleMarkdown) => self.toggle_markdown(&mut st, now),
-            Some(KeyAct::Gif) => self.gif_picker_toggle(&ctx), // Ctrl+G
+            Some(KeyAct::Gif) => self.picker_button(&ctx, false), // Ctrl+G
             None => {}
         }
 

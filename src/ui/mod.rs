@@ -54,6 +54,7 @@ pub(crate) mod space_tabs;
 pub(crate) mod global_search;
 pub(crate) mod profile;
 pub(crate) mod profile_menu;
+pub(crate) mod profile_card; // the status menu as a profile card (header variant `profile: card`)
 pub(crate) mod app_dialogs;
 pub(crate) mod status_time;
 pub(crate) mod settings_effects;

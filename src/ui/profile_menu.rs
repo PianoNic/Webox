@@ -125,7 +125,11 @@ impl App {
             if self.client.is_some() { Item::new("signout", tr("Sign out")).entry() } else { Item::new("signin", tr("Sign in")).entry() },
             Item::new("exit", crate::tr!("ApplicationMenuController", "Exit %1").replace("%1", crate::i18n::APP_NAME)).entry(), // %1 = the app
         ];
-        if let Some(a) = menu::menu_impl(ctx, &mut self.icons, t, "status", avatar, side, Align::Left, true, &items, Some(318.0)) {
+        // A layout with `profile: card` shows the same entries as a profile card (profile_card.rs).
+        let card_look = self.layout.variant(crate::ui::layout::Component::Header, "profile") == "card";
+        let picked = if card_look { let ph = items.iter().find_map(|e| match e { Entry::Profile(c) => c.photo, _ => None }); self.profile_card(ctx, t, avatar, side, &cs, ph) }
+            else { menu::menu_impl(ctx, &mut self.icons, t, "status", avatar, side, Align::Left, true, &items, Some(318.0)) };
+        if let Some(a) = picked {
             if a != "avail" { menu::menu_close(ctx, "status-avail"); menu::menu_close(ctx, "status-dnd"); }
             if a != "help" { menu::menu_close(ctx, "status-help"); }
             match a.as_str() {

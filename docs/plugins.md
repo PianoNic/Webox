@@ -1200,6 +1200,7 @@ State keys (read-only):
 | `space.selected.direct`, `space.selected.closed` | bool |
 | `call.active` | bool |
 | `call.muted` | bool: my microphone is muted |
+| `nav.can_back`, `nav.can_forward` | bool: `nav.back` / `nav.forward` has somewhere to go |
 | `ui.rail_wide`, `ui.list_hidden` | bool |
 | `unread.count` | number of unread spaces |
 | `window.width_class` | `narrow` (< 720 pt), `medium` (< 1100 pt), `wide`; layout conditions only |
@@ -1231,9 +1232,14 @@ picture with the status menu, and the window controls. If a layout leaves it out
 with the controls.
 
 - Reads `call.active`, `unread.count`. Emits `nav.back`, `nav.forward`, `search.open`, `space.new`.
-- Slots: `actions` (the top bar's buttons; Settings > Customize the interface, "Top bar").
+- Slots: `actions` (the top bar's buttons; Settings > Customize the interface, "Top bar"), `lead` (with `bar: title`, a view
+  at the title bar's left edge, as wide as it wants, e.g. back and forward buttons reading `nav.can_back` and
+  `nav.can_forward`).
 - Variants: `bar`: `full`, `title` (a slim title bar: the open conversation's name and the window controls; the status menu
-  opens where `menu.status` was clicked). Parts: `search`, `avatar`, `device_button`.
+  opens where `menu.status` was clicked). `profile`: `menu` (the status menu as a menu list), `card` (a profile card: a
+  banner (the cover, else `profile.banner.background`), the large picture with its presence dot, a status bubble that opens
+  the status editor, name, e-mail and status, then the menu's entries in rounded cards; colours `popout.*`, `profile_card.banner`).
+  Parts: `search`, `avatar`, `device_button`, `nav`, `profile_card`.
 
 #### `rail@1` (required, or reachable; at least 48 × 300 pt)
 
@@ -1280,7 +1286,13 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   with the space tabs as pills in it). `messages`: `flat`, `cozy` (7 minute groups, 40 pt avatars, the time in the gutter
   on hover). `composer`: `bar` (the toolbar under the text), `box` (a rounded box 8 pt from the sides, its buttons inline).
   `receipts`: `row`, `none` (no "Seen by" row). `send`: `buttons`, `enter` (no Send / Send later buttons in the box).
-  `replies`: `quote`, `line` (with cozy rows, a reply's quote as one line above it).
+  `replies`: `quote`, `line` (with cozy rows, a reply's quote as one line above it). `reactions`: `chips` (round chips,
+  emoji | count), `pills` (24 pt pills with radius 8, the emoji, the count and the reactor's picture when one person reacted,
+  then a round "add reaction" button; colours `message_list.reaction.*`). `pickers`: `separate` (the emoji picker and the
+  GIF picker each in their own popup), `tabs` (one popout with the tabs GIFs, Stickers and Emojis that the GIF and emoji
+  buttons open on their tab: a start page of category tiles, two-column results, and the emojis with a category rail,
+  collapsible sections and the hovered emoji's shortcode; Stickers and Favorites only while the GIF Extras plugin is on;
+  colours `popout.*`).
 - Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below). Values: `conversation.width.min`,
   `icon_button.size`, `icon_button.icon`, `icon_button.gap`.
 
@@ -1304,7 +1316,7 @@ The messages: read state and receipts, the scroll anchor, "new messages" and jum
 menu, threads, reactions, attachments.
 
 - Reads `space.selected`. Emits `space.open`.
-- Slots: `hover_bar` (the actions over a message; "Message actions"). Parts: `row`, `bubble`, `jump_button`.
+- Slots: `hover_bar` (the actions over a message; "Message actions"). Parts: `row`, `bubble`, `jump_button`, `reaction` (the `pills` reactions).
 
 #### `composer@1` (part of `conversation`, at least 300 × 60 pt)
 

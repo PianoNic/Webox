@@ -5,7 +5,7 @@ impl App {
     pub(crate) fn gif_picker_toggle(&mut self, ctx: &egui::Context) {
         let mut st = take();
         st.open = !st.open;
-        let ext = st.open && self.gif_extras_on();
+        let ext = st.open && self.gif_ext_shown();
         st.ext = ext;
         if st.open {
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("emoji-open"), false)); // one popup at a time
@@ -14,6 +14,20 @@ impl App {
         put(st);
         // The plugin's popup resets itself (outside the borrowed core state).
         if ext && !self.gif_ext_open(ctx) { let mut st = take(); st.ext = false; self.gif_open(&mut st); put(st); }
+    }
+
+    /// The composer's emoji or GIF button: its own popup, or with `pickers: tabs` the tabbed popout on that tab (a second
+    /// click on the tab it shows closes it).
+    pub(crate) fn picker_button(&mut self, ctx: &egui::Context, emoji: bool) {
+        if !self.pickers_tabbed() { if emoji { self.emoji_picker_toggle(ctx) } else { self.gif_picker_toggle(ctx) } return }
+        let tab = if emoji { 2 } else { 0 };
+        if gif_picker_open() {
+            let shown = self.gif_ext_tab();
+            if shown == Some(tab) || (!emoji && shown == Some(1)) { self.gif_picker_toggle(ctx) } else { self.gif_ext_show_tab(ctx, tab); }
+            return;
+        }
+        self.gif_picker_toggle(ctx);
+        if emoji { self.gif_ext_show_tab(ctx, tab); }
     }
 
     /// An emoji picked in the plugin popup's "Emojis" tab (the composer inserts it at the caret).

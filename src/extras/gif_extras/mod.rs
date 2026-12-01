@@ -9,6 +9,10 @@
 //!   original file the same way, and the picker's "Favorites" sends it again as an image attachment. The image viewer's star
 //!   works for every uploaded picture too; the chat's star chip stays on GIFs.
 //!
+//! A layout with the conversation variant `pickers: tabs` (WebCord) uses this popup's presentation as its one popout for GIFs
+//! and emojis also while the plugin is off: then without the Stickers tab, the Favorites tile and the stars, and the favourites
+//! are not read.
+//!
 //! While it is off none of this runs: the picker is the standard GIF picker (src/ui/gif_picker), no star appears,
 //! and the favourites (`favs.rs`, giphy_favorites.json, and the kept uploaded GIFs in gif-favorites/) are neither read nor written -
 //! they stay on disk as they were.
@@ -97,6 +101,13 @@ fn compact_now(app: &App) -> bool {
 
 impl GifExtras for Plugin {
     fn open(&mut self, app: &mut App, ctx: &egui::Context) { self.picker_open(app, ctx); }
+    fn show_tab(&mut self, app: &mut App, ctx: &egui::Context, tab: u8) -> bool {
+        let t = match tab { 1 => picker::Tab::Stickers, 2 => picker::Tab::Emojis, _ => picker::Tab::Gifs };
+        let was = self.picker.tab == t;
+        self.set_tab(app, ctx, t);
+        was
+    }
+    fn tab(&self) -> u8 { match self.picker.tab { picker::Tab::Gifs => 0, picker::Tab::Stickers => 1, picker::Tab::Emojis => 2 } }
     fn popup(&mut self, app: &mut App, ui: &mut egui::Ui, t: &Th, rect: Rect, anchor: Rect, space: &str) -> PopupOut { let c = compact_now(app); self.picker_draw(app, ui, t, rect, anchor, space, c) }
     fn image_overlay(&mut self, app: &mut App, ui: &mut egui::Ui, r: Rect, a: &cloud::Attachment, salt: (&str, usize), ready: bool) {
         self.poll_pending(app, ui.ctx());

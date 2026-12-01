@@ -4,7 +4,7 @@
   "name": "Night Chat",
   "surfaces": { "main": {
     "dock": "top", "id": "header", "size": { "pref": 32 },
-    "child": { "slot": "header", "variants": { "bar": "title" } },
+    "child": { "slot": "header", "variants": { "bar": "title", "profile": "card" }, "slots": { "lead": "title_nav" } },
     "rest": {
       "dock": "left", "id": "server-bar", "size": { "pref": 72 },
       "child": { "slot": "rail", "variants": { "source": "teams_and_spaces", "labels": "never" } },
@@ -16,7 +16,7 @@
               "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "no_teams" },
               "slots": { "top": "list_top", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation",
-            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line" },
+            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line", "reactions": "pills", "pickers": "tabs" },
             "slots": { "header": "chat_header", "composer_tools": "composer_tools" } } } } ] },
         "contacts": { "split": "row", "id": "contacts-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
@@ -42,6 +42,13 @@
   },
 
   "views": {
+    "title_nav": { "row": [
+      { "stack": [{ "icon": "arrow-left-regular", "size": 16, "color": "{$nav.can_back ? 'text2' : 'header.nav.disabled'}", "hover_color": "text1" }],
+        "w": 24, "h": 24, "radius": 4, "action": "nav.back", "enabled": "$nav.can_back", "tooltip": "{t('Back')}" },
+      { "stack": [{ "icon": "arrow-right-regular", "size": 16, "color": "{$nav.can_forward ? 'text2' : 'header.nav.disabled'}", "hover_color": "text1" }],
+        "w": 24, "h": 24, "radius": 4, "action": "nav.forward", "enabled": "$nav.can_forward", "tooltip": "{t('Forward')}" } ],
+      "gap": 2, "pad": [8, 0, 0, 0] },
+
     "list_top": { "column": [
       { "stack": [
           { "separator": "horizontal", "anchor": "bottom", "h": 1 },

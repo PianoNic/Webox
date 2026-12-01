@@ -21,7 +21,7 @@ impl App {
             "GoToTeam" => self.set_tab(Tab::Teams),
             "CollapseSections" => { self.collapsed.insert("fav"); self.collapsed.insert("other"); }
             "ExpandSections" => self.collapsed.clear(),
-            "AddEmoji" => if self.selected.is_some() { self.emoji_picker_toggle(ctx) },
+            "AddEmoji" => if self.selected.is_some() { self.picker_button(ctx, true) },
             "FocusMainInputBox" => ctx.memory_mut(|m| m.request_focus(composer)),
             "NewMessageButton" => { self.compose = Compose::New; ctx.memory_mut(|m| m.request_focus(composer)) }
             "NewReplyButton" => ctx.memory_mut(|m| m.request_focus(composer)),
@@ -39,7 +39,7 @@ impl App {
             "ShowParticipants" => if self.selected.is_some() { self.conv_tab = ConvTab::People },
             "ShowLinks" => if let Some(s) = self.selected.clone() { self.conv_tab = ConvTab::Content; crate::ui::space_tabs::set_content(ctx, &s, 1) },
             "SpaceSettings" | "ViewSpaceSettings" => if self.selected.is_some() && self.tab == Tab::Messaging { crate::ui::menu::menu_open(ctx, "gear") },
-            "AddGif" => if self.selected.is_some() { self.gif_picker_toggle(ctx) },
+            "AddGif" => if self.selected.is_some() { self.picker_button(ctx, false) },
             // Ctrl+Shift+X: shows / hides the calling dock window (ui/call_win/dock.rs); without separate call windows the
             // calling features are on the "Calling" page.
             "ShowHideCallingDock" => if !self.toggle_calling_dock(ctx) { self.set_tab(Tab::Calling) },

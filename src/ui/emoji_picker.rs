@@ -43,7 +43,9 @@ const HEAD_H: f32 = 32.0;
 const TAB_H: f32 = 44.0;
 
 #[derive(Clone, Default)]
-struct Ui { query: String, sel: Option<usize>, jump: Option<f32>, tone_open: bool, focus: bool, scroll_to_sel: bool }
+struct Ui { query: String, sel: Option<usize>, jump: Option<f32>, tone_open: bool, focus: bool, scroll_to_sel: bool, collapsed: u16 }
+
+mod rail; // the tabbed popout's Emojis tab (conversation variant `pickers: tabs`)
 
 enum Row { Head(usize, String), Cells(Vec<usize>) }
 
@@ -96,6 +98,7 @@ impl App {
     /// The same picker drawn INSIDE another popup (the GIF picker's "Emojis" tab): no frame / caret, laid out in `rect`, and it
     /// never closes itself (Esc / outside clicks belong to the host). Picks are still recorded under "Recently used".
     pub(crate) fn emoji_picker_embedded(&mut self, ui: &mut egui::Ui, rect: Rect, on_pick: &mut dyn FnMut(&str)) {
+        if self.pickers_tabbed() { return self.emoji_picker_rail(ui, rect, on_pick); } // the layout's tabbed popout (rail.rs)
         self.emoji_picker_impl(ui, rect, on_pick, Some(rect), egui::Order::Foreground);
     }
 

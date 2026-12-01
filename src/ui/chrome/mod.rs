@@ -382,6 +382,13 @@ impl App {
                 let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
             }
+            // The layout's `lead` view at the left edge (Night Chat: back and forward), as wide as it wants up to a third.
+            if let Some(v) = self.layout.slot_view(crate::ui::layout::Component::Header, "lead").map(str::to_string) {
+                let max = Vec2::new(full.width() / 3.0, full.height());
+                if let Some(sz) = self.view_size(ui, t, &v, max, None) {
+                    self.draw_view(ui, t, &v, Rect::from_min_size(full.min, Vec2::new(sz.x.min(max.x), full.height())), None);
+                }
+            }
             let font = FontId::new(14.0, egui::FontFamily::Name("semibold".into()));
             let room = (full.width() - 2.0 * 3.0 * (full.height() + 8.0)).max(40.0);
             let g = ui.painter().layout_no_wrap(title.clone(), font.clone(), t.text2);
