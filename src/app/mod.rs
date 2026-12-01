@@ -216,6 +216,7 @@ impl App {
         if let Some(t) = out.clipboard { crate::ui::copy_text(t); }
         if let Some(d) = out.dialog { self.plugins.dialog = Some(d); }
         self.plugins.acts.extend(out.dispatches);
+        for id in out.theme_reloads { self.themes.reload(&id); } // `themes.reload`: a plugin filled the theme's user assets
         // Plugin threads read spaces, people and messages from a copy (`spaces.list`, `space.history`, ...), kept only while a
         // plugin listens to `message.received`.
         self.plugins.feed(&self.spaces, &self.people, &self.messages, changed);

@@ -38,7 +38,9 @@ pub struct Outbox {
     /// `ui.dialog`: the dialog to show (replaces the one on screen).
     pub dialog: Option<dialog::Dialog>,
     /// `ui.dispatch`: actions to run through the action bus (`App::dispatch`, origin Plugin).
-    pub(crate) dispatches: Vec<crate::Act> }
+    pub(crate) dispatches: Vec<crate::Act>,
+    /// `themes.reload`: theme ids to load again (their user assets changed).
+    pub theme_reloads: Vec<String> }
 
 /// One message of a space as `space.history` hands it out (`date` / `time` UTC).
 struct Recent { id: String, author: String, email: String, mine: bool, text: String, date: String, time: String, published_ms: i64 }
@@ -367,7 +369,30 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("data.subscribe", 1, |c, a| c.hub.subscribe(&c.plugin, a, on_ui(c), c.hub_events)),
     // `{"id"}` -> `{}`.
     ("data.unsubscribe", 1, |c, a| c.hub.unsubscribe(&c.plugin, a)),
+    // `{"theme": "<id>"}` -> `{"path"}`: that theme's user-assets folder (`<config>/themes-user/<id>/`, created if missing), the
+    // place a plugin puts the files a theme with `"userAssets": true` names as `user:` (extras/themes). Any thread.
+    ("themes.user_assets_dir", 1, themes_user_assets_dir),
+    // `{"theme": "<id>"}`: loads that theme again on the next frame (its user assets changed) and applies it again if in use.
+    ("themes.reload", 1, |c, a| match theme_arg(a) {
+        Ok(id) => { post(c, |o| o.theme_reloads.push(id.to_string())); Value::Object(Map::new()) }
+        Err(e) => e,
+    }),
 ];
+/// The `theme` argument of the `themes.*` methods: a theme id (reverse-DNS, so it is one safe folder name).
+fn theme_arg(a: &Value) -> Result<&str, Value> {
+    a.get("theme").and_then(Value::as_str).filter(|t| crate::extras::plugin_repo::index::valid_pkg(t))
+        .ok_or_else(|| serde_json::json!({ "error": "theme: a theme id such as dev.example.nord" }))
+}
+/// `themes.user_assets_dir`: the folder below the configuration folder (the one `plugin-data.json` is in).
+fn themes_user_assets_dir(c: &Ctx, a: &Value) -> Value {
+    let id = match theme_arg(a) { Ok(id) => id, Err(e) => return e };
+    let Some(config) = c.data_file.parent().filter(|p| !p.as_os_str().is_empty()) else { return serde_json::json!({ "error": "no configuration folder" }) };
+    let dir = crate::extras::themes::user_root(config).join(id);
+    match std::fs::create_dir_all(&dir) {
+        Ok(()) => serde_json::json!({ "path": dir.to_string_lossy() }),
+        Err(e) => serde_json::json!({ "error": e.to_string() }),
+    }
+}
 /// Whether a host method runs on the window's thread (it must not wait there).
 fn on_ui(c: &Ctx) -> bool { c.ui_thread == Some(std::thread::current().id()) }
 /// An entry a plugin adds to a message's or a space's menu (`message.menu` / `space.menu`).

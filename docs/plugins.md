@@ -187,7 +187,7 @@ A theme is a folder with a manifest, `webox-ui.json`, and the files it names. Ex
 | `id` (**required**) | reverse-DNS id, the same as the repository's `pkg` |
 | `name`, `version` (**required**) | display name and semver version |
 | `minWebox`, `description`, `authors`, `homepage` | as in the repository index |
-| `layout` | a layout file (`webox-ui-layout/1`, see **UI components** under [Reference](#reference) and docs/theming-engine.md). Without one, the built-in layout stays. |
+| `layout` | a layout file (`webox-ui-layout/1`, see **UI components** under [Reference](#reference) and docs/theming-engine.md). Without one, the built-in layout stays. `"webox:night-chat"` names the layout of the built-in Night Chat package instead of a file, so the theme follows it when Webox changes it (its colours, density and presence style are not included: copy what you want from `themes/night-chat/webox-ui.json`). |
 | `tokens` | core Momentum tokens (`"text-primary"`, `"listItem-primary:checked"`, names as in `src/ui/theme/tokens.rs`) → `#RRGGBB`, `#RRGGBBAA` or `#RRGGBB @ N%` (that colour at N % opacity, blended like the built-in themes). An unknown token is a warning and is ignored. |
 | `values` | Webox values by name (`src/ui/theme/values.rs`): font sizes (`font.body`, ...), lengths (`card.radius`) and motion (`motion.rail.expand`, seconds) take a number; component colours (`chat_header.call_button.background`, ...) take a colour. An unknown name or a value of the wrong kind is an error. |
 | `roles` | the theme's colour roles by name (`win`, `card`, `conv`, `composer`, `text1`, `text2`, `accent`, `selected`, `hover`, `sep`, ... — the colour names of views, the fields of `Th` in `src/ui/theme/mod.rs`) → a colour. Applied after `tokens`, so a role wins over the token it is bound to. An unknown role is an error. |
@@ -198,6 +198,7 @@ A theme is a folder with a manifest, `webox-ui.json`, and the files it names. Ex
 | `presence` | `badges` (default) or `dots`: presence as plain coloured dots with a cut-out ring (`presence.online`, `presence.idle`, `presence.dnd`). |
 | `fonts` | `body`, `semibold` and `bold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. `body` is the UI font, `semibold` the weight of titles, names and selected labels, `bold` the weight of bold markup and headings in messages (without it, the semibold font). Remote fonts are refused. WOFF and WOFF2 files are not read: convert them to TTF first. |
 | `images` | name → a bundled PNG, JPEG, GIF or WebP file (4 MB each at most), or a fixed `https://` URL. Webox fetches a URL once, without cookies and without adding anything to it, and caches it; the theme's card lists the hosts. `preview` is shown on the theme's card. |
+| `userAssets` | `true`: `fonts` and `icons` may also name files the person has on their own computer, as `"user:<path>"` (see [User assets](#user-assets)). |
 | `icons` | Webox icon name (`chat-filled`, `settings-regular`, ..., as in `assets/icons` and the names layouts use) → a bundled `.svg` file drawn in place of that icon. It is drawn like the icon it replaces: as a shape in the colour Webox gives that icon (text and icon colours, hover and selected states), so its own colours do not matter; use `currentColor` or black. An icon file must be 256 KB at most, must not contain scripts, `<image>`, `<foreignObject>`, `<!DOCTYPE>` / entities or `@import`, may only link to `#id`s inside itself, and must draw something. A file that fails any check, an unknown icon name or a missing file is a warning: the built-in icon stays and the rest of the theme applies. |
 
 ### Theme patches
@@ -212,6 +213,39 @@ decorations (the last patch with any wins). The order is stored as `ui_theme_pat
 
 Unknown keys are errors, so a misspelt key never silently does nothing. Paths are relative to the folder and must stay
 inside it.
+
+### User assets
+
+Some fonts and icons may not be shipped in a theme, for example because their licence allows using them but not passing
+them on. A theme with `"userAssets": true` can name such files as `"user:<path>"`, and Webox reads them from the theme's
+**user-assets folder** on this computer:
+
+| | |
+| --- | --- |
+| Windows | `%APPDATA%\WebOx\themes-user\<theme id>\` |
+| Linux | `$XDG_CONFIG_HOME/webox/themes-user/<theme id>/` (default `~/.config/webox/...`) |
+| macOS | `~/Library/Application Support/WebOx/themes-user/<theme id>/` |
+
+```json
+{
+  "userAssets": true,
+  "fonts": { "body": "user:fonts/regular.ttf", "bold": "user:fonts/bold.ttf" },
+  "icons": { "microphone-regular": "user:icons/microphone.svg" }
+}
+```
+
+- The folder belongs to the person, not to the package: updating, uninstalling and installing the theme again leave it
+  alone. Webox never writes into it; the person, or a plugin they installed for this, fills it.
+- A file that is not there is skipped without a finding: Webox's own font or icon stays, and the rest of the theme
+  applies. So the theme works before anything was imported.
+- A file that is there gets the same checks as a bundled one (fonts: TrueType or OpenType, 8 MB at most; icons: the
+  checks above, 256 KB at most). One that fails is a warning, never an error, and Webox's own font or icon stays.
+- `user:` paths must stay inside the folder. Without `"userAssets": true` a `user:` path is an error.
+- The theme's card on **Settings > Themes** says how many of the named files were found, and where the folder is.
+  **Reload** reads them again; a plugin asks for that with `themes.reload`.
+- A plugin gets the folder from `themes.user_assets_dir` (see **Host methods** under [Reference](#reference)) and may
+  write only there.
+- `webox --lint-ui` checks the manifest without reading the folder (as if nothing had been imported).
 
 ### Try it and check it
 
@@ -488,6 +522,13 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
   from any thread; sets wake the window at most 30 times a second per plugin.
 - **`ui.view.clear`** (1) — `{"id": "status"}` removes that view, `{}` all of the plugin's views. They also go when the
   plugin is switched off.
+- **`themes.user_assets_dir`** (1) — `{"theme": "<theme id>"}` → `{"path": "..."}`: that theme's user-assets folder (see
+  [User assets](#user-assets)), created if missing. The id must be a theme id (reverse-DNS, lower case); the theme does not
+  need to be installed yet. A plugin that imports files for a theme writes them below this folder and nowhere else, as
+  the paths the theme's manifest names after `user:`. Safe from any thread.
+- **`themes.reload`** (1) — `{"theme": "<theme id>"}`. Loads that theme again on the next frame and applies it again if it
+  is in use, so files written into its user-assets folder show at once. Does nothing for a theme that is not installed or
+  open as a theme folder. Safe from any thread.
 
 </details>
 
