@@ -54,6 +54,8 @@ pub const MAX_FRAME_SIDE: u32 = 512;
 pub const MAX_TEXTURE_SIDE: u32 = 8192;
 /// One GIF's frames at most (the whole image budget, so the one on screen plays every frame; off-screen ones are evicted).
 const MAX_ANIM_BYTES: usize = 64 * 1024 * 1024;
+/// One GIF-picker thumbnail's frames at most (about 16-20 frames of a 200 px Giphy preview; longer loops keep every 2nd frame).
+pub(crate) const PICK_ANIM_BYTES: usize = 2 * 1024 * 1024;
 /// Largest side of a profile picture's own texture (only the stand-in until its round texture exists, see `Photos::texture`).
 const PHOTO_TEX_SIDE: u32 = 64;
 /// Largest side of a full-size image in the viewer (enough for a 4K screen; phone photos are larger and only cost memory).
@@ -148,7 +150,8 @@ pub(crate) fn halve_frames<T>(frames: Vec<(T, f32)>) -> Vec<(T, f32)> {
 /// A failure is logged as "download unusable" vs "unsupported format" with the byte count and format only.
 fn decode_anim(ctx: &egui::Context, key: &str, bytes: &[u8]) -> Option<Anim> {
     // Full-resolution viewer images get bigger frames; static ones are capped at what a GPU texture can hold.
-    let (max_side, max_mem) = if key.starts_with("full:") { (1024, 64 * 1024 * 1024) } else { (MAX_FRAME_SIDE, MAX_ANIM_BYTES) };
+    // GIF-picker thumbnails ("pick:") keep at most PICK_ANIM_BYTES of frames: dozens of them play at once.
+    let (max_side, max_mem) = if key.starts_with("full:") { (1024, 64 * 1024 * 1024) } else if key.starts_with("pick:") { (MAX_FRAME_SIDE, PICK_ANIM_BYTES) } else { (MAX_FRAME_SIDE, MAX_ANIM_BYTES) };
     use image::AnimationDecoder;
     let fmt = image::guess_format(bytes).ok();
     if fmt == Some(image::ImageFormat::Gif) {
