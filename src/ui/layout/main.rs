@@ -19,8 +19,6 @@ pub(crate) struct Main {
     lens: Vec<Option<usize>>,
     out: Vec<Placed>,
     key: Option<(Rect, u64, [u32; 4])>,
-    /// Night Chat's layout (ui/night_chat.rs) rather than the built-in one.
-    pub(crate) night: bool,
     /// The layout's own views and data (ui/view/), and their state while it is active.
     pub(crate) set: Option<std::sync::Arc<crate::ui::view::Set>>,
     pub(crate) rt: crate::ui::view::data::Runtime,
@@ -49,7 +47,7 @@ impl Main {
         let lens = compiled.lens.iter().map(|n| LENS.iter().position(|l| l == n)).collect();
         let set = compiled.set.clone();
         let rt = set.as_ref().map(|s| crate::ui::view::data::Runtime::new(&s.data)).unwrap_or_default();
-        Main { compiled, lens, out: Vec::with_capacity(16), key: None, night: false, set, rt }
+        Main { compiled, lens, out: Vec::with_capacity(16), key: None, set, rt }
     }
 
     /// Solves for this frame unless nothing it depends on changed. `bits` must change whenever a key the layout reads does.
@@ -91,6 +89,9 @@ impl Main {
     /// The area of the last solve.
     pub(crate) fn area(&self) -> Option<Rect> { self.key.map(|k| k.0) }
 
+    /// Whether some placement of `c` chooses `option` for `variant`.
+    pub(crate) fn chooses(&self, c: Component, variant: &str, option: &str) -> bool { self.compiled.chooses(c, variant, option) }
+
     /// Whether `c` sits at the right edge of the solved area (a rail docked right).
     pub(crate) fn at_right(&self, c: Component) -> bool {
         match (self.rect(c), self.area()) { (Some(r), Some(a)) => r.left() > a.left() && (r.right() - a.right()).abs() < 0.5, _ => false }
@@ -99,20 +100,12 @@ impl Main {
 
 impl Main {
     /// A stand-in without nodes while the real one is borrowed for a solve (allocates nothing).
-    fn placeholder() -> Main { Main { compiled: Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![], set: None }, lens: vec![], out: vec![], key: None, night: false, set: None, rt: Default::default() } }
+    fn placeholder() -> Main { Main { compiled: Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![], set: None }, lens: vec![], out: vec![], key: None, set: None, rt: Default::default() } }
 }
 
 impl crate::App {
     /// Solves the main window's layout for this frame, over what the window edges leave (call after `edge_strips`).
     pub(crate) fn solve_layout(&mut self, ctx: &eframe::egui::Context) {
-        // Settings > Appearance > Layout: Night Chat or the built-in arrangement; switched only when the choice changes.
-        let night = crate::ui::night_chat::active(&self.settings);
-        if night != self.layout.night {
-            let mut m = if night { Main::new(load(crate::ui::night_chat::LAYOUT).expect("Night Chat's layout is valid (ui/night_chat.rs)").1) } else { Main::default() };
-            m.night = night;
-            self.set_layout(m);
-            crate::ui::night_chat::apply_values(night);
-        }
         let area = ctx.available_rect();
         let i = Inputs { header_h: crate::ui::chrome::header_h(), rail_w: self.rail_width(ctx), list_w: self.list_card_width(ctx),
             settings_nav_w: crate::ui::settings::NAV_W };
@@ -134,12 +127,18 @@ impl crate::App {
 }
 
 impl crate::App {
-    /// Makes `m` the main window's layout. A layout whose views read data switches the data store on for as long as it is
-    /// active (docs/data-api.md §8: the store does nothing while nobody reads it).
+    /// Makes `m` the main window's layout and sets the look switches it and the applied theme package choose (ui/look.rs). A
+    /// layout whose views read data switches the data store on for as long as it is active (docs/data-api.md §8: the store
+    /// does nothing while nobody reads it).
     pub(crate) fn set_layout(&mut self, m: Main) {
         let hub = self.plugins.hub.clone();
         hub.forget(THEME_KEY);
         if m.set.as_ref().is_some_and(|s| !s.data.sources.is_empty()) { hub.use_by(THEME_KEY); }
+        crate::ui::look::set(crate::ui::look::Look {
+            flat_list: m.chooses(Component::SpaceList, "style", "flat"),
+            composer_box: m.chooses(Component::Conversation, "composer", "box"),
+            presence_dots: self.themes.active_pkg().is_some_and(|p| p.presence_dots),
+        });
         self.layout = m;
     }
 }

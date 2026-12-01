@@ -18,7 +18,7 @@ pub(crate) mod pages_a;
 mod plugins_page;
 mod pages_b;
 mod sound_ui;
-mod themes_page;
+pub(crate) mod themes_page;
 pub(crate) mod video_page;
 
 use nav::Page;

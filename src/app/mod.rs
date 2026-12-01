@@ -349,10 +349,11 @@ impl App {
         // (calls across the plugin ABI that allocate). Again when the theme, a plugin or its settings, my name or the minute
         // changes (plugins may follow the clock), or when egui replaced the visuals (it does on a system light / dark switch);
         // high contrast follows the system colours, so it is resolved every frame.
-        // Night Chat (ui/night_chat.rs) is a dark theme with its own palette; high contrast keeps the system colours.
-        let night = crate::ui::night_chat::active(&self.settings);
-        let id = match self.theme_id(ctx) { ThemeId::HighContrast => ThemeId::HighContrast, _ if night => ThemeId::Dark, id => id };
-        let key = (id, self.plugins.generation, (ctx.input(|i| i.time) / 60.0) as i64, self.me.name.clone(), night);
+        // A theme package may fix the Momentum theme it builds on (`extends`, e.g. Night Chat's dark one); high contrast keeps
+        // the system colours. A package change clears the cache (theme_package_frame).
+        let base = self.themes.active_pkg().and_then(|p| p.base);
+        let id = match self.theme_id(ctx) { ThemeId::HighContrast => ThemeId::HighContrast, id => base.unwrap_or(id) };
+        let key = (id, self.plugins.generation, (ctx.input(|i| i.time) / 60.0) as i64, self.me.name.clone(), base.is_some());
         if id != ThemeId::HighContrast {
             if let Some((k, t)) = &self.theme_cache {
                 if *k == key && Some(ctx.style().visuals.selection.stroke.color) == self.theme_sel { return *t; }
@@ -366,10 +367,10 @@ impl App {
     fn resolve_theme(&mut self, ctx: &egui::Context, id: ThemeId) -> Th {
         let light_mode = !id.is_dark();
         let mut t = Th::of(id);
-        if id != ThemeId::HighContrast && crate::ui::night_chat::active(&self.settings) { crate::ui::night_chat::recolour(&mut t); }
-        // The applied theme package: its values, and its colours unless Windows high contrast is on (the high-contrast mapping
-        // wins; geometry and fonts still apply). Its core tokens also reach `Th::tk` / `Th::at` through the overrides below.
-        crate::ui::night_chat::apply_values(crate::ui::night_chat::active(&self.settings)); // Night Chat's values, else the defaults
+        // The applied theme package: its values, and its colours (core tokens, then roles) unless Windows high contrast is on
+        // (the high-contrast mapping wins; geometry and fonts still apply). Its core tokens also reach `Th::tk` / `Th::at`
+        // through the overrides below.
+        crate::ui::theme::values::reset();
         let mut pkg_tokens = vec![];
         if let Some(p) = self.themes.active_pkg() {
             let m = p.mode(t.light);
@@ -377,7 +378,10 @@ impl App {
             for (name, v) in &m.values {
                 if !(hc && matches!(v, crate::ui::theme::values::Value::Color(_))) { crate::ui::theme::values::set(name, *v); }
             }
-            if !hc { for (name, c) in &m.tokens { t.set_token(name, *c); pkg_tokens.push((*name, *c)); } }
+            if !hc {
+                for (name, c) in &m.tokens { t.set_token(name, *c); pkg_tokens.push((*name, *c)); }
+                for (name, c) in &m.roles { t.set_role(name, *c); }
+            }
         }
         // Design plugins (plugin API palette) paint over the selected theme's colours.
         if let Some(p) = self.plugins.palette() {

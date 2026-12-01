@@ -164,13 +164,13 @@ pub(crate) struct ListRow {
 /// subtitle on one line separated by a "•".
 pub(crate) const COMPACT_VIEW: ListRow = ListRow { h: 32.0, pitch: 33.0, avatar: 24.0, avatar_left: 4.0, text_x: 40.0, one_line: true, title_pt: 13.6, skeleton_h: 33.0 };
 
-/// Night Chat's rows (ui/night_chat.rs): 42 pt with 1 above and below, a 32 pt avatar 8 in, the name 12 after it at 16 pt.
-pub(crate) const NIGHT_CHAT: ListRow = ListRow { h: 42.0, pitch: 44.0, avatar: 32.0, avatar_left: 8.0, text_x: 52.0, one_line: false, title_pt: 16.0, skeleton_h: 44.0 };
+/// Flat rows (`space_list` variant `style: flat`, Night Chat): 42 pt with 1 above and below, a 32 pt avatar 8 in, the name 12 after it at 16 pt.
+pub(crate) const FLAT: ListRow = ListRow { h: 42.0, pitch: 44.0, avatar: 32.0, avatar_left: 8.0, text_x: 52.0, one_line: false, title_pt: 16.0, skeleton_h: 44.0 };
 
 impl ListRow {
     /// The row for the current density, or the compact view.
     pub(crate) fn current(compact_view: bool) -> ListRow {
-        if crate::ui::night_chat::on() { return NIGHT_CHAT; }
+        if crate::ui::look::get().flat_list { return FLAT; }
         if compact_view { return COMPACT_VIEW; }
         let d = m();
         ListRow { h: d.row_h, pitch: d.row_pitch, avatar: d.row_avatar, avatar_left: d.row_avatar_left, text_x: d.row_text_x, one_line: false, title_pt: 15.6, skeleton_h: d.row_skeleton_h }

@@ -772,15 +772,16 @@ The standing rule: Webox uses less CPU and RAM than the official Webex app. The 
 
 ## 9. The first theme: "Night Chat" (server-bar layout)
 
-*Shipped in the tree (first version):* `src/ui/night_chat.rs` with `src/ui/layout/night_chat.json`, chosen in Settings >
-Appearance > Layout. It has the server bar (`rail.source = teams_and_spaces`: home, teams as coloured icons that filter
+*Shipped in the tree:* the built-in theme package `themes/night-chat/` (`dev.webox.themes.night-chat`, embedded in Webox and
+listed on Settings > Themes; Settings > Appearance > Layout is a shortcut to it). It is data only: the manifest carries its
+palette (`roles`), sizes (`values`), base theme (`extends`), density and presence style, `layout.json` its layout and views. It has the server bar (`rail.source = teams_and_spaces`: home, teams as coloured icons that filter
 the list, favourite spaces outside teams, "+", the other pages at the bottom), one-line space rows, the conversation
-header as a 49 pt bar with the space tabs as pills (`conversation.header = bar`), cozy message rows (`conversation.messages =
-cozy`), a rounded composer box, its dark palette and sizes (9.4), flat cards and the compact density, and as
+header as a 49 pt bar with the space tabs as pills (`conversation.header = pills`), cozy message rows (`conversation.messages =
+cozy`), a rounded composer box (`conversation.composer = box`), flat space rows (`space_list.style = flat`), its dark palette and sizes (9.4), flat cards and the compact density, and as
 views written as data in the layout file (`views`, bound to the data store with `data.sources`): the self panel under
 the list (`space_list` slot `footer`), the Contacts view with Online / All / Pending, the "Active now" column with Join
-for running space meetings, and two-line DM rows with presence and status line (`space_list` slot `row`). Only its palette
-and sizes are still Rust (`night_chat.rs`), until theme packages carry them.
+for running space meetings, and two-line DM rows with presence and status line (`space_list` slot `row`). The old
+`ui_layout` setting is moved to `ui_theme` on start.
 
 The user's reference is a saved page of a popular gaming chat app on its friends page (dark, "darker" variant, compact
 density, 16 px base font). Only its structure and sizes were read. No names, content, logos, icons, artwork, sounds or

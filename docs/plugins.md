@@ -159,8 +159,9 @@ Under Windows high contrast, a theme's colours are ignored; its layout, sizes an
 
 ### Write a theme
 
-A theme is a folder with a manifest, `webox-ui.json`, and the files it names. An example is
-[`tests/fixtures/themes/nord`](../tests/fixtures/themes/nord):
+A theme is a folder with a manifest, `webox-ui.json`, and the files it names. Examples are
+[`tests/fixtures/themes/nord`](../tests/fixtures/themes/nord) and the built-in Night Chat,
+[`themes/night-chat`](../themes/night-chat) (a whole layout with views, its palette as `roles`):
 
 ```json
 {
@@ -187,9 +188,13 @@ A theme is a folder with a manifest, `webox-ui.json`, and the files it names. An
 | `name`, `version` (**required**) | display name and semver version |
 | `minWebox`, `description`, `authors`, `homepage` | as in the repository index |
 | `layout` | a layout file (`webox-ui-layout/1`, see **UI components** under [Reference](#reference) and docs/theming-engine.md). Without one, the built-in layout stays. |
-| `tokens` | core Momentum tokens (`"text-primary"`, `"listItem-primary:checked"`, names as in `src/ui/theme/tokens.rs`) → `#RRGGBB` or `#RRGGBBAA`. An unknown token is a warning and is ignored. |
+| `tokens` | core Momentum tokens (`"text-primary"`, `"listItem-primary:checked"`, names as in `src/ui/theme/tokens.rs`) → `#RRGGBB`, `#RRGGBBAA` or `#RRGGBB @ N%` (that colour at N % opacity, blended like the built-in themes). An unknown token is a warning and is ignored. |
 | `values` | Webox values by name (`src/ui/theme/values.rs`): font sizes (`font.body`, ...), lengths (`card.radius`) and motion (`motion.rail.expand`, seconds) take a number; component colours (`chat_header.call_button.background`, ...) take a colour. An unknown name or a value of the wrong kind is an error. |
-| `dark`, `light` | `tokens` and `values` for dark or light themes only, over the top-level ones. The Momentum theme chosen under Appearance decides which applies. |
+| `roles` | the theme's colour roles by name (`win`, `card`, `conv`, `composer`, `text1`, `text2`, `accent`, `selected`, `hover`, `sep`, ... — the colour names of views, the fields of `Th` in `src/ui/theme/mod.rs`) → a colour. Applied after `tokens`, so a role wins over the token it is bound to. An unknown role is an error. |
+| `dark`, `light` | `tokens`, `values` and `roles` for dark or light themes only, over the top-level ones. The Momentum theme chosen under Appearance decides which applies. |
+| `extends` | a Momentum theme (`MomentumDark`, `MomentumDefault`, ... as stored under Appearance) the theme is always drawn on; the Appearance choice is then ignored. Windows high contrast still wins. |
+| `density` | `standard` or `compact`: the theme's density, over the person's choice. |
+| `presence` | `badges` (default) or `dots`: presence as plain coloured dots with a cut-out ring (`presence.online`, `presence.idle`, `presence.dnd`). |
 | `fonts` | `body`, `semibold` and `bold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. `body` is the UI font, `semibold` the weight of titles, names and selected labels, `bold` the weight of bold markup and headings in messages (without it, the semibold font). Remote fonts are refused. WOFF and WOFF2 files are not read: convert them to TTF first. |
 | `images` | name → a bundled PNG, JPEG, GIF or WebP file (4 MB each at most), or a fixed `https://` URL. Webox fetches a URL once, without cookies and without adding anything to it, and caches it; the theme's card lists the hosts. `preview` is shown on the theme's card. |
 | `icons` | Webox icon name (`chat-filled`, `settings-regular`, ..., as in `assets/icons` and the names layouts use) → a bundled `.svg` file drawn in place of that icon. It is drawn like the icon it replaces: as a shape in the colour Webox gives that icon (text and icon colours, hover and selected states), so its own colours do not matter; use `currentColor` or black. An icon file must be 256 KB at most, must not contain scripts, `<image>`, `<foreignObject>`, `<!DOCTYPE>` / entities or `@import`, may only link to `#id`s inside itself, and must draw something. A file that fails any check, an unknown icon name or a missing file is a warning: the built-in icon stays and the rest of the theme applies. |
@@ -1156,8 +1161,8 @@ version; a change of meaning gets a new id. The authoritative table is `SPECS` i
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `header@1` | required | 560 × 32 | `call.active`, `unread.count` | `nav.back`, `nav.forward`, `search.open`, `space.new` | `actions` | | `search`, `avatar`, `device_button` |
 | `rail@1` | required, or reachable | 48 × 300 | `nav.page`, `ui.rail_wide`, `unread.count` | `nav.page`, `ui.rail_wide`, `settings.open` | `items`, `more_menu` | `orientation`: vertical; `labels`: when_wide, never, always; `source`: pages, teams_and_spaces (the server bar) | `item`, `item.badge` |
-| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top`, `row.trailing`, `footer` (a view under the rows), `row` (a view that draws each row) | `row`: two_line, one_line | `row`, `row.avatar`, `row.unread` |
-| `conversation@1` | required | 420 × 300 | `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active` | `space.favorite`, `call.start`, `call.hang_up` | | `header`: banner, bar (48 pt, no cover); `messages`: flat, cozy (7 min groups, time in the gutter on hover) | `chat_header`, `space_tabs`, `message_list`, `composer` |
+| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top`, `row.trailing`, `footer` (a view under the rows), `row` (a view that draws each row) | `row`: two_line, one_line; `style`: card, flat (full-width 42 pt rows, a bordered list with a rounded corner, a thin scroll bar) | `row`, `row.avatar`, `row.unread` |
+| `conversation@1` | required | 420 × 300 | `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active` | `space.favorite`, `call.start`, `call.hang_up` | | `header`: banner, bar (48 pt, no cover), pills (a 49 pt bar with the space tabs as pills in it); `messages`: flat, cozy (7 min groups, time in the gutter on hover); `composer`: bar, box (a rounded box with its buttons inline) | `chat_header`, `space_tabs`, `message_list`, `composer` |
 | `settings_nav@1` | required, or reachable | 200 × 300 | | `settings.open` | | | `row` |
 | `settings_page@1` | required | 360 × 300 | | | | | |
 | `page@1` | required | 420 × 300 | `nav.page` | `space.open`, `call.start` | | | `list`, `detail` |

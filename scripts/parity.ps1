@@ -87,7 +87,7 @@ $Scenes = [ordered]@{
     'pride_menu_dark'       = @{ PRIDE = 'rainbow'; WEBOX_SHOT_MENU = 'status' }
     'pride_settings_dark'   = @{ PRIDE = 'progress'; WEBOX_SHOT_SETTINGS = 'plugins'; WEBOX_SHOT_PLUGIN_DETAIL = 'collabhost_pride_theme' }
     'pride_wide_dark'       = @{ PRIDE = 'rainbow'; WEBOX_SHOT_WIDE = '1' }
-    # Night Chat (ui/night_chat.rs): the server bar, one-line rows, the header bar, its palette.
+    # Night Chat (the built-in theme package themes/night-chat): the server bar, one-line rows, the header bar, its palette.
     'night_chat'            = @{ WEBOX_SHOT_NIGHT = '1' }
     'night_chat_direct'     = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2' }
     'night_chat_menu'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'status' }

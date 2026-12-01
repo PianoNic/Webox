@@ -1,18 +1,14 @@
 #![allow(clippy::too_many_arguments)]
 use crate::*;
 
-/// Narrowest / widest list card (pt).
-const LIST_MIN_W: f32 = 280.0;
-const LIST_MAX_W: f32 = 400.0;
+/// Widest the list card may be: `space_list.width.max` (400), and the chat keeps `conversation.width.min` (560) plus the gap
+/// between the cards, so its tabs and icons never collide in a small window; never below `space_list.width.min`.
+fn list_width_max(screen_w: f32, rail_w: f32, gap: f32) -> f32 { L::ListWidthMax.get().min(screen_w - rail_w - gap - L::ConvWidthMin.get()).max(L::ListWidthMin.get()) }
 
-/// Widest the list card may be: 400, and the chat keeps 560 pt so its tabs and icons never collide in a small window; never
-/// below the minimum.
-fn list_width_max(screen_w: f32, rail_w: f32) -> f32 { LIST_MAX_W.min(screen_w - rail_w - 4.0 - 560.0).max(LIST_MIN_W) }
-
-/// Night Chat's space list frame: its fill with the rounded top-left corner, and a 1 pt border along its left and top edges
+/// The flat space list's frame (`space_list` variant `style: flat`): its fill with the rounded top-left corner, and a 1 pt border along its left and top edges
 /// that follows the corner.
 fn night_list_frame(p: &egui::Painter, r: Rect, t: &Th) {
-    let k = crate::ui::night_chat::size::LIST_CORNER;
+    let k = L::ListCorner.get();
     p.rect_filled(r, egui::CornerRadius { nw: k as u8, ..Default::default() }, t.card);
     let (x, y) = (r.left() + 0.5, r.top() + 0.5);
     let c = pos2(x + k - 0.5, y + k - 0.5);
@@ -32,12 +28,11 @@ impl App {
         w.clamp(min, max)
     }
 
-    /// The list card's width: its settings key, default, narrowest and widest. Night Chat keeps its own (ui/night_chat.rs
+    /// The list card's width: its settings key, default, narrowest and widest (theme values). The flat list keeps its own
     /// `size`), the chat keeping 480 pt.
     fn list_width_rule(&self, screen_w: f32, rail_w: f32) -> (&'static str, f32, f32, f32) {
-        use crate::ui::night_chat::size;
-        if self.layout.night { ("night_list_w", size::LIST, size::LIST_MIN, size::LIST_MAX.min(screen_w - rail_w - 480.0).max(size::LIST_MIN)) }
-        else { ("list_w", 367.0, LIST_MIN_W, list_width_max(screen_w, rail_w)) }
+        let flat = crate::ui::look::get().flat_list;
+        (if flat { "night_list_w" } else { "list_w" }, L::ListWidth.get(), L::ListWidthMin.get(), list_width_max(screen_w, rail_w, if flat { 0.0 } else { 4.0 }))
     }
 
     /// The drag handle in the 4 px gap between the list card and the chat card: resize cursor, a thin line on hover, double-click resets.
@@ -45,7 +40,7 @@ impl App {
         let rail_w = self.layout.rect(crate::ui::layout::Component::Rail).map_or_else(|| self.rail_width(ctx), |r| r.width());
         let e = super::chrome::edge_inset(ctx); // the not-maximised margin around all content
         // Night Chat: no gap, the handle is the list's right edge (4 pt wide).
-        let night = self.layout.night;
+        let night = crate::ui::look::get().flat_list;
         let x = e + rail_w + card_w + if night { 0.0 } else { 2.0 };
         let screen = ctx.screen_rect();
         let (key, default, min, max) = self.list_width_rule(screen.width() - 2.0 * e, rail_w);
@@ -87,7 +82,7 @@ impl App {
         let list = self.layout.rect(crate::ui::layout::Component::SpaceList);
         let card_w = list.map_or(0.0, |r| r.width());
         let footer = self.layout.slot_view(crate::ui::layout::Component::SpaceList, "footer").map(str::to_string);
-        let night = self.layout.night;
+        let night = crate::ui::look::get().flat_list;
         if list.is_some() {
             // Card with a 4 px gap to the conversation card (Night Chat: none).
             let gap = if night { 0 } else { 4 };
@@ -99,8 +94,8 @@ impl App {
                 let crect = card;
                 if night { night_list_frame(ui.painter(), crect, t); }
                 else { vgrad(ui.painter(), crect, L::CardRadius.get(), t.card, t.card_b); crate::ui::theme::decor::card(ui.painter(), crect, L::CardRadius.get(), true); }
-                use crate::ui::night_chat::size;
-                let bottom = if footer.is_some() { crect.bottom() - size::PANEL - size::INSET } else { crect.bottom() };
+                let inset = L::FooterInset.get();
+                let bottom = if footer.is_some() { crect.bottom() - L::FooterHeight.get() - inset } else { crect.bottom() };
                 // Night Chat: the rows run 8 from the list's left (after its 1 pt border) and leave 8 for the thin scroll bar.
                 let (l, r) = if night { (1.0 + 8.0, 0.0) } else { (8.0, 6.0) };
                 let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
@@ -108,7 +103,7 @@ impl App {
                 c.set_min_size(c.available_size());
                 self.space_list(&mut c, t);
                 // The footer view (Night Chat's self panel) under the rows.
-                if let Some(v) = footer { self.draw_view(ui, t, &v, Rect::from_min_max(pos2(crect.left() + 1.0 + size::INSET, bottom), pos2(crect.right() - size::INSET, crect.bottom() - size::INSET)), None); }
+                if let Some(v) = footer { self.draw_view(ui, t, &v, Rect::from_min_max(pos2(crect.left() + 1.0 + inset, bottom), pos2(crect.right() - inset, crect.bottom() - inset)), None); }
             });
         }
 
@@ -186,8 +181,8 @@ impl App {
         ui.add_space(3.0);
         // The scroll bar with arrow buttons (a 16 pt rounded track with a chevron at each end, as on the message list); the rows
         // leave its width free. Night Chat: a thin bar that shows while the list is hovered, in the 8 pt right of the rows.
-        let night = self.layout.night;
-        let area = if night { crate::ui::night_chat::thin_scroll(ui); crate::ui::widgets::vscroll().auto_shrink([false; 2]) }
+        let night = crate::ui::look::get().flat_list;
+        let area = if night { crate::ui::look::thin_scroll(ui); crate::ui::widgets::vscroll().auto_shrink([false; 2]) }
             else { crate::ui::widgets::vscroll().auto_shrink([false; 2]).arrow_bar(!t.light) };
         area.show(ui, |ui| {
             ui.set_max_width(ui.available_width() - if night { 8.0 } else { crate::ui::autoscroll::BAR_W });
@@ -224,9 +219,9 @@ mod list_width_tests {
     #[test]
     fn list_width_limits_are_the_originals() {
         // Wide window: at most 400.
-        assert_eq!(super::list_width_max(1920.0, 58.0), 400.0);
+        assert_eq!(super::list_width_max(1920.0, 58.0, 4.0), 400.0);
         // Narrow window: the chat keeps 560, but never below the 280 minimum.
-        assert_eq!(super::list_width_max(1000.0, 58.0), 1000.0 - 58.0 - 4.0 - 560.0);
-        assert_eq!(super::list_width_max(700.0, 58.0), 280.0);
+        assert_eq!(super::list_width_max(1000.0, 58.0, 4.0), 1000.0 - 58.0 - 4.0 - 560.0);
+        assert_eq!(super::list_width_max(700.0, 58.0, 4.0), 280.0);
     }
 }

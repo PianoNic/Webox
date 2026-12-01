@@ -30,7 +30,7 @@ impl App {
         crate::ui::theme::decor::card(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), false);
         let dm = self.conv_metrics(); // banner geometry
         let banner = Rect::from_min_size(full.min, Vec2::new(full.width(), dm.banner_h));
-        let pin_rect = if self.layout.night && self.header_bar() { self.night_header(ui, t, &space, person.as_ref(), banner, now) } else {
+        let pin_rect = if self.header_pills() { self.pills_header(ui, t, &space, person.as_ref(), banner, now) } else {
             self.chat_header(ui, t, &space, person.as_ref(), banner, now);
             self.space_tabs_row(ui, t, &space, banner, now)
         };
@@ -240,13 +240,15 @@ impl App {
 /// one in progress; the tooltip is the official one ("Meeting in progress").
 impl App {
     /// Whether the layout asks for the chat header as a bar (`conversation` variant `header: bar`).
-    pub(crate) fn header_bar(&self) -> bool { self.layout.variant(crate::ui::layout::Component::Conversation, "header") == "bar" }
+    pub(crate) fn header_bar(&self) -> bool { matches!(self.layout.variant(crate::ui::layout::Component::Conversation, "header"), "bar" | "pills") }
+    /// Whether the bar carries the space tabs as pills (`header: pills`, Night Chat): 49 pt, no tabs row below.
+    pub(crate) fn header_pills(&self) -> bool { self.layout.variant(crate::ui::layout::Component::Conversation, "header") == "pills" }
     /// The conversation's header geometry: the density's, or the bar's (a 48 pt row with the title and actions, no cover, the
     /// tabs row below it: 84 pt in all instead of the banner).
     pub(crate) fn conv_metrics(&self) -> crate::ui::theme::density::Metrics {
         let mut m = *crate::ui::theme::density::m();
         if self.header_bar() { m.banner_h = 84.0; m.banner_title_y = 24.0; m.banner_actions_y = 24.0; m.banner_tabs_y = 50.0; }
-        if self.header_bar() && self.layout.night { m.banner_h = 49.0; }
+        if self.header_pills() { m.banner_h = 49.0; }
         m
     }
 
@@ -254,8 +256,8 @@ impl App {
     /// semibold) and the favourite star, a 24 pt divider, the space tabs as pills (32 high, corner 8, 12 padding, 8 apart);
     /// at the right, 8 in, 32 pt icon buttons 8 apart with 20 pt icons: the calls (or the space meeting) and scheduling, then
     /// pinned messages, search and the space settings. Returns the pin button's rect (the pinned-messages popover's anchor).
-    pub(crate) fn night_header(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, bar: Rect, now: f64) -> Rect {
-        use crate::ui::night_chat::size::{BUTTON, BUTTON_GAP, BUTTON_ICON};
+    pub(crate) fn pills_header(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, bar: Rect, now: f64) -> Rect {
+        let (b_size, b_gap, b_icon) = crate::ui::look::icon_button();
         let p = ui.painter().clone();
         p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, t.sep));
         let cy = bar.top() + 24.0;
@@ -263,12 +265,12 @@ impl App {
         // Icon buttons from the right.
         let mut x = bar.right() - 8.0;
         let button = |s: &mut Self, ui: &mut egui::Ui, x: &mut f32, icon: &'static str, key: &str, enabled: bool, on: bool, tint: Option<Color32>| -> egui::Response {
-            let r = Rect::from_min_size(pos2(*x - BUTTON, cy - BUTTON / 2.0), Vec2::splat(BUTTON));
-            *x -= BUTTON + BUTTON_GAP;
+            let r = Rect::from_min_size(pos2(*x - b_size, cy - b_size / 2.0), Vec2::splat(b_size));
+            *x -= b_size + b_gap;
             let resp = ui.interact(r, ui.id().with(("nc-hdr", key)), if enabled { Sense::click() } else { Sense::hover() });
             if resp.hovered() && enabled { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
             let col = if !enabled { alpha(t.text2, 0.4) } else if on || resp.hovered() { t.text1 } else { tint.unwrap_or(t.text2) };
-            s.icons.paint(ui, icon, Rect::from_center_size(r.center(), Vec2::splat(BUTTON_ICON)), col);
+            s.icons.paint(ui, icon, Rect::from_center_size(r.center(), Vec2::splat(b_icon)), col);
             resp
         };
         let gear = button(self, ui, &mut x, "settings-regular", "gear", true, super::menu::menu_is_open(ui.ctx(), "gear"), None);
@@ -303,7 +305,7 @@ impl App {
             let resp = button(self, ui, &mut x, "video-regular", "meet", !in_call && !closed, false, space.meeting.then_some(t.green));
             if resp.on_hover_text(if in_call { tr("A call is already in progress.") } else { tip }).clicked() { self.join_space_meeting(space, now); }
         }
-        let tools_left = x + BUTTON_GAP;
+        let tools_left = x + b_gap;
         // Left: icon, title, star.
         let mut lx = bar.left() + 16.0;
         self.icons.paint(ui, if space.direct { "chat-regular" } else { "people-regular" }, Rect::from_min_size(pos2(lx, cy - 10.0), Vec2::splat(20.0)), t.text2);
