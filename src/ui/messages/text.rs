@@ -70,7 +70,7 @@ impl JobBuilder {
     pub(super) fn emoji_px(&self) -> f32 { EMOJI_SIZE * self.st.size.unwrap_or(BODY) / BODY * super::super::widgets::msg_scale() } // Accessibility > Font size
     pub(super) fn raw(&mut self, s: &str, color: Color32, underline: bool) {
         let size = self.st.size.unwrap_or(BODY) * super::super::widgets::msg_scale(); // Accessibility > Font size
-        let font_id = if self.st.code { FontId::monospace(size * 0.92) } else if self.st.bold { semibold(size) } else { FontId::proportional(size) };
+        let font_id = if self.st.code { FontId::monospace(size * 0.92) } else if self.st.bold { bold(size) } else { FontId::proportional(size) };
         let ul = underline || self.st.underline;
         let fmt = egui::TextFormat { font_id, color, underline: if ul { Stroke::new(1.0_f32, color) } else { Stroke::NONE }, italics: self.st.italic,
             strikethrough: if self.st.strike { Stroke::new(1.0_f32, color) } else { Stroke::NONE }, background: self.st.bg.unwrap_or(Color32::TRANSPARENT), ..Default::default() };
