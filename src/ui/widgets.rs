@@ -290,6 +290,21 @@ pub(crate) fn vscroll() -> super::autoscroll::VScroll { super::autoscroll::VScro
 pub(crate) fn hover_ok(ui: &egui::Ui, rect: Rect) -> bool { ui.rect_contains_pointer(rect) }
 
 #[cfg(test)]
+mod font_gen_tests {
+    #[test]
+    fn new_theme_fonts_count_as_an_atlas_reset_on_the_next_frame() {
+        let ctx = eframe::egui::Context::default();
+        let frame = |f: &dyn Fn()| { let _ = ctx.run(Default::default(), |ctx| { super::note_font_atlas(ctx); f() }); };
+        let g = std::cell::Cell::new(0);
+        frame(&|| { g.set(super::font_gen()); super::fonts_replaced(); });
+        assert!(super::FONTS_NEW.with(|c| c.get()), "counted when the next frame starts, once egui uses the new fonts");
+        frame(&|| {});
+        assert!(super::font_gen() > g.get(), "text laid out with the old fonts is laid out again");
+        assert!(!super::FONTS_NEW.with(|c| c.get()), "once");
+    }
+}
+
+#[cfg(test)]
 mod presence_badge_tests {
     use super::*;
     const GREEN: u32 = 0x27A17A;
@@ -471,13 +486,21 @@ pub(crate) fn vquad(p: &egui::Painter, r: Rect, top: Color32, bottom: Color32) {
 /// every glyph gets a new place in a new texture, so text laid out before (an `Arc<Galley>` kept across frames) draws
 /// garbage from the new texture. Caches of laid-out text key on this and lay out again after a reset.
 static FONT_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-thread_local! { static FONT_FILL: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) }; }
+thread_local! {
+    static FONT_FILL: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+    /// `fonts_replaced` was called; the next `note_font_atlas` counts a reset.
+    static FONTS_NEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 /// Once per frame (frame.rs): a drop in the atlas fill ratio means egui cleared it.
 pub(crate) fn note_font_atlas(ctx: &egui::Context) {
     let fill = ctx.fonts(|f| f.font_atlas_fill_ratio());
     let before = FONT_FILL.with(|c| c.replace(fill));
-    if fill + 0.05 < before { FONT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+    if fill + 0.05 < before || FONTS_NEW.with(|c| c.replace(false)) { FONT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
 }
+/// New fonts were installed (a theme package's, main.rs `set_fonts_with`). egui switches to them, with a new atlas, when the
+/// next frame starts, which the fill ratio does not always show: `note_font_atlas` counts a reset then, so text laid out with
+/// the old fonts (also during the rest of this frame) is laid out again.
+pub(crate) fn fonts_replaced() { FONTS_NEW.with(|c| c.set(true)); }
 /// The font atlas generation (see `note_font_atlas`).
 pub(crate) fn font_gen() -> u64 { FONT_GEN.load(std::sync::atomic::Ordering::Relaxed) }
 

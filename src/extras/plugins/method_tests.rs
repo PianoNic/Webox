@@ -138,6 +138,24 @@ fn ui_dispatch_queues_known_actions_and_refuses_the_rest() {
 }
 
 #[test]
+fn themes_user_assets_dir_and_reload() {
+    // (minor 7: a folder of its own, apart from the other tests' Reader)
+    let (p, dir) = load_in_process::<Reader>(7);
+    let r = call(&p, "themes.user_assets_dir", json!({ "theme": "dev.example.discord" }));
+    let path = std::path::PathBuf::from(r["path"].as_str().unwrap());
+    assert_eq!(path, crate::extras::themes::user_root(&dir).join("dev.example.discord"));
+    assert!(path.is_dir(), "created");
+    for bad in [json!({}), json!({ "theme": "../evil" }), json!({ "theme": "Dev.Example" }), json!({ "theme": "a/b.c" })] {
+        assert!(call(&p, "themes.user_assets_dir", bad.clone()).get("error").is_some(), "{bad}");
+        assert!(call(&p, "themes.reload", bad.clone()).get("error").is_some(), "{bad}");
+    }
+    assert_eq!(call(&p, "themes.reload", json!({ "theme": "dev.example.discord" })), json!({}));
+    assert_eq!(std::mem::take(&mut *p.out.lock().unwrap()).theme_reloads, ["dev.example.discord"]);
+    drop(p);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn ui_view_set_compiles_once_and_keeps_at_most_sixteen_views() {
     let (p, dir) = load_in_process::<Reader>(6);
     let key = p.list.last().unwrap().key.clone();

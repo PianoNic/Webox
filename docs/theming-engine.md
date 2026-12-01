@@ -957,6 +957,15 @@ phases D0–D7 run alongside P1, P3, P7 and P8 here.
 8. What do we do with `Th` itself long-term? Keep it as the fast "roles" view, or replace it with `ResolvedTheme`
    accessors?
 
+## User assets (2026-12-01)
+
+A theme with `"userAssets": true` names fonts and icons as `"user:<path>"`, read from `<config>/themes-user/<id>/`, a folder
+that belongs to the person and outlives updates and uninstalling (`extras/themes/package.rs`, docs/plugins.md "User
+assets"). It is for assets a theme may use but not ship: an importer plugin fills the folder on the person's computer
+(`themes.user_assets_dir`, then `themes.reload`). A missing file falls back to Webox's own without a finding; a present one
+gets the bundled checks, and a failure is a warning. `"layout": "webox:night-chat"` uses the layout of the built-in
+Night Chat package by name, so a theme follows it instead of keeping a copy.
+
 ## Decisions on the open questions (2026-11-25)
 
 1. **File format:** JSON. `serde_json` is already a dependency; TOML would add one for no gain at runtime. Plugin authors may write TOML and convert at build time if they like.
