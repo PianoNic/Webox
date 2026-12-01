@@ -111,7 +111,9 @@ impl eframe::App for App {
         crate::assets::photos::GIFS_ONLY_FOCUSED.store(self.settings["gifs_pause_unfocused"].as_bool().unwrap_or(true), std::sync::atomic::Ordering::Relaxed);
         // Darstellungsdichte (ui/theme/density.rs): read every frame, so a change applies at once
         if self.frames == 1 && self.shot.is_some() { if let Ok(v) = std::env::var("WEBOX_SHOT_DENSITY") { self.settings["density"] = json!(v); }
-            if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); } }
+            if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); }
+            // WEBOX_SHOT_NIGHT=1 renders the built-in Night Chat theme package (screenshot runs only, not saved).
+            if std::env::var_os("WEBOX_SHOT_NIGHT").is_some() { if !self.themes.started { self.start_themes(ctx); } self.use_theme(Some(crate::extras::themes::NIGHT_CHAT.into()), 0.0); } }
         // A theme package may bring its density (Night Chat: compact); otherwise the person's choice. The packages start first,
         // so the very first frame already has the stored theme's density.
         if !self.themes.started { self.start_themes(ctx); }
