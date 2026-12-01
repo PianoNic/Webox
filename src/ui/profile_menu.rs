@@ -18,6 +18,8 @@ use super::menu::{self, Button, Entry, Item, Side, Align};
 use super::status_time::{self, Dur, CLEAR_AFTER, CLEAR_DEFAULT, DND};
 
 const MAX_CHARS: usize = 75; // maximum length of the custom status
+/// Where a theme's widget opened the menu (`menu.status`): it opens there instead of at the header's avatar (egui temp data).
+pub(crate) const ANCHOR: &str = "status-anchor";
 /// Help Center.
 pub(crate) const HELP_CENTER_URL: &str = "https://help.webex.com/";
 /// The preset list ("Choose a status"), pack sources.
@@ -90,6 +92,9 @@ impl App {
     /// Draws the menus / dialog (every frame). `avatar` (the header avatar's rect) anchors the menu: only the avatar opens it
     /// (caret under the avatar). The status button opens the dialog directly (`open_status_dialog`).
     pub(crate) fn profile_menu(&mut self, ctx: &egui::Context, t: &Th, avatar: Rect, now: f64) {
+        // Opened by a theme's widget: at that widget, above it when it sits in the window's lower half.
+        let avatar = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new(ANCHOR))).unwrap_or(avatar);
+        let side = if avatar.center().y > ctx.screen_rect().center().y { Side::Above } else { Side::Below };
         let dnd_on = self.me.status == "DoNotDisturb";
         let cs = self.custom_status(ctx);
         let photo = [self.me.email.clone(), self.me.id.clone()].iter().find_map(|k| self.photo(ctx, k));
@@ -120,7 +125,7 @@ impl App {
             if self.client.is_some() { Item::new("signout", tr("Sign out")).entry() } else { Item::new("signin", tr("Sign in")).entry() },
             Item::new("exit", crate::tr!("ApplicationMenuController", "Exit %1").replace("%1", crate::i18n::APP_NAME)).entry(), // %1 = the app
         ];
-        if let Some(a) = menu::menu_impl(ctx, &mut self.icons, t, "status", avatar, Side::Below, Align::Left, true, &items, Some(318.0)) {
+        if let Some(a) = menu::menu_impl(ctx, &mut self.icons, t, "status", avatar, side, Align::Left, true, &items, Some(318.0)) {
             if a != "avail" { menu::menu_close(ctx, "status-avail"); menu::menu_close(ctx, "status-dnd"); }
             if a != "help" { menu::menu_close(ctx, "status-help"); }
             match a.as_str() {

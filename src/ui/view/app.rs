@@ -151,6 +151,22 @@ impl App {
         true
     }
 
+    /// The size the layout's view `name` wants in `max` (with `given`, the values of the component slot it fills); None when
+    /// there is no such view.
+    pub(crate) fn view_size(&mut self, ui: &egui::Ui, t: &Th, name: &str, max: Vec2, given: Option<&Given>) -> Option<Vec2> {
+        let set: Arc<Set> = self.layout.set.clone()?;
+        let node = set.view(name)?;
+        let hub = self.plugins.hub.clone();
+        let mut rt = std::mem::take(&mut self.layout.rt);
+        let s = hub.read(|store| {
+            rt.refresh(&set.data, store, crate::ui::chrome::now_ms());
+            let mut h = T { app: self, t, store, rt: &mut rt, given, items: vec![], done: vec![], params: Default::default() };
+            draw::size(ui, t, node, max, &mut h)
+        });
+        self.layout.rt = rt;
+        Some(s)
+    }
+
     fn draw_theme_view(&mut self, ui: &mut egui::Ui, t: &Th, name: &str, rect: Rect, given: Option<&Given>) -> bool {
         let Some(set): Option<Arc<Set>> = self.layout.set.clone() else { return false };
         let Some(node) = set.view(name) else { return false };

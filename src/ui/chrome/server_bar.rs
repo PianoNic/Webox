@@ -52,9 +52,7 @@ impl App {
                 let sel = self.team_sel.as_deref() == Some(id.as_str());
                 let unread = self.spaces.iter().any(|s| s.unread && &s.team == id);
                 if self.bar_item(ui, t, pos2(cx, y), Face::Initials(name, *colour), sel, unread, name.clone(), ("sb-team", id.as_str())).clicked() {
-                    // A team is a folder: its spaces in the list, the messaging arrangement (frame.rs, the Teams page with a team).
-                    self.tab = Tab::Teams;
-                    self.team_sel = Some(id.clone());
+                    self.open_team(id);
                 }
                 y += PITCH;
             }
@@ -74,6 +72,15 @@ impl App {
     }
 
     /// One item centred on `c`: the icon, its hover / selected shape and the pill on the bar's left edge.
+    /// A team is a folder: its spaces in the list, the messaging arrangement (frame.rs, the Teams page with a team), and one
+    /// of its spaces open (the open one when it belongs to the team, else the first).
+    pub(crate) fn open_team(&mut self, id: &str) {
+        self.tab = Tab::Teams;
+        self.team_sel = Some(id.to_string());
+        let open_here = self.selected.as_deref().and_then(|s| self.spaces.iter().find(|x| x.id == s)).is_some_and(|s| s.team == id);
+        if !open_here { if let Some(first) = self.visible_idx().first().map(|&i| self.spaces[i].id.clone()) { self.open_space(first) } }
+    }
+
     fn bar_item(&mut self, ui: &mut egui::Ui, t: &Th, c: egui::Pos2, face: Face, sel: bool, unread: bool, tip: impl Into<egui::WidgetText>, id: (&str, &str)) -> egui::Response {
         let r = Rect::from_center_size(c, Vec2::splat(ICON));
         let resp = ui.interact(r, ui.id().with(id), Sense::click());

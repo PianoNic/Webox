@@ -38,6 +38,12 @@ pub(crate) fn show(ui: &mut egui::Ui, t: &Th, rect: Rect, root: &Node, salt: egu
     cx.paint(ui, root, rect, None);
 }
 
+/// The size `root` wants with at most `max` available (a view whose height follows its content, such as a list's top).
+pub(crate) fn size(ui: &egui::Ui, t: &Th, root: &Node, max: Vec2, host: &mut dyn Host) -> Vec2 {
+    let mut cx = Cx { t, salt: egui::Id::NULL, host, key: 0 };
+    if cx.shown(root) { cx.measure(ui, root, max) } else { Vec2::ZERO }
+}
+
 struct Cx<'a> { t: &'a Th, salt: egui::Id, host: &'a mut dyn Host, key: u64 }
 
 fn along(a: Axis, v: Vec2) -> f32 { if a == Axis::Row { v.x } else { v.y } }

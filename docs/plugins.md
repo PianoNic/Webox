@@ -1127,6 +1127,11 @@ plan with them (docs/theming-engine.md, decision 7); they may still change until
 | `call.join` | `space` | the space is known; no call in progress |
 | `settings.open` | `page`? (`audio`, `video`, `appearance`, ... — the Settings pages) | |
 | `menu.status`, `menu.space` | `menu.space`: `space` | opens the built-in menu at the widget |
+| `menu.space_settings` | `space` | the space is known; opens the space settings menu at the widget |
+| `conv.tab` | `tab`: `messages` / `people` (a 1:1 conversation's profile) / `content` / `meetings` / `apps` | a space is open; the shown tab again shows the messages |
+| `space.pins`, `space.find` | `space` | the space is known; opens or closes its pinned messages (at the widget) or its find bar |
+| `call.start_in` | `space`, `video`? | the space is known; a 1:1 call with the partner (then as `call.start`), or the group space's meeting (as `call.join`) |
+| `composer.tool` | `tool`: `attach` / `screenshot` / `emoji` / `gif` / `mention` / `markdown` / `later` / `more` | a space is open; pickers and menus open at the widget |
 | `profile.open`, `space.open_direct` | `person` (the data model's person id) | the person is known; `space.open_direct` opens the 1:1 conversation, else the profile card |
 | `app.zoom_in`, `app.zoom_out` | | |
 
@@ -1159,10 +1164,10 @@ version; a change of meaning gets a new id. The authoritative table is `SPECS` i
 
 | Contract | Need | Min (pt) | Reads | Emits | Slots | Variants | Parts |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `header@1` | required | 560 × 32 | `call.active`, `unread.count` | `nav.back`, `nav.forward`, `search.open`, `space.new` | `actions` | | `search`, `avatar`, `device_button` |
+| `header@1` | required | 560 × 32 | `call.active`, `unread.count` | `nav.back`, `nav.forward`, `search.open`, `space.new` | `actions` | `bar`: full, title (a slim title bar: the open conversation's name and the window controls; the status menu opens where `menu.status` was clicked) | `search`, `avatar`, `device_button` |
 | `rail@1` | required, or reachable | 48 × 300 | `nav.page`, `ui.rail_wide`, `unread.count` | `nav.page`, `ui.rail_wide`, `settings.open` | `items`, `more_menu` | `orientation`: vertical; `labels`: when_wide, never, always; `source`: pages, teams_and_spaces (the server bar) | `item`, `item.badge` |
-| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top`, `row.trailing`, `footer` (a view under the rows), `row` (a view that draws each row) | `row`: two_line, one_line; `style`: card, flat (full-width 42 pt rows, a bordered list with a rounded corner, a thin scroll bar) | `row`, `row.avatar`, `row.unread` |
-| `conversation@1` | required | 420 × 300 | `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active` | `space.favorite`, `call.start`, `call.hang_up` | | `header`: banner, bar (48 pt, no cover), pills (a 49 pt bar with the space tabs as pills in it); `messages`: flat, cozy (7 min groups, time in the gutter on hover); `composer`: bar, box (a rounded box with its buttons inline) | `chat_header`, `space_tabs`, `message_list`, `composer` |
+| `space_list@1` | required, or reachable | 220 × 200 | `space.selected`, `unread.count` | `space.open`, `space.favorite`, `space.new`, `list.tab` | `top` (a view above the rows, as high as it wants), `row.trailing`, `footer` (a view under the rows), `row` (a view that draws each row) | `row`: two_line, one_line; `style`: card, flat (full-width 42 pt rows, a bordered list with a rounded corner, a thin scroll bar); `header`: title, none (no title row, filter, tabs or recommended messages); `sections`: favorites, flat; `home`: all, no_teams (a team's spaces only under the team) | `row`, `row.avatar`, `row.unread` |
+| `conversation@1` | required | 420 × 300 | `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active` | `space.favorite`, `call.start`, `call.hang_up` | `header` (a view that draws the header, as high as its root), `composer_tools` (a view at the boxed composer's right, as wide as it wants) | `header`: banner, bar (48 pt, no cover), pills (a 49 pt bar with the space tabs as pills in it); `messages`: flat, cozy (7 min groups, time in the gutter on hover); `composer`: bar, box (a rounded box with its buttons inline); `receipts`: row, none (no "Seen by" row); `send`: buttons, enter (no Send / Send later buttons in the box); `replies`: quote, line (with cozy rows, a reply's quote as one line above it) | `chat_header`, `space_tabs`, `message_list`, `composer` |
 | `settings_nav@1` | required, or reachable | 200 × 300 | | `settings.open` | | | `row` |
 | `settings_page@1` | required | 360 × 300 | | | | | |
 | `page@1` | required | 420 × 300 | `nav.page` | `space.open`, `call.start` | | | `list`, `detail` |
@@ -1177,7 +1182,12 @@ version.
 A placement fills a component's slots with the layout's own views: `{"slot": "space_list", "slots": {"footer":
 "self_panel", "row": "dm_row"}}`. The component keeps the behaviour (selection, menus, scrolling); the view draws. A
 `space_list` `row` view gets the row as `row`: `row.id`, `row.title`, `row.sub`, `row.sub_color` (a colour),
-`row.selected`, `row.unread`, `row.hovered`, `row.pressed`, `row.draft`, `row.menu` (the row has a menu), and
-`{"avatar": "{row}"}` draws the row's picture.
+`row.selected`, `row.unread`, `row.hovered`, `row.pressed`, `row.draft`, `row.menu` (the row has a menu), `row.direct`
+(a 1:1 conversation), `row.channel` (a group space listed under its team), and `{"avatar": "{row}"}` draws the row's
+picture. Its `top` view gets `list.team` (the name of the team the list shows, "" for the conversations) and
+`list.page`. A `conversation` `header` view gets the open space as `chat`: `chat.id`, `chat.title`, `chat.direct`,
+`chat.sub` and `chat.sub_color` (a 1:1 partner's presence line, else the team's name), `chat.favorite`, `chat.closed`,
+`chat.meeting`, `chat.in_call`, `chat.tab` (as in `conv.tab`) and `chat.members`; a `composer_tools` view gets
+`composer.gif_open`, `composer.emoji_open` and `composer.has_text`.
 
 </details>

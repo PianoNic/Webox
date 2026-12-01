@@ -12,7 +12,8 @@ use std::ops::Range;
 
 /// `reply_quote`: what a reply's quote says about the quoted message (to find it); `thumb_at`: the char index of the place
 /// kept for the quoted picture's thumbnail (see `html_job_thumb`).
-pub(super) struct Parsed { pub job: egui::text::LayoutJob, pub links: Vec<(Range<usize>, String)>, pub runs: Vec<EmojiRun>, pub quotes: Vec<(usize, usize)>, pub reply_quote: Option<QuoteRef>, pub thumb_at: Option<usize> }
+/// `reply_skipped`: the reply's quote was left out (`html_job_opts` with `skip_reply`; the row shows it as one line).
+pub(super) struct Parsed { pub job: egui::text::LayoutJob, pub links: Vec<(Range<usize>, String)>, pub runs: Vec<EmojiRun>, pub quotes: Vec<(usize, usize)>, pub reply_quote: Option<QuoteRef>, pub thumb_at: Option<usize>, pub reply_skipped: bool }
 
 /// Font size of the placeholder that keeps a line free for a quoted picture's thumbnail (its row is about 64 pt high).
 const THUMB_FONT: f32 = 54.0;
@@ -412,7 +413,11 @@ impl Doc<'_> {
 pub(super) fn html_job(html: &str, c: &Mc, me: &str, wrap: f32, sys: bool) -> Option<Parsed> { html_job_thumb(html, c, me, wrap, sys, false) }
 
 /// `html_job`; `thumb`: the quoted picture's thumbnail is drawn (the quote's summary line becomes a free line, `Parsed::thumb_at`).
-pub(super) fn html_job_thumb(html: &str, c: &Mc, me: &str, wrap: f32, sys: bool, thumb: bool) -> Option<Parsed> {
+pub(super) fn html_job_thumb(html: &str, c: &Mc, me: &str, wrap: f32, sys: bool, thumb: bool) -> Option<Parsed> { html_job_opts(html, c, me, wrap, sys, thumb, false) }
+
+/// `html_job_thumb`; `skip_reply`: a reply's quote is left out of the text (`Parsed::reply_skipped`), for rows that show it
+/// as one line above the message (`conversation` variant `replies: line`).
+pub(super) fn html_job_opts(html: &str, c: &Mc, me: &str, wrap: f32, sys: bool, thumb: bool, skip_reply: bool) -> Option<Parsed> {
     let mut b = JobBuilder { job: egui::text::LayoutJob::default(), nchars: 0, runs: Vec::new(), sys,
         sysfont: FontId::new(BODY, egui::FontFamily::Name(emoji_text::FAMILY.into())), st: Style::default() };
     b.job.wrap.max_width = wrap;
@@ -420,12 +425,23 @@ pub(super) fn html_job_thumb(html: &str, c: &Mc, me: &str, wrap: f32, sys: bool,
         reply_author: String::new(), summary_next: false, reply_shared: None, thumb, thumb_at: None };
     let events = tokenize(html);
     let mut author_checked = false; // the rest is scanned for an author line once, for the first candidate only
+    // While a skipped reply quote is read: how many quotes deep inside it.
+    let (mut skipping, mut skipped) = (None::<usize>, false);
     for (i, ev) in events.iter().enumerate() {
+        if let Some(depth) = skipping.as_mut() {
+            match ev {
+                Ev::Open(n, _) if n == "blockquote" => *depth += 1,
+                Ev::Close(n) if n == "blockquote" => if *depth == 0 { skipping = None } else { *depth -= 1 },
+                _ => {}
+            }
+            continue;
+        }
         match ev {
             Ev::Open(n, a) => {
                 // The first <blockquote>, at the very start and with an author line before the quoted text, is a reply's quote.
                 if n == "blockquote" && !d.reply_seen && d.b.job.text.is_empty() && d.quote_depth == 0 && d.stack.len() < MAX_DEPTH && !std::mem::replace(&mut author_checked, true) && has_author_line(&events[i + 1..], if is_message_quote(a) { 1 } else { 2 }) {
                     d.reply_seen = true;
+                    if skip_reply { skipping = Some(0); skipped = true; continue; }
                     d.author_pending = true;
                     d.open(n, a);
                     d.reply_depth = d.quote_depth;
@@ -439,7 +455,7 @@ pub(super) fn html_job_thumb(html: &str, c: &Mc, me: &str, wrap: f32, sys: bool,
     if (d.b.job.text.trim().is_empty() && d.b.runs.is_empty()) || d.b.job.sections.is_empty() { return None; } // emoji are whitespace placeholders in the text
     let reply_quote = d.reply_seen.then(|| QuoteRef { author: d.reply_author, shared: d.reply_shared, text: collapse(&d.reply_text).trim().to_string() })
         .filter(|q| !q.author.is_empty());
-    Some(Parsed { job: d.b.job, links: d.links, runs: d.b.runs, quotes: d.quotes, reply_quote, thumb_at: d.thumb_at })
+    Some(Parsed { job: d.b.job, links: d.links, runs: d.b.runs, quotes: d.quotes, reply_quote, thumb_at: d.thumb_at, reply_skipped: skipped })
 }
 
 #[cfg(test)]

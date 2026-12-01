@@ -107,6 +107,46 @@ fn control_cell(header: Rect, win: Rect, i: f32) -> (Rect, egui::Pos2) {
     (r, c)
 }
 
+/// The window controls (close, maximise, minimise) in the cells `wc(1.0)`, `wc(2.0)`, `wc(3.0)`: each a cell and its glyph
+/// centre. They live in an Area above the resize strips (Background panels), so their clicks don't resize.
+fn window_controls(ctx: &egui::Context, t: &Th, wc: &dyn Fn(f32) -> (Rect, egui::Pos2)) {
+    let btn = |id: &str, (rect, c): (Rect, egui::Pos2), hover: Color32, glyph: &dyn Fn(&egui::Painter, egui::Pos2, bool)| {
+        egui::Area::new(egui::Id::new(id)).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false).show(ctx, |ui| {
+            let (r, resp) = ui.allocate_exact_size(rect.size(), Sense::click());
+            if resp.hovered() { ui.painter().rect_filled(r, 0.0, hover); }
+            glyph(ui.painter(), c, resp.hovered());
+            resp.clicked()
+        }).inner
+    };
+    let (mm_hover, mm_glyph) = (t.at(tok!("globalHeader-maxMinButton-background:hovered")), t.at(tok!("globalHeader-maxMinButton-text")));
+    if btn("win-close", wc(1.0), t.at(tok!("globalHeader-closeButton-background:hovered")), &|p, c, hov| {
+        let d = 4.4;
+        let g = if hov { t.at(tok!("globalHeader-closeButton-text:hovered")) } else { t.at(tok!("globalHeader-closeButton-text")) };
+        p.line_segment([c - Vec2::new(d, d), c + Vec2::new(d, d)], Stroke::new(1.0_f32, g));
+        p.line_segment([c + Vec2::new(-d, d), c + Vec2::new(d, -d)], Stroke::new(1.0_f32, g));
+    }) { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+    if btn("win-max", wc(2.0), mm_hover, &|p, c, _| {
+        p.rect_stroke(Rect::from_center_size(c - Vec2::new(0.0, 1.2), Vec2::splat(11.2)), 1.0, Stroke::new(1.0_f32, mm_glyph), egui::StrokeKind::Inside);
+    }) {
+        let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+    }
+    if btn("win-min", wc(3.0), mm_hover, &|p, c, _| {
+        p.line_segment([c - Vec2::new(5.6, 0.0), c + Vec2::new(5.6, 0.0)], Stroke::new(1.0_f32, mm_glyph));
+    }) { ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
+}
+
+/// The title bar's window control `i` (1 = close, 2 = maximise, 3 = minimise): square cells as high as the bar from its right
+/// edge, stretched up to the window's top edge (the close cell also to its right edge), the glyph in the middle.
+fn title_cell(bar: Rect, win: Rect, i: f32) -> (Rect, egui::Pos2) {
+    let w = bar.height().max(28.0) + 8.0;
+    let mut r = Rect::from_min_size(pos2(bar.right() - w * i, bar.top()), Vec2::new(w, bar.height()));
+    let c = r.center();
+    r.min.y = win.top();
+    if i == 1.0 { r.max.x = win.right(); }
+    (r, c)
+}
+
 /// The list row's draft icon: shown when the row has a draft and is not the selected conversation. An unread row keeps
 /// its unread mark instead. A whitespace-only text counts as no draft (like the disabled send button).
 pub(crate) fn shows_draft_icon(draft: &str, selected: bool, unread: bool) -> bool {
@@ -196,6 +236,7 @@ impl App {
 
     /// The header, `height` high (the layout's header region).
     pub(crate) fn top_bar(&mut self, ctx: &egui::Context, t: &Th, now: f64, height: f32) {
+        if self.layout.variant(crate::ui::layout::Component::Header, "bar") == "title" { return self.title_bar(ctx, t, now, height); }
         header_layout::keep_min_size(ctx);
         egui::TopBottomPanel::top("top").exact_height(height).show_separator_line(false).frame(egui::Frame::default()).show(ctx, |ui| {
             let full = ui.max_rect();
@@ -293,31 +334,7 @@ impl App {
             // the window's outer edge (all three to the top, the close button also to the right, so the corner pixel closes the
             // window as on Windows). They live in an Area above the strips (Background panels), so those clicks don't resize.
             let win = ctx.screen_rect();
-            let wc = |i: f32| control_cell(full, win, i);
-            let btn = |_ui: &mut egui::Ui, id: &str, (rect, c): (Rect, egui::Pos2), hover: Color32, glyph: &dyn Fn(&egui::Painter, egui::Pos2, bool)| {
-                egui::Area::new(egui::Id::new(id)).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false).show(ctx, |ui| {
-                    let (r, resp) = ui.allocate_exact_size(rect.size(), Sense::click());
-                    if resp.hovered() { ui.painter().rect_filled(r, 0.0, hover); }
-                    glyph(ui.painter(), c, resp.hovered());
-                    resp.clicked()
-                }).inner
-            };
-            let (mm_hover, mm_glyph) = (t.at(tok!("globalHeader-maxMinButton-background:hovered")), t.at(tok!("globalHeader-maxMinButton-text")));
-            if btn(ui, "win-close", wc(1.0), t.at(tok!("globalHeader-closeButton-background:hovered")), &|p, c, hov| {
-                let d = 4.4;
-                let g = if hov { t.at(tok!("globalHeader-closeButton-text:hovered")) } else { t.at(tok!("globalHeader-closeButton-text")) };
-                p.line_segment([c - Vec2::new(d, d), c + Vec2::new(d, d)], Stroke::new(1.0_f32, g));
-                p.line_segment([c + Vec2::new(-d, d), c + Vec2::new(d, -d)], Stroke::new(1.0_f32, g));
-            }) { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
-            if btn(ui, "win-max", wc(2.0), mm_hover, &|p, c, _| {
-                p.rect_stroke(Rect::from_center_size(c - Vec2::new(0.0, 1.2), Vec2::splat(11.2)), 1.0, Stroke::new(1.0_f32, mm_glyph), egui::StrokeKind::Inside);
-            }) {
-                let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
-            }
-            if btn(ui, "win-min", wc(3.0), mm_hover, &|p, c, _| {
-                p.line_segment([c - Vec2::new(5.6, 0.0), c + Vec2::new(5.6, 0.0)], Stroke::new(1.0_f32, mm_glyph));
-            }) { ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
+            window_controls(ctx, t, &|i| control_cell(full, win, i));
 
             // "Connect to a device" with its device icon (label elided when narrow, icon only at the narrowest, the label
             // then as tooltip), then the AI assistant.
@@ -344,6 +361,43 @@ impl App {
         });
     }
 
+    /// The header as a slim title bar (`header` variant `bar: title`, Night Chat): the window's drag area with the name of
+    /// the open conversation (else the page's) in the middle and the window controls. The layout puts search, the status menu
+    /// and the rest elsewhere; Ctrl+F still opens the search, and the status menu opens where it was asked for.
+    fn title_bar(&mut self, ctx: &egui::Context, t: &Th, now: f64, height: f32) {
+        header_layout::keep_min_size(ctx);
+        let title = match self.tab {
+            Tab::Messaging | Tab::Teams if self.layout.rect(crate::ui::layout::Component::Conversation).is_some() && self.selected.is_some() =>
+                self.selected.as_deref().and_then(|id| self.spaces.iter().find(|s| s.id == id)).map(|s| s.title.clone()).unwrap_or_default(),
+            Tab::Teams => self.team_sel.as_deref().and_then(|id| self.teams.iter().find(|x| x.id == id)).map_or_else(|| tr("Teams").to_string(), |x| x.name.clone()),
+            Tab::Messaging => tr("Messaging").to_string(), Tab::Meetings => tr("Meetings").to_string(), Tab::Calling => tr("Calling").to_string(),
+            Tab::Contacts => tr("Contacts").to_string(), Tab::Settings => tr("Settings").to_string(), Tab::Voicemail => tr("Voicemail").to_string(),
+            Tab::Whiteboards => tr("Whiteboards").to_string(),
+        };
+        egui::TopBottomPanel::top("top").exact_height(height).show_separator_line(false).frame(egui::Frame::default()).show(ctx, |ui| {
+            let full = ui.max_rect();
+            let drag = ui.interact(full, ui.id().with("titlebar"), Sense::click_and_drag());
+            if drag.drag_started() { note_os_grab(ctx); ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
+            if drag.double_clicked() {
+                let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
+            }
+            let font = FontId::new(14.0, egui::FontFamily::Name("semibold".into()));
+            let room = (full.width() - 2.0 * 3.0 * (full.height() + 8.0)).max(40.0);
+            let g = ui.painter().layout_no_wrap(title.clone(), font.clone(), t.text2);
+            let w = g.size().x.min(room);
+            fit_text(ui.painter(), full.center().x - w / 2.0, full.center().y, &title, font, t.text2, room);
+            // The search popup opens in the window's middle, under the bar.
+            super::global_search::set_pill(ctx, Rect::from_center_size(pos2(full.center().x, full.bottom() + 8.0), Vec2::new(354.0, 1.0)));
+            if std::mem::take(&mut self.focus_search) { super::global_search::open(ctx); }
+            // The status menu: where the layout's widget opened it, else at the window's bottom left (where such a layout keeps
+            // its self panel).
+            let win = ctx.screen_rect();
+            self.profile_menu(ctx, t, Rect::from_min_size(pos2(win.left() + 80.0, win.bottom() - 64.0), Vec2::splat(32.0)), now);
+            window_controls(ctx, t, &|i| title_cell(full, win, i));
+        });
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn row(&mut self, ui: &mut egui::Ui, t: &Th, title: &str, sub: &str, sub_color: Color32, selected: bool, unread: bool, space: bool, av_bg: Option<Color32>, status: Option<&str>, photo: Option<egui::TextureId>) -> egui::Response {
         // Row geometry from the density table, or the compact view (Standard: 50 pt rows on a 51 pt pitch), inset from the list's edges.
@@ -363,7 +417,8 @@ impl App {
             let salt = self.row_salt.clone();
             let given = crate::ui::view::Given { key: &salt, avatar: Some(crate::ui::view::Pic { name: title, space, bg: av_bg, status, photo }), vals: vec![
                 V::Str(Cow::Borrowed(&salt)), V::Str(Cow::Borrowed(title)), V::Str(Cow::Borrowed(&sub)), V::Color(sub_color), V::Bool(selected), V::Bool(unread),
-                V::Bool(ui.rect_contains_pointer(r)), V::Bool(resp.is_pointer_button_down_on()), V::Bool(self.row_draft), V::Bool(!salt.is_empty())] };
+                V::Bool(ui.rect_contains_pointer(r)), V::Bool(resp.is_pointer_button_down_on()), V::Bool(self.row_draft), V::Bool(!salt.is_empty()),
+                V::Bool(!space), V::Bool(space && self.team_sel.is_some())] };
             self.draw_view(ui, t, &v, r, Some(&given));
             return resp;
         }
@@ -449,7 +504,8 @@ impl App {
             _ => (String::new(), t.text2),
         };
         let av = team.as_ref().map(|_| team_tones(t, tcol, &s.team).0);
-        let sel = self.selected.as_ref() == Some(&s.id);
+        // Selected while its conversation is on screen (a layout may show the list next to another page).
+        let sel = self.selected.as_ref() == Some(&s.id) && self.layout.rect(crate::ui::layout::Component::Conversation).is_some();
         let status = person.as_ref().map(|p| p.status.clone());
         // Direct: the person's photo. Group: the space's own picture (e.g. a company logo) when it has one, else the letter.
         let photo = if s.direct { person.as_ref().and_then(|p| self.photo_for(ui.ctx(), &p.id, &p.email)) } else { self.space_avatar(ui.ctx(), &s.id).map(|(tid, _)| tid) };

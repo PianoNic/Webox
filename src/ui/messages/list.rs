@@ -27,6 +27,8 @@ impl App {
             }
             (!list.is_empty()).then_some(list)
         };
+        // `conversation` variant `receipts: none`: no "Seen by" row.
+        let seen = seen.filter(|_| self.layout.variant(crate::ui::layout::Component::Conversation, "receipts") != "none");
         // Nothing of the list may paint outside its own area (tall images, the toolbar's shadow, ...).
         let list = ui.max_rect();
         ui.set_clip_rect(list.intersect(ui.clip_rect()));

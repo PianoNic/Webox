@@ -145,6 +145,8 @@ struct Style { bold: bool, italic: bool, underline: bool, strike: bool, code: bo
 /// free for its thumbnail.
 struct Content { text: Option<Arc<Galley>>, links: Vec<(std::ops::Range<usize>, String)>, emojis: Vec<EmojiRun>, quotes: Vec<(usize, usize)>, jump: Option<QuoteRef>, thumb: Option<(Attachment, usize)>, files: Vec<String>, file_atts: Vec<Option<Attachment>>, videos: Vec<Attachment>,
     history: Vec<Arc<Galley>>, tag: Option<Arc<Galley>>, h: f32,
+    /// The reply's quote is shown as one line above the message (`jump` says what it quotes), not in the text.
+    reply_line: bool,
     /// The message as HTML for "copy selected messages" (`body_html`), made once with the layout, not per row and frame.
     copy_body: Arc<str> }
 

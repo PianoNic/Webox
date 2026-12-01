@@ -59,6 +59,9 @@ fn toned(ch: &str, tone: usize) -> Option<String> {
 }
 
 impl App {
+    /// Whether the emoji picker is open.
+    pub(crate) fn emoji_picker_open(&self, ctx: &egui::Context) -> bool { ctx.data(|d| d.get_temp::<bool>(egui::Id::new("emoji-open"))).unwrap_or(false) }
+
     pub(crate) fn emoji_picker_toggle(&mut self, ctx: &egui::Context) {
         let open = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("emoji-open"))).unwrap_or(false);
         ctx.data_mut(|d| {
