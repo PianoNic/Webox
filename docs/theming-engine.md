@@ -698,7 +698,11 @@ the edge they touch. *Part 2 done (data-api D2):* a layout's own `views` and `da
 bindings with `{expressions}`, and the data widgets `list`, `repeat`, `switch`, `avatar`, `input`. Planned: The `W` renderer on shared primitives, `ui.view.*` and `ui.action`,
 bindings and limits.
 
-**Phase 9: call surfaces (6–8 d).** The call window and dock as layout surfaces. The plugin controls where the stage,
+**Phase 9: call surfaces (6–8 d).** *Done:* `surfaces.call_window` and `surfaces.dock` in layout files (built-in ones in
+`src/ui/layout/call.json`), the contracts `call_stage@1` (variants `arrangement`: speaker | grid, `filmstrip`: right | left |
+bottom, `controls`: bottom | top, `stats`: center | left | right) and `call_roster@1`; the call window and the dock solve
+their surface into a reused buffer and only place the parts (`call_win::CallPlace`), media and signalling untouched.
+Planned: The call window and dock as layout surfaces. The plugin controls where the stage,
 roster, control bar and stats go, and the stage tile arrangement variants (grid, speaker, filmstrip position). Tile
 contents stay hard-coded.
 

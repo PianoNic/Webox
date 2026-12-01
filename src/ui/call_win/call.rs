@@ -3,6 +3,8 @@ use super::*;
 
 /// The person strip next to a received share (the official film strip: `pipMinWidth: 160 + 8`).
 const STRIP_W: f32 = 168.0;
+/// The film strip's height when the stage puts it at the bottom (`filmstrip: bottom`).
+const STRIP_H: f32 = 220.0;
 /// The bar above a received share (`shareBarHeight: 32`).
 const SHARE_BAR_H: f32 = 32.0;
 
@@ -244,12 +246,17 @@ impl App {
     }
 
     /// The received share as the stage of the call window: a 32 high bar "<Name> is sharing the screen" on top, the picture
-    /// fitted into the rest (aspect kept, nothing cropped), a strip of `STRIP_W` on the right for the person. Returns the
-    /// strip. Draws nothing per frame that isn't there: a new picture is uploaded once (`remote_share_picture`).
-    fn share_stage(&mut self, ui: &mut egui::Ui, vctx: &egui::Context, t: &Th, body: Rect, v: &CallView) -> Rect {
-        let strip = Rect::from_min_max(pos2(body.right() - STRIP_W, body.top()), body.right_bottom());
-        let bar = Rect::from_min_size(body.left_top(), Vec2::new(body.width() - STRIP_W, SHARE_BAR_H));
-        let stage = Rect::from_min_max(bar.left_bottom(), pos2(strip.left(), body.bottom())).shrink(4.0);
+    /// fitted into the rest (aspect kept, nothing cropped), a strip for the person: `STRIP_W` on the right (or left), or
+    /// `STRIP_H` at the bottom (the stage's `filmstrip` variant). Returns the strip. Draws nothing per frame that isn't there: a
+    /// new picture is uploaded once (`remote_share_picture`).
+    fn share_stage(&mut self, ui: &mut egui::Ui, vctx: &egui::Context, t: &Th, body: Rect, v: &CallView, at: &str) -> Rect {
+        let (strip, rest) = match at {
+            "left" => (Rect::from_min_max(body.min, pos2(body.left() + STRIP_W, body.bottom())), Rect::from_min_max(pos2(body.left() + STRIP_W, body.top()), body.max)),
+            "bottom" => (Rect::from_min_max(pos2(body.left(), body.bottom() - STRIP_H), body.max), Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - STRIP_H))),
+            _ => (Rect::from_min_max(pos2(body.right() - STRIP_W, body.top()), body.right_bottom()), Rect::from_min_max(body.min, pos2(body.right() - STRIP_W, body.bottom()))),
+        };
+        let bar = Rect::from_min_size(rest.left_top(), Vec2::new(rest.width(), SHARE_BAR_H));
+        let stage = Rect::from_min_max(bar.left_bottom(), rest.max).shrink(4.0);
         let p = ui.painter();
         p.rect_filled(bar, 0.0, t.win_b);
         let who = self.call.remote_share.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| v.name.clone());
@@ -296,19 +303,29 @@ impl App {
             if cl { if v.ended { a.dismiss = true } else { a.hang = true } } // closing the call window ends the call
             // Content: interstitial (ringing screen for 1:1 calls) or the in-call view.
             let body = Rect::from_min_max(bar.left_bottom(), full.right_bottom() - Vec2::new(right_extra - BAR_SIDE, 0.0));
-            // The participants panel takes the right side while open.
-            let body = if connected && !v.ended && self.call.win.roster.open && body.width() > super::roster::PANEL_W + 200.0 {
-                let panel = Rect::from_min_max(pos2(body.right() - super::roster::PANEL_W, body.top()), pos2(body.right(), full.bottom() - BAR_H - BAR_GAP));
-                self.roster_panel(ui, vctx, t, panel, now);
-                Rect::from_min_max(body.min, pos2(panel.left(), body.bottom()))
-            } else { body };
+            // The call window's surface (the active layout's `surfaces.call_window`, else the built-in one): the stage, and the
+            // participants panel where the layout puts it while it is open (by default docked right).
+            let roster_open = connected && !v.ended && self.call.win.roster.open && body.width() > super::roster::PANEL_W + 200.0;
+            let cp = self.call_place(crate::ui::layout::Surface::CallWindow, body, roster_open);
+            // The control bar's band (at the bottom, or under the title bar with `controls: top`); panels and the self view keep
+            // clear of it.
+            let top_bar = cp.controls_top;
+            let band = if top_bar { Rect::from_min_size(bar.left_bottom(), Vec2::new(full.width(), BAR_H + BAR_GAP)) }
+                else { Rect::from_min_max(pos2(full.left(), full.bottom() - BAR_H - BAR_GAP), full.right_bottom()) };
+            let clear = |r: Rect| if top_bar { Rect::from_min_max(pos2(r.left(), r.top().max(band.bottom())), r.max) } else { Rect::from_min_max(r.min, pos2(r.right(), r.bottom().min(band.top()))) };
+            if let Some(panel) = cp.roster { self.roster_panel(ui, vctx, t, clear(panel), now); }
+            let body = cp.stage;
             // The other side shares: their screen is the stage, the person moves to a strip on the right (the official
             // MeetingView: share on the left stage, film strip at least 160 + 8 wide, a 32 high share bar).
             let stage = connected && !v.ended && self.call.remote_share.is_some();
             // The self view sits on the stage, above the control bar.
             let full_screen = vctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-            let pip_area = Rect::from_min_max(body.min, pos2(body.right(), full.bottom() - BAR_H - BAR_GAP));
-            let body = if stage { self.share_stage(ui, vctx, t, body, v) } else { body };
+            let pip_area = clear(body);
+            let body = if stage { self.share_stage(ui, vctx, t, body, v, cp.filmstrip) } else { body };
+            // `arrangement: grid`: your video as a tile beside the other side's, instead of the picture-in-picture.
+            let tile = (cp.grid && connected && !v.ended && !stage && self.call.video.wanted && !self.call.video_ui.hidden)
+                .then(|| Rect::from_min_max(pos2(body.center().x, pip_area.top()), pip_area.max).shrink(8.0));
+            let body = if tile.is_some() { Rect::from_min_max(body.min, pos2(body.center().x, body.bottom())) } else { body };
             // The other side's video fills the stage (aspect kept, black bars), their name on a tag at the bottom left.
             let remote = if connected && !v.ended && !stage { self.remote_video_picture(vctx) } else { None };
             if let Some((id, size)) = remote {
@@ -355,7 +372,7 @@ impl App {
                 self.self_view(ui, t, pip_area, full_screen);
                 return;
             }
-            self.self_view(ui, t, pip_area, full_screen);
+            match tile { Some(r) => self.self_tile(ui, r), None => self.self_view(ui, t, pip_area, full_screen) }
             // Microphone level (capture-only engine, only while on screen; not over the other side's video).
             if remote.is_none() {
                 let w = if stage { (body.width() - 24.0).max(40.0) } else { 220.0 };
@@ -364,12 +381,14 @@ impl App {
                 self.level_bar(&mut c, t, now, w);
             }
             // Floating control bar (overlay: 56 high, 0.8 opacity, 4 side margin, 8 bottom gap, auto-hide).
-            let hover_bar = ui.rect_contains_pointer(Rect::from_min_max(pos2(full.left(), full.bottom() - 120.0), full.right_bottom()));
+            let hover_bar = ui.rect_contains_pointer(if top_bar { Rect::from_min_size(bar.left_bottom(), Vec2::new(full.width(), 120.0)) }
+                else { Rect::from_min_max(pos2(full.left(), full.bottom() - 120.0), full.right_bottom()) });
             let menu_on = ["call-devices", "call-mic", "call-spk", "call-video"].iter().any(|k| super::super::menu::menu_is_open(vctx, k));
             let visible = !autohide || self.shot.is_some() || self.call.sample || hover_bar || menu_on || now - self.call.win.last_move < AUTOHIDE_SECS;
             if visible {
                 let inset = if maxed { MAX_BAR_INSET } else { 0.0 };
-                let br = Rect::from_min_size(pos2(full.left() + BAR_SIDE, full.bottom() - inset - BAR_GAP - BAR_H), Vec2::new((full.width() - BAR_SIDE - right_extra).max(0.0), BAR_H));
+                let y = if top_bar { bar.bottom() + BAR_GAP } else { full.bottom() - inset - BAR_GAP - BAR_H };
+                let br = Rect::from_min_size(pos2(full.left() + BAR_SIDE, y), Vec2::new((full.width() - BAR_SIDE - right_extra).max(0.0), BAR_H));
                 let mut bu = ui.new_child(egui::UiBuilder::new().max_rect(br));
                 bu.set_opacity(BAR_OPACITY);
                 bu.painter().rect_filled(br, 0.0, t.win_b); // theme-gradient-primary-1-background
@@ -413,10 +432,10 @@ impl App {
                 self.video_menu(vctx, t, now, vm.rect);
             }
             if self.call.mc.keypad {
-                let area = Rect::from_min_max(bar.left_bottom(), pos2(full.right(), full.bottom() - BAR_H - BAR_GAP));
+                let area = clear(Rect::from_min_max(bar.left_bottom(), full.right_bottom()));
                 self.call_keypad_ui(ui, t, area);
             }
-            self.call_stats_panel(ui, t, Rect::from_min_max(bar.left_bottom(), full.right_bottom()));
+            self.call_stats_panel(ui, t, Rect::from_min_max(bar.left_bottom(), full.right_bottom()), cp.stats);
         });
         crate::ui::chrome::edge_overlay(vctx); // Linux: no server-side border to resize by (no-op while maximised)
         vctx.request_repaint_after(std::time::Duration::from_millis(200));

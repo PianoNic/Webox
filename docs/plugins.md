@@ -1326,4 +1326,36 @@ Every other page (Meetings, Calling, Contacts, Teams, Whiteboards, Voicemail) dr
 
 - Reads `nav.page`. Emits `space.open`, `call.start`. Parts: `list`, `detail`.
 
+**Call surfaces.** Besides `surfaces.main`, a layout may give `surfaces.call_window` (the call window, below its title
+bar) and `surfaces.dock` (the calling dock's body). Each is a tree of the same nodes holding only the two call components;
+a layout without them gets the built-in ones (`src/ui/layout/call.json`: the participants panel docked right while it is
+open, the dock's call card). The state key `panel.roster.open` is true while the participants panel is open and fits.
+The tiles themselves (video, names, mute and speaker states, the screen share) stay Webox's; a layout only arranges them.
+
+```json
+"surfaces": { "main": { ... },
+  "call_window": { "switch": "panel.roster.open",
+    "cases": { "true": { "dock": "left", "size": { "pref": 320 }, "child": { "slot": "call_roster" },
+                         "rest": { "slot": "call_stage", "variants": { "controls": "top", "filmstrip": "bottom" } } } },
+    "default": { "slot": "call_stage", "variants": { "controls": "top", "filmstrip": "bottom" } } } }
+```
+
+#### `call_stage@1` (required on a call surface, at least 240 × 200 pt)
+
+The call itself: the other side's picture or avatar, your self view, the received screen share with its film strip, the
+control bar, the statistics panel. In the dock it is the call card.
+
+- Reads `call.active`, `call.muted`. Emits `call.mute`, `call.video`, `call.hang_up`.
+- Variants: `arrangement`: `speaker` (the other side fills the stage, your video as a movable picture-in-picture), `grid`
+  (your video as a tile beside theirs). `filmstrip`: `right`, `left`, `bottom` (where the person goes while a screen is
+  shared). `controls`: `bottom`, `top` (the control bar under the title bar). `stats`: `center`, `left`, `right` (the
+  call statistics panel).
+- Parts: `tile`, `control_bar`, `filmstrip`, `stats`.
+
+#### `call_roster@1` (optional, at least 240 × 200 pt)
+
+The participants panel (mute, hand, host, invite). It shows only while it is open; where it goes is the layout's.
+
+- Reads `call.active`. Parts: `row`.
+
 </details>
