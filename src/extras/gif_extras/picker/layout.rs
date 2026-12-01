@@ -54,6 +54,28 @@ impl Geo {
     pub(crate) fn clip(&self) -> Rect { if self.compact { self.rect.expand2(Vec2::new(2.0, 14.0)) } else { self.rect.expand(2.0) } }
 }
 
+/// The tabbed popout (conversation variant `pickers: tabs`): 500 x 450 above the composer's right side.
+pub(crate) const TABS_W: f32 = 500.0;
+pub(crate) const TABS_H: f32 = 450.0;
+/// Its search field's height and its home tiles' height (px).
+pub(crate) const TABS_SEARCH_H: f32 = 36.0;
+const TABS_TILE_H: f32 = 110.0;
+
+pub(crate) fn tabs_rect(screen: Rect, anchor: Rect) -> Rect {
+    let right = (anchor.right() + 48.0).min(screen.right() - 8.0);
+    let left = (right - TABS_W).max(8.0);
+    let top = (anchor.top() - 14.0 - TABS_H).max(8.0);
+    Rect::from_min_size(pos2(left, top), Vec2::new(TABS_W, TABS_H))
+}
+
+/// The tabbed popout's layout: two columns of 110 px tiles under a 36 px search field.
+pub(crate) fn geo_tabs(rect: Rect) -> Geo {
+    let grid = Rect::from_min_max(pos2(rect.left() + PAD, rect.top() + HEAD_H + TABS_SEARCH_H + 10.0), pos2(rect.right() - 2.0, rect.bottom() - FOOT_H));
+    let gap = 8.0;
+    let colw = ((grid.width() - PAD - COMPACT_BAR - gap) / 2.0).floor();
+    Geo { rect, compact: false, grid, cols: 2, gap, colw, tile_h: TABS_TILE_H }
+}
+
 /// The compact popup above the GIF button: starts 40 px left of the button's centre, 10 px above it, kept 8 px inside the window.
 pub(crate) fn compact_rect(screen: Rect, anchor: Rect) -> Rect {
     let left = (anchor.center().x - 40.0).clamp(8.0, (screen.right() - COMPACT_W - 8.0).max(8.0));

@@ -59,6 +59,7 @@ const SMALL_IMG: f32 = 80.0; // smaller pictures keep their size
 const IMG_MAX: f32 = 320.0; // largest inline image width / height
 const IMG_RADIUS: f32 = 4.0; // inline image corner radius
 const REACT_H: f32 = 22.0; // height of the reactions row
+const PILL_H: f32 = 24.0; // height of the `pills` reactions row
 const REPLY_LEFT: f32 = 64.0; // left margin of thread replies
 const REPLY_BAR: f32 = 4.0; // width of the thread reply bar
 const TB_H: f32 = 24.0; // hover toolbar height

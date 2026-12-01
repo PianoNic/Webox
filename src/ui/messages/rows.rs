@@ -223,7 +223,7 @@ impl App {
         let attach = !m.images.is_empty() || !videos.is_empty() || !files.is_empty() || !m.previews.is_empty();
         if attach { h += ATTACH_BOTTOM; } // bottom padding of the attachments column
         if let Some(g) = &galley { if attach { h += CAPTION_GAP; } h += g.size().y; }
-        if !m.reactions.is_empty() { h += 2.0 + REACT_H; } // 2 pt spacer + reactions row
+        if !m.reactions.is_empty() { let (gap, rh) = self.reactions_metrics(); h += gap + rh; } // spacer + reactions row
         let thumb = thumb.zip(thumb_at).map(|(a, i)| (a.clone(), i));
         Content { text: galley, links, emojis, quotes, jump, thumb, files, file_atts, videos, history, tag, h, reply_line, copy_body: body_html(m).into() }
     }
@@ -256,7 +256,7 @@ impl App {
             m.reactions.is_empty().hash(&mut h);
         }
         thumb.map(|a| &a.key).hash(&mut h);
-        (wrap.to_bits(), c.body, c.white, c.accent, c.head, c.danger, crate::ui::theme::density::get(), self.cozy_messages(), self.reply_lines()).hash(&mut h); // density: the attachment gap; cozy: the line height
+        (wrap.to_bits(), c.body, c.white, c.accent, c.head, c.danger, crate::ui::theme::density::get(), self.cozy_messages(), self.reply_lines(), self.reaction_pills()).hash(&mut h); // density: the attachment gap; cozy: the line height
         (&self.me.id, &self.me.name, emoji_text::ensure_font(&ctx), super::super::widgets::msg_scale().to_bits(), ctx.pixels_per_point().to_bits()).hash(&mut h);
         // after egui rebuilt its font atlas the kept galleys point at the old glyph places: lay the text out again
         super::super::widgets::font_gen().hash(&mut h);
@@ -501,7 +501,7 @@ impl App {
                 if m.deleted == 0 { self.edit_tag_click(ui, id, m, Rect::from_min_size(pos2(tx, y), g.size()), (seq, 1)); }
                 y += g.size().y;
             }
-            if !m.reactions.is_empty() { self.reactions_row(ui, t, c, pos2(tx, y + 2.0), m); }
+            if !m.reactions.is_empty() { let gap = self.reactions_metrics().0; self.reactions_row(ui, t, c, pos2(tx, y + gap), m); }
         }
         // Double click on the row outside the text (the box's empty part, the header): selects the whole text, like in an
         // editor. On the text itself a double click stays a word, a triple click the paragraph.
@@ -525,6 +525,12 @@ impl App {
 
     /// Whether the layout asks for cozy message rows (`conversation` variant `messages: cozy`, Night Chat).
     pub(crate) fn cozy_messages(&self) -> bool { self.layout.variant(crate::ui::layout::Component::Conversation, "messages") == "cozy" }
+
+    /// Whether reactions are pills (`conversation` variant `reactions: pills`, Night Chat).
+    pub(crate) fn reaction_pills(&self) -> bool { self.layout.variant(crate::ui::layout::Component::Conversation, "reactions") == "pills" }
+
+    /// The space above the reactions row and its height: 2 + 22 for chips, 4 + 24 for pills.
+    pub(super) fn reactions_metrics(&self) -> (f32, f32) { if self.reaction_pills() { (4.0, PILL_H) } else { (2.0, REACT_H) } }
 
     /// Whether a reply's quote shows as one line above the message (`conversation` variant `replies: line`, with cozy rows).
     pub(crate) fn reply_lines(&self) -> bool { self.cozy_messages() && self.layout.variant(crate::ui::layout::Component::Conversation, "replies") == "line" }

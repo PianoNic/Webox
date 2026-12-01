@@ -57,7 +57,11 @@ impl Plugin {
                 self.picker.focus = false;
                 match mode.as_str() {
                     "stickers" => self.set_tab(app, ctx, Tab::Stickers),
-                    "emoji" => self.set_tab(app, ctx, Tab::Emojis),
+                    "emoji" => {
+                        // The tabbed popout's "Frequently used" with a few emoji (not saved).
+                        if app.pickers_tabbed() { app.settings["emoji_recents"] = json!(["😂", "🔥", "👍", "❤️", "🎉", "👀", "🤔", "😭", "🙏", "✅", "😅", "🚀"]); }
+                        self.set_tab(app, ctx, Tab::Emojis)
+                    }
                     "trending" => self.enter(app, View::Trending, ""),
                     "search" => self.enter(app, View::Search, "wow"),
                     "favs" | "favs-empty" => {

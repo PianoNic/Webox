@@ -16,6 +16,8 @@ fn tmp(name: &str) -> std::path::PathBuf {
 struct Spy(Rc<Cell<u32>>);
 impl GifExtras for Spy {
     fn open(&mut self, _: &mut App, _: &egui::Context) { self.0.set(self.0.get() + 1) }
+    fn show_tab(&mut self, _: &mut App, _: &egui::Context, _: u8) -> bool { self.0.set(self.0.get() + 1); false }
+    fn tab(&self) -> u8 { 0 }
     fn popup(&mut self, _: &mut App, _: &mut egui::Ui, _: &Th, _: Rect, _: Rect, _: &str) -> PopupOut { self.0.set(self.0.get() + 1); PopupOut::default() }
     fn image_overlay(&mut self, _: &mut App, _: &mut egui::Ui, _: Rect, _: &cloud::Attachment, _: (&str, usize), _: bool) { self.0.set(self.0.get() + 1) }
     fn viewer_button(&mut self, _: &mut App, _: &mut egui::Ui, _: Rect, _: &cloud::Attachment) -> bool { self.0.set(self.0.get() + 1); true }
