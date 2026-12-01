@@ -197,6 +197,16 @@ fn short(e: &ureq::Error) -> String {
 mod giphy_id_tests {
     use super::giphy_media_id as id;
 
+    /// Both kinds of received Giphy scr give the address: the desktop client's `{loc}` only (what Webox now sends too) and a
+    /// full SCR with a random key (what Webox sent before, and other senders), so both keep rendering.
+    #[test]
+    fn giphy_scrs_of_both_shapes_parse() {
+        let a = super::parse_scr(br#"{"loc":"https://media.giphy.com/media/a/giphy.gif"}"#).unwrap();
+        assert_eq!(a.loc, "https://media.giphy.com/media/a/giphy.gif");
+        let b = super::parse_scr(br#"{"aad":"t","enc":"A256GCM","iv":"AAAAAAAAAAAAAAAA","key":"AAAA","loc":"https://media.giphy.com/media/b/giphy.gif"}"#).unwrap();
+        assert_eq!(b.loc, "https://media.giphy.com/media/b/giphy.gif");
+    }
+
     #[test]
     fn ids_come_out_of_media_urls() {
         assert_eq!(id("https://media3.giphy.com/media/xT9IgzoKnwFNmISR8I/giphy.gif").as_deref(), Some("xT9IgzoKnwFNmISR8I"));

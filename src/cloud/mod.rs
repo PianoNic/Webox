@@ -201,10 +201,10 @@ pub enum Req {
     Group { title: Option<String>, who: Vec<String>, text: String },
     // People search in the directory (read-only); answered with `Resp::Directory`.
     DirectorySearch(String),
-    /// Share a Giphy GIF in `space` (picked in the composer's GIF picker). Not implemented yet: the handler answers with an
-    /// error toast. The intended payload is a `share` activity whose file item is
-    /// `{objectType:"file", displayName: <title>, mimeType:"image/gif", url:"https://giphy.com", image:{width,height}, scr:{loc: url}}`
-    /// (the received format is described in `cloud/images.rs`): `url` = Giphy `downsized_medium` media URL (https, *.giphy.com),
+    /// Share a Giphy GIF in `space` (picked in the composer's GIF picker): a `share` activity whose file item is
+    /// `{objectType:"file", displayName: <title>, mimeType:"image/gif", url:"https://giphy.com", fileSize, scr:{loc: url},
+    /// image:{url:"https://giphy.com", scr:{loc: still}, width, height}}` (see `activities::gif_share_body`):
+    /// `url` = Giphy `downsized_medium` media URL (https, *.giphy.com),
     /// `title` = Giphy title, `width`/`height` = pixel size of that rendition. The GIF is not encrypted and not uploaded.
     SendGif { space: String, url: String, title: String, width: u32, height: u32 },
     /// A message as Webex sends it (see `richtext.rs`): `markdown` interprets the markdown syntax (the composer's
