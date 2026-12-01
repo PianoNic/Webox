@@ -706,7 +706,11 @@ Planned: The call window and dock as layout surfaces. The plugin controls where 
 roster, control bar and stats go, and the stage tile arrangement variants (grid, speaker, filmstrip position). Tile
 contents stay hard-coded.
 
-**Phase 10: example plugins and the alternative-layout suite (4–5 d).** Ship examples A and B in `plugins/` as workspace
+**Phase 10: example plugins and the alternative-layout suite (4–5 d).** *Done:* the example themes are data packages in
+`themes/` (A: `themes/nord`; B: `themes/night-chat`, built into Webox), and `src/ui/layout/behaviour.rs` runs the same
+checks against the built-in layout, Night Chat and every package in `themes/` (every page at three window sizes: inside the window,
+no overlaps, chat and list together, Settings and the pages reachable, call surfaces with a stage and the open panel), in CI
+as its own step. Input-driven checks of the window itself (focus order, shortcuts per layout) are still to come. Planned: Ship examples A and B in `plugins/` as workspace
 members (like `pride-theme`) and run the behaviour suite against B in CI.
 
 **Total: about 65–85 agent-days.** Phases 0–1 are independent and worth doing first even if the rest waits. Phases 2 and

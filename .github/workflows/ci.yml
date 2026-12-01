@@ -51,6 +51,11 @@ jobs:
 
       - run: cargo test --locked
 
+      # docs/theming-engine.md §8: the behaviour suite against the built-in layout, Night Chat and the example themes in
+      # themes/ (also part of `cargo test` above; its own step so a layout regression is named).
+      - name: Behaviour suite (default layout, Night Chat, example themes)
+        run: cargo test --locked -p webox --bin webox layout::behaviour
+
   # docs/theming-engine.md phase 0: the sample scenes of the pull request render pixel-identical to its base branch. Linux,
   # because the software OpenGL of xvfb (Mesa llvmpipe) renders deterministically; GitHub's Windows runners have no OpenGL 2.
   # A pull request that changes the look on purpose carries the label "look-change"; the job then only reports.
