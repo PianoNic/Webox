@@ -13,7 +13,7 @@
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
             "when": { "not": { "key": "ui.list_hidden" } },
             "node": { "card": "list", "child": { "slot": "space_list",
-              "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "no_teams" },
+              "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "all" },
               "slots": { "top": "list_top", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation",
             "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line", "reactions": "pills", "pickers": "tabs" },
@@ -21,7 +21,7 @@
         "contacts": { "split": "row", "id": "contacts-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
             "node": { "card": "list", "child": { "slot": "space_list",
-              "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "no_teams" },
+              "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "all" },
               "slots": { "top": "list_top", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 420 }, "node": { "card": "content", "child": { "view": "contacts" } } },
           { "size": { "min": 264, "pref": 264, "max": 264 }, "node": { "card": "content", "child": { "view": "active_now" } } } ] },
