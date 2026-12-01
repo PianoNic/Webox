@@ -65,6 +65,43 @@ pub(crate) struct WinState {
     pub(crate) stats: stats::StatsUi, pub(crate) full_toggle: bool,
     /// The participants panel (`roster.rs`).
     pub roster: roster::RosterUi,
+    /// The last solve of a call surface (reused, so placing the parts allocates nothing per frame).
+    placed: Vec<crate::ui::layout::Placed>,
+}
+
+/// Where the active layout puts the parts of a call surface (`surfaces.call_window` / `surfaces.dock`, docs/plugins.md
+/// "UI components"), and the stage's variants. Only placement: the tiles, the control bar and the panels draw as before.
+#[derive(Clone, Copy)]
+pub(crate) struct CallPlace { pub stage: Rect, pub roster: Option<Rect>, pub grid: bool, pub filmstrip: &'static str, pub controls_top: bool, pub stats: &'static str }
+
+impl App {
+    /// Solves the call surface `s` over `area`; `roster_open`: the participants panel may show (the layout's
+    /// `panel.roster.open`). Without a layout (never in practice) the stage takes the whole area.
+    pub(crate) fn call_place(&mut self, s: crate::ui::layout::Surface, area: Rect, roster_open: bool) -> CallPlace {
+        use crate::ui::layout::{Compiled, Component, Env, KeyVal, Placed};
+        struct E<'a>(&'a Compiled, bool);
+        impl Env for E<'_> {
+            fn key(&self, k: usize) -> KeyVal<'_> { if self.0.keys[k] == "panel.roster.open" { KeyVal::Bool(self.1) } else { KeyVal::None } }
+            fn len(&self, _: usize) -> f32 { 0.0 }
+        }
+        let mut p = CallPlace { stage: area, roster: None, grid: false, filmstrip: "right", controls_top: false, stats: "center" };
+        let mut out = std::mem::take(&mut self.call.win.placed);
+        if let Some(c) = self.layout.surface(s) {
+            c.solve(area, &E(c, roster_open), &mut out);
+            for pl in &out {
+                match *pl {
+                    Placed::Component(Component::CallStage, r, n) => {
+                        let v = |k: &str| c.variant(n, Component::CallStage, k);
+                        p = CallPlace { stage: r, grid: v("arrangement") == "grid", filmstrip: v("filmstrip"), controls_top: v("controls") == "top", stats: v("stats"), ..p };
+                    }
+                    Placed::Component(Component::CallRoster, r, _) if roster_open => p.roster = Some(r),
+                    _ => {}
+                }
+            }
+        }
+        self.call.win.placed = out;
+        p
+    }
 }
 
 fn rect_setting(s: &serde_json::Value, key: &str) -> Option<[f32; 4]> {

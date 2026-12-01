@@ -160,7 +160,11 @@ impl App {
             ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0_f32, border));
             // Body.
             let body = Rect::from_min_max(head.left_bottom() + Vec2::new(0.0, 1.0), full.right_bottom()).shrink(16.0);
-            let mut bu = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Center)));
+            // The dock's surface (the active layout's `surfaces.dock`, else the built-in one): the call card as the stage, and
+            // the participants panel where the layout puts one.
+            let dp = self.call_place(crate::ui::layout::Surface::Dock, body, v.is_some() && self.call.win.roster.open);
+            if let Some(r) = dp.roster { self.roster_panel(ui, vctx, t, r, now); }
+            let mut bu = ui.new_child(egui::UiBuilder::new().max_rect(dp.stage).layout(egui::Layout::top_down(egui::Align::Center)));
             match v {
                 Some(v) => {
                     bu.add_space(24.0);

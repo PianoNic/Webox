@@ -17,14 +17,27 @@ pub(crate) fn parse(v: &Value) -> Result<Layout, Vec<Error>> {
     let (id, name) = (s("id"), s("name"));
     if id.is_empty() { p.err("id", "missing".into()); }
     if let Some(o) = o { p.known(o, "", &["schema", "id", "name", "surfaces", "panels", "data", "views", "reach"]); }
-    let main = match o.and_then(|o| o.get("surfaces")).and_then(|s| s.get("main")) {
+    let surfaces = o.and_then(|o| o.get("surfaces"));
+    if let Some(s) = surfaces.and_then(|s| p.obj(s, "surfaces")) { p.known(s, "surfaces", &["main", "call_window", "dock"]); }
+    let main = match surfaces.and_then(|s| s.get("main")) {
         Some(m) => p.node(m, "surfaces.main"),
         None => { p.err("surfaces.main", "missing".into()); None }
     };
+    // The call window and the calling dock (optional: the built-in ones otherwise).
+    let call_window = surfaces.and_then(|s| s.get("call_window")).and_then(|n| p.node(n, "surfaces.call_window"));
+    let dock = surfaces.and_then(|s| s.get("dock")).and_then(|n| p.node(n, "surfaces.dock"));
     match main {
-        Some(main) if p.errs.is_empty() => Ok(Layout { id, name, main }),
+        Some(main) if p.errs.is_empty() => Ok(Layout { id, name, main, call_window, dock }),
         _ => Err(p.errs),
     }
+}
+
+/// The two call surfaces of a `{"call_window": ..., "dock": ...}` object (the built-in ones, ui/layout/call.json).
+pub(crate) fn surfaces(v: &Value) -> Result<(Node, Node), Vec<Error>> {
+    let mut p = P { errs: vec![] };
+    let a = v.get("call_window").and_then(|n| p.node(n, "call_window"));
+    let b = v.get("dock").and_then(|n| p.node(n, "dock"));
+    match (a, b) { (Some(a), Some(b)) if p.errs.is_empty() => Ok((a, b)), _ => Err(p.errs) }
 }
 
 struct P { errs: Vec<Error> }

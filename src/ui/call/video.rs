@@ -172,6 +172,16 @@ impl App {
 
     /// The self view in `area` (the stage), while our video is on and it isn't hidden: draggable, snaps to the nearest
     /// corner, arrow keys move it while it has the focus.
+    /// Your video as a tile filling `r` (the call stage's `grid` arrangement): the picture cropped to it, mirrored as set.
+    pub(crate) fn self_tile(&mut self, ui: &mut egui::Ui, r: Rect) {
+        ui.painter().rect_filled(r, 6.0, Color32::BLACK);
+        let ctx = ui.ctx().clone();
+        if let Some((id, size)) = self.self_view_picture(&ctx) {
+            let uv = mirror_uv(crate::ui::call_win::fill_uv(size, r.size()), self.self_view_mirrored());
+            ui.painter().image(id, r, uv, Color32::WHITE);
+        }
+    }
+
     pub(crate) fn self_view(&mut self, ui: &mut egui::Ui, t: &Th, area: Rect, full_screen: bool) {
         let (on, v) = (self.call.video.wanted, &self.call.video_ui);
         if !on || v.hidden || area.width() < PIP.x + 2.0 * PIP_MARGIN || area.height() < PIP.y + 2.0 * PIP_MARGIN { return; }

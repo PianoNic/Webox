@@ -20,12 +20,25 @@ pub(crate) use parse::parse;
 /// navigation and page, or a page.
 pub(crate) const DEFAULT_LAYOUT: &str = include_str!("default.json");
 
+/// The built-in call surfaces (`surfaces.call_window`, `surfaces.dock`), used for a layout that has none: the call window's
+/// stage with the participants panel docked right while it is open, and the calling dock's call card.
+pub(crate) const DEFAULT_CALL: &str = include_str!("call.json");
+
+/// The window a surface tree arranges.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Surface { Main, CallWindow, Dock }
+impl Surface {
+    pub(crate) fn key(self) -> &'static str { match self { Surface::Main => "main", Surface::CallWindow => "call_window", Surface::Dock => "dock" } }
+}
+
 /// A component a layout can place. Each keeps all of its behaviour; a layout only places it (theming engine §1).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Component {
     Header, Rail, SpaceList, Conversation, SettingsNav, SettingsPage, Page,
     /// Parts of the conversation composite (contract `conversation@1`).
     ChatHeader, SpaceTabs, MessageList, Composer,
+    /// The call surfaces (the call window and the calling dock).
+    CallStage, CallRoster,
 }
 
 /// How much a layout must offer a component.
@@ -61,7 +74,7 @@ pub(crate) struct Spec {
     pub parts: &'static [&'static str],
 }
 
-const SPECS: [Spec; 11] = [
+const SPECS: [Spec; 13] = [
     Spec { id: "header", version: 1, need: Need::Required, min: [560.0, 32.0], reads: &["call.active", "unread.count"],
         emits: &["nav.back", "nav.forward", "search.open", "space.new"], slots: &["actions"], variants: &[("bar", &["full", "title"])],
         parts: &["search", "avatar", "device_button"] },
@@ -92,12 +105,21 @@ const SPECS: [Spec; 11] = [
         emits: &["space.open"], slots: &["hover_bar"], variants: &[], parts: &["row", "bubble", "jump_button"] },
     Spec { id: "composer", version: 1, need: Need::PartOf(Component::Conversation), min: [300.0, 60.0], reads: &["space.selected.closed"],
         emits: &["composer.command"], slots: &["toolbar"], variants: &[], parts: &["toolbar", "send", "popup"] },
+    Spec { id: "call_stage", version: 1, need: Need::Required, min: [240.0, 200.0], reads: &["call.active", "call.muted"],
+        emits: &["call.mute", "call.video", "call.hang_up"], slots: &[],
+        variants: &[("arrangement", &["speaker", "grid"]), ("filmstrip", &["right", "left", "bottom"]), ("controls", &["bottom", "top"]),
+            ("stats", &["center", "left", "right"])],
+        parts: &["tile", "control_bar", "filmstrip", "stats"] },
+    Spec { id: "call_roster", version: 1, need: Need::Optional, min: [240.0, 200.0], reads: &["call.active"], emits: &[], slots: &[], variants: &[],
+        parts: &["row"] },
 ];
 
 impl Component {
-    pub(crate) const ALL: [Component; 11] = [Component::Header, Component::Rail, Component::SpaceList, Component::Conversation,
+    pub(crate) const ALL: [Component; 13] = [Component::Header, Component::Rail, Component::SpaceList, Component::Conversation,
         Component::SettingsNav, Component::SettingsPage, Component::Page, Component::ChatHeader, Component::SpaceTabs,
-        Component::MessageList, Component::Composer];
+        Component::MessageList, Component::Composer, Component::CallStage, Component::CallRoster];
+    /// The surface kind a component belongs on: the main window, or the call surfaces.
+    pub(crate) fn on_call(self) -> bool { matches!(self, Component::CallStage | Component::CallRoster) }
     /// The component's contract.
     pub(crate) fn spec(self) -> &'static Spec { &SPECS[self as usize] }
     pub(crate) fn id(self) -> &'static str { self.spec().id }
@@ -148,9 +170,9 @@ pub(crate) struct SplitItem { pub size: Size, pub when: Option<Cond>, pub node: 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct StackItem { pub size: Size, pub grow: bool, pub node: Node }
 
-/// A parsed layout file.
+/// A parsed layout file: the main window's tree, and the call surfaces' trees when it has them.
 #[derive(Clone, PartialEq, Debug)]
-pub(crate) struct Layout { pub id: String, pub name: String, pub main: Node }
+pub(crate) struct Layout { pub id: String, pub name: String, pub main: Node, pub call_window: Option<Node>, pub dock: Option<Node> }
 
 /// A finding with the JSON path it is about ("surfaces.main.rest.child").
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -159,10 +181,25 @@ impl std::fmt::Display for Error { fn fmt(&self, f: &mut std::fmt::Formatter) ->
 
 /// Checks what parsing cannot: every required component is placed, every component's variants exist.
 pub(crate) fn validate(l: &Layout) -> Result<(), Vec<Error>> {
-    let mut found = vec![];
     let mut errs = vec![];
-    walk(&l.main, "surfaces.main", &mut |n, path| {
+    validate_surface(&l.main, Surface::Main, &mut errs);
+    for (s, n) in [(Surface::CallWindow, &l.call_window), (Surface::Dock, &l.dock)] {
+        if let Some(n) = n { validate_surface(n, s, &mut errs) }
+    }
+    if errs.is_empty() { Ok(()) } else { Err(errs) }
+}
+
+/// One surface: its components belong there, the required ones are placed, slots and variants exist.
+fn validate_surface(root: &Node, surface: Surface, errs: &mut Vec<Error>) {
+    let call = surface != Surface::Main;
+    let top = format!("surfaces.{}", surface.key());
+    let mut found = vec![];
+    walk(root, &top, &mut |n, path| {
+        if matches!(n, Node::View(_)) && call { errs.push(Error { path: path.into(), msg: "views are not placed on the call surfaces yet".into() }) }
         if let Node::Slot { component, variants, slots } = n {
+            if component.on_call() != call {
+                errs.push(Error { path: path.into(), msg: format!("{} belongs on {}", component.id(), if call { "surfaces.main" } else { "surfaces.call_window or surfaces.dock" }) });
+            }
             found.push(*component);
             for (k, _) in slots {
                 if !component.spec().slots.contains(&k.as_str()) { errs.push(Error { path: path.into(), msg: format!("{} has no slot \"{k}\" (contract {}@1)", component.id(), component.id()) }) }
@@ -176,18 +213,17 @@ pub(crate) fn validate(l: &Layout) -> Result<(), Vec<Error>> {
             }
         }
     });
-    for c in Component::ALL {
+    for c in Component::ALL.into_iter().filter(|c| c.on_call() == call) {
         if let Need::PartOf(whole) = c.need() {
             // Parts draw inside their composite; placing them on their own needs the composite's next contract version.
             if found.contains(&c) {
-                errs.push(Error { path: "surfaces.main".into(), msg: format!("{} is drawn by {} and cannot be placed on its own yet ({}@{})", c.id(), whole.id(), whole.id(), whole.spec().version) })
+                errs.push(Error { path: top.clone(), msg: format!("{} is drawn by {} and cannot be placed on its own yet ({}@{})", c.id(), whole.id(), whole.id(), whole.spec().version) })
             }
             continue;
         }
         if c.need() == Need::Optional { continue }
-        if !found.contains(&c) { errs.push(Error { path: "surfaces.main".into(), msg: format!("{} is not placed ({:?})", c.id(), c.need()) }) }
+        if !found.contains(&c) { errs.push(Error { path: top.clone(), msg: format!("{} is not placed ({:?})", c.id(), c.need()) }) }
     }
-    if errs.is_empty() { Ok(()) } else { Err(errs) }
 }
 
 fn walk(n: &Node, path: &str, f: &mut impl FnMut(&Node, &str)) {
@@ -249,6 +285,8 @@ pub(crate) struct Compiled {
     pub views: Vec<String>,
     /// Its own views and data (`views`, `data`), compiled once.
     pub set: Option<std::sync::Arc<crate::ui::view::Set>>,
+    /// The call window's and the calling dock's trees (the layout's own, else [`DEFAULT_CALL`]'s).
+    pub call: Option<Box<[Compiled; 2]>>,
 }
 
 /// A visible leaf of a solve: a component in its rect, or a card's rect (painted before what it holds).
@@ -262,8 +300,15 @@ pub(crate) enum Placed {
 }
 
 pub(crate) fn compile(l: &Layout) -> Compiled {
-    let mut c = Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![], set: None };
-    c.add(&l.main);
+    let one = |n: &Node| { let mut c = Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![], set: None, call: None }; c.add(n); c };
+    let mut c = one(&l.main);
+    // The call surfaces: the layout's own, else the built-in ones (validated by the tests).
+    let builtin = || parse::surfaces(&serde_json::from_str(DEFAULT_CALL).expect("ui/layout/call.json is JSON")).expect("ui/layout/call.json is valid");
+    let (cw, dock) = match (&l.call_window, &l.dock) {
+        (Some(a), Some(b)) => (one(a), one(b)),
+        (a, b) => { let d = builtin(); (one(a.as_ref().unwrap_or(&d.0)), one(b.as_ref().unwrap_or(&d.1))) }
+    };
+    c.call = Some(Box::new([cw, dock]));
     c
 }
 

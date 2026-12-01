@@ -129,7 +129,8 @@ impl App {
     }
 
     /// The statistics panel over `area` of the call window, while open.
-    pub(super) fn call_stats_panel(&mut self, ui: &mut egui::Ui, t: &Th, area: Rect) {
+    /// `align`: the stage's `stats` variant (`center`, `left`, `right`).
+    pub(super) fn call_stats_panel(&mut self, ui: &mut egui::Ui, t: &Th, area: Rect, align: &str) {
         if !self.call.win.stats.open { return; }
         let rx_pic = crate::cloud::share_rx::latest();
         if let Some(s) = crate::cloud::media_stats::latest() { self.call.win.stats.take(s, rx_pic.as_ref().map_or(0, |p| p.seq)); }
@@ -139,6 +140,7 @@ impl App {
         let content_h = ROW_H + if two { table_h } else { 2.0 * table_h + 8.0 } + 48.0;
         let h = (TITLE_H + content_h).min(area.height() - 24.0);
         let r = Rect::from_center_size(area.center(), Vec2::new(w, h));
+        let r = match align { "left" => r.translate(Vec2::new(area.left() + 12.0 - r.left(), 0.0)), "right" => r.translate(Vec2::new(area.right() - 12.0 - r.right(), 0.0)), _ => r };
         // the panel takes the pointer: nothing behind it reacts
         let _ = ui.interact(r, ui.id().with("stats-panel"), Sense::click_and_drag());
         let p = ui.painter();
