@@ -978,6 +978,14 @@ assets"). It is for assets a theme may use but not ship: an importer plugin fill
 gets the bundled checks, and a failure is a warning. `"layout": "webox:night-chat"` uses the layout of the built-in
 Night Chat package by name, so a theme follows it instead of keeping a copy.
 
+Night Chat is called **WebCord** in the interface (its id and code names stay). A second built-in theme, **Discord**
+(`themes/discord`), is WebCord's layout in Discord's colours; its font, icons and sounds are user assets that Webox fetches
+from discord.com itself (`extras/themes/import_discord.rs`, docs/plugins.md "User assets"). Themes may replace sounds by
+Webox sound id (`"sounds"`, docs/plugins.md "Theme sounds"; `media/sounds.rs` `THEME_SOUNDS`), including call cues that
+are silent without a theme. WebCord's card offers a home icon for the server bar: the chat bubble, the Webex logo (from
+`assets/cisco`, the one brand mark a build embeds, only for this setting) or the Discord logo (from the Discord theme's
+imported files, fetched when chosen).
+
 ## Decisions on the open questions (2026-11-25)
 
 1. **File format:** JSON. `serde_json` is already a dependency; TOML would add one for no gain at runtime. Plugin authors may write TOML and convert at build time if they like.

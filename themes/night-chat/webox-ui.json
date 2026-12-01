@@ -1,9 +1,9 @@
 {
   "schema": "webox-ui/1",
   "id": "dev.webox.themes.night-chat",
-  "name": "Night Chat",
+  "name": "WebCord",
   "version": "1.0.0",
-  "description": "Your teams and favorite spaces in a bar on the left, its own dark colors and the compact density.",
+  "description": "Webox in a chat-app layout: servers on the left, channels and direct messages, compact and dark.",
   "authors": ["Webox"],
   "layout": "layout.json",
   "extends": "MomentumDark",

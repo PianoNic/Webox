@@ -70,6 +70,9 @@ sonora = "0.3"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Custom ringtone / message sounds: decode wav/mp3/ogg/flac (pure Rust), pick the file with the native open dialog.
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "ogg", "vorbis", "flac", "wav", "pcm"] }
+# The Discord theme's import (extras/themes/import_discord.rs): WOFF2 -> TrueType in Rust (MIT; Brotli via brotli-decompressor,
+# BSD-3-Clause / MIT).
+wuff = { version = "0.2", default-features = false, features = ["brotli"] }
 # Native open-file / folder dialog (Windows: IFileOpenDialog; Linux: desktop portal). No tauri/tao/wry.
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 # images from the clipboard (pasted screenshots). Already in the tree via egui-winit (same version + feature).

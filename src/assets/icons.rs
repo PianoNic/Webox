@@ -75,6 +75,10 @@ pub fn set_overrides(map: impl IntoIterator<Item = (String, Vec<u8>)>) {
     *w = (!m.is_empty()).then(|| std::sync::Arc::new(m));
     OVERRIDE_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
+/// The icon name of the server bar's home logo (WebCord's home-icon setting): drawn only while an override gives it.
+pub const HOME_LOGO: &str = "webox-home-logo";
+/// Whether the applied overrides draw `name`.
+pub fn has_override(name: &str) -> bool { overridden(name).is_some() }
 fn overridden(name: &str) -> Option<std::sync::Arc<[u8]>> {
     OVERRIDES.read().ok()?.as_ref()?.get(name).cloned()
 }

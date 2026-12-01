@@ -1,7 +1,7 @@
 {
   "schema": "webox-ui-layout/1",
   "id": "night-chat",
-  "name": "Night Chat",
+  "name": "WebCord",
   "surfaces": { "main": {
     "dock": "top", "id": "header", "size": { "pref": 32 },
     "child": { "slot": "header", "variants": { "bar": "title", "profile": "card" }, "slots": { "lead": "title_nav" } },

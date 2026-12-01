@@ -252,7 +252,7 @@ fn night_chat_is_a_builtin_package() {
     assert_eq!((t.selected, t.hover, t.sep, t.toast_bg), (grey(0.20), grey(0.12), grey(0.12), crate::hex(0x2C2D32)));
     let d = tmp("builtin");
     let mut themes = Themes::new(&d, &d.join("plugins"), true);
-    assert_eq!(themes.builtin, vec![NIGHT_CHAT.to_string()]);
+    assert_eq!(themes.builtin, vec![NIGHT_CHAT.to_string(), DISCORD.to_string()]);
     themes.select(Some(NIGHT_CHAT)).unwrap();
     assert!(themes.active_pkg().is_some());
 }
@@ -370,4 +370,68 @@ fn a_theme_can_name_a_built_in_layout() {
     assert_eq!(p.layout.as_deref(), Some(BUILTIN_LAYOUTS[0].1), "Night Chat's layout, by name");
     write_dir(&d, &manifest("dev.example.night", json!({ "layout": "webox:discordish" })));
     assert!(package::load(&Source::Dir(d)).1.iter().any(|x| x.error && x.path == "layout"));
+}
+
+#[test]
+fn the_built_in_discord_theme_brings_no_discord_file() {
+    let d = tmp("discord-builtin");
+    let mut t = Themes::new(&d, &d.join("plugins"), true);
+    t.select(Some(DISCORD)).unwrap();
+    let p = t.active_pkg().unwrap();
+    assert!(t.entries[DISCORD].findings.is_empty(), "{:?}", t.entries[DISCORD].findings);
+    assert_eq!(p.layout.as_deref(), Some(BUILTIN_LAYOUTS[0].1), "WebCord's layout");
+    assert!(p.fonts.iter().all(Option::is_none) && p.icons.is_empty() && p.sounds.is_empty(), "nothing imported yet: Webox's own");
+    // Every user: file it names is one the importer writes, and every sound id is one Webox plays.
+    let m: serde_json::Value = serde_json::from_str(include_str!("../../../themes/discord/webox-ui.json")).unwrap();
+    let files = import_discord::all_files();
+    for k in ["fonts", "icons", "sounds"] {
+        for (name, v) in m[k].as_object().unwrap() {
+            let f = v.as_str().unwrap().strip_prefix("user:").unwrap();
+            assert!(files.iter().any(|x| x == f), "{k}.{name}: {f}");
+            if k == "sounds" { assert!(crate::media::sounds::THEME_SOUNDS.iter().any(|e| e.0 == name), "{name}"); }
+        }
+    }
+    let u = p.user_assets.clone().unwrap();
+    assert_eq!((u.found, u.dir.clone()), (0, user_root(&d).join(DISCORD)));
+    // Imported files (a sound here) are used on the next load.
+    std::fs::create_dir_all(u.dir.join("sounds")).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/test_sounds/tone.mp3"), u.dir.join("sounds/message1.mp3")).unwrap();
+    assert!(t.reload(DISCORD));
+    assert_eq!(t.active_pkg().unwrap().sounds.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["message"]);
+    // WebCord is not Discord: its own colours, icons and font, nothing to import.
+    let w = t.entries[NIGHT_CHAT].pkg.clone().unwrap();
+    assert!(w.name == "WebCord" && w.user_assets.is_none() && w.icons.is_empty() && w.fonts.iter().all(Option::is_none));
+}
+
+#[test]
+fn theme_sounds_are_checked_and_a_bad_one_keeps_webox_s() {
+    let d = tmp("sounds");
+    std::fs::create_dir_all(d.join("sounds")).unwrap();
+    for f in ["tone.ogg", "tone.mp3"] { std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/test_sounds").join(f), d.join("sounds").join(f)).unwrap(); }
+    std::fs::write(d.join("sounds/big.wav"), vec![0u8; (3 << 20) + 1]).unwrap();
+    std::fs::write(d.join("sounds/noise.mp3"), b"not audio").unwrap();
+    // 31 s of silence: longer than a theme sound may be
+    let mut wav = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+    wav.extend(16u32.to_le_bytes()); wav.extend(1u16.to_le_bytes()); wav.extend(1u16.to_le_bytes()); wav.extend(8000u32.to_le_bytes());
+    wav.extend(16000u32.to_le_bytes()); wav.extend(2u16.to_le_bytes()); wav.extend(16u16.to_le_bytes());
+    wav.extend(b"data"); wav.extend((31 * 16000u32).to_le_bytes()); wav.extend(vec![0u8; 31 * 16000]);
+    std::fs::write(d.join("sounds/long.wav"), wav).unwrap();
+    write_dir(&d, &manifest("dev.example.sounds", json!({ "sounds": {
+        "message": "sounds/tone.ogg", "call.ringtone": "sounds/tone.mp3", "call.ringback": "sounds/big.wav", "call.muted": "sounds/noise.mp3",
+        "call.unmuted": "sounds/long.wav", "call.joined": "sounds/missing.ogg", "call.nope": "sounds/tone.ogg", "call.ended": "https://example.com/a.mp3",
+        "call.failed": "sounds/tone.txt" } })));
+    let (p, f) = package::load(&Source::Dir(d));
+    let p = p.expect("bad sounds are warnings");
+    assert!(f.iter().all(|x| !x.error), "{f:?}");
+    let mut ids: Vec<&str> = p.sounds.iter().map(|s| s.0.as_str()).collect();
+    ids.sort();
+    assert_eq!(ids, ["call.ringtone", "message"]);
+    for k in ["call.ringback", "call.muted", "call.unmuted", "call.joined", "call.nope", "call.ended", "call.failed"] {
+        assert!(f.iter().any(|x| x.path == format!("sounds.{k}")), "{k}: {f:?}");
+    }
+    assert!(p.sounds[0].1.len() > 10_000, "decoded to 48 kHz mono");
+    // A patch has no sounds.
+    let d = tmp("sounds-patch");
+    write_dir(&d, &manifest("dev.example.p", json!({ "kind": "patch", "sounds": {} })));
+    assert!(package::load(&Source::Dir(d)).1.iter().any(|x| x.error && x.path == "sounds"));
 }
