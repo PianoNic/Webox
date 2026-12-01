@@ -957,8 +957,9 @@ phases D0–D7 run alongside P1, P3, P7 and P8 here.
 1. JSON with comments, or TOML for package files? TOML reads better for themes but adds a dependency.
 2. Should data-only UI packages be the **only** way to ship layouts, with native plugins limited to
    `ui.theme.register` for computed themes? That would be simpler and safer.
-3. How far into Settings may a layout go? This design lets it place `settings_nav` / `settings_page` but not restyle
-   individual setting rows beyond tokens.
+3. How far into Settings may a layout go? This design lets it place `settings_nav` / `settings_page` and choose their
+   variants (`style: groups`, `frame: overlay`, `controls: pill`, docs/plugins.md), but not restructure the pages or
+   restyle individual setting rows beyond those variants and the `settings.*` colours.
 4. Should the call window and dock layouts belong to the same package choice as the main layout, or be chosen
    separately?
 5. Is a per-space layout ("focus mode" for one space) wanted, or is one global layout enough?

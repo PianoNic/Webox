@@ -15,6 +15,8 @@ mod customize_page;
 mod dev_page;
 pub(crate) mod nav;
 pub(crate) mod pages_a;
+mod overlay;
+pub(crate) mod pill;
 mod plugins_page;
 mod pages_b;
 mod sound_ui;
@@ -80,6 +82,26 @@ impl App {
 
     /// The whole Settings tab (called from frame.rs in place of the generic card).
     pub(crate) fn settings_tab(&mut self, ctx: &egui::Context, t: &Th, now: f64) {
+        use crate::ui::layout::Component as Cp;
+        // The layout's look: the controls (`controls: pill`) and the frame (`frame: overlay`, a layer over the window).
+        pill::set(self.layout.variant(Cp::SettingsPage, "controls") == "pill");
+        if self.layout.variant(Cp::SettingsPage, "frame") == "overlay" {
+            egui::CentralPanel::default().frame(egui::Frame::default()).show(ctx, |ui| {
+                let full = ui.available_rect_before_wrap();
+                let _ = ui.allocate_rect(full, Sense::hover());
+                let mut s: SUi = ctx.data(|d| d.get_temp(egui::Id::new("settings-ui"))).unwrap_or_default();
+                if let Some(p) = ctx.data_mut(|d| d.remove_temp::<Page>(egui::Id::new("settings-goto"))) { s.page = p; if let Some(par) = nav::parent(p) { if !s.open.contains(&par) { s.open.push(par); } } }
+                self.settings_overlay(ctx, t, &mut s, full, now);
+                let close = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("settings-close-now"))).unwrap_or(false);
+                if close || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                    if close || s.search.is_empty() { self.act(Act::Back, ctx); } else { s.search.clear(); s.applied.clear(); }
+                }
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("settings-ui"), s));
+            });
+            pill::set(false);
+            if ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("settings-signout"))).unwrap_or(false) { self.sign_out(); }
+            return;
+        }
         egui::CentralPanel::default().frame(egui::Frame::default().inner_margin(egui::Margin { left: 0, right: 4, top: 0, bottom: 0 })).show(ctx, |ui| {
             let full = ui.available_rect_before_wrap();
             let _ = ui.allocate_rect(full, Sense::hover());
@@ -97,10 +119,12 @@ impl App {
             }
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("settings-ui"), s));
         });
+        pill::set(false);
         if ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("settings-signout"))).unwrap_or(false) { self.sign_out(); }
     }
 
     fn settings_nav(&mut self, ui: &mut egui::Ui, t: &Th, s: &mut SUi, nav_rect: Rect) {
+        if self.layout.variant(crate::ui::layout::Component::SettingsNav, "style") == "groups" { return self.settings_nav_groups(ui, t, s, nav_rect, false); }
         let k = kit::tok(t);
         let sf = Rect::from_min_size(nav_rect.min + Vec2::new(12.0, 12.0), Vec2::new(nav_rect.width() - 24.0, 32.0));
         let dm = crate::ui::theme::density::m(); // navigation rows: Standard top 56, rows 36 on a 38 pitch
@@ -186,9 +210,14 @@ impl App {
     fn settings_search(&mut self, ui: &mut egui::Ui, t: &Th, s: &mut SUi, sf: Rect, now: f64) {
         let k = kit::tok(t);
         let id = egui::Id::new("settings-search");
-        ui.painter().rect_filled(sf, 8.0, k.input_bg);
         let focused = ui.memory(|m| m.has_focus(id));
-        ui.painter().rect_stroke(sf, 8.0, Stroke::new(if focused { 2.0_f32 } else { 1.0_f32 }, if focused { k.focus } else { k.outline }), egui::StrokeKind::Inside);
+        if pill::on() { // the pill look: a flat field, an accent outline while focused
+            ui.painter().rect_filled(sf, 4.0, t.c(C::SettingsInput));
+            if focused { ui.painter().rect_stroke(sf, 4.0, Stroke::new(1.0_f32, t.accent), egui::StrokeKind::Inside); }
+        } else {
+            ui.painter().rect_filled(sf, 8.0, k.input_bg);
+            ui.painter().rect_stroke(sf, 8.0, Stroke::new(if focused { 2.0_f32 } else { 1.0_f32 }, if focused { k.focus } else { k.outline }), egui::StrokeKind::Inside);
+        }
         self.icons.paint(ui, "search-regular", Rect::from_center_size(sf.left_center() + Vec2::new(16.0, 0.0), Vec2::splat(16.0)), t.text2);
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(sf.min + Vec2::new(32.0, 0.0), sf.max - Vec2::new(28.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
         

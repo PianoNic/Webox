@@ -1364,11 +1364,26 @@ Text editing, formatting, mentions, emoji and GIF pickers, attachments, drafts p
 
 #### `settings_nav@1` (required, or reachable; at least 200 × 300 pt)
 
-Settings' page list and its search. Emits `settings.open`. Parts: `row`.
+Settings' page list and its search. Emits `settings.open`. Parts: `row`, `header`, `search`.
+
+- Variants: `style` = `tree` (the Webex list with icons and expanding parents) or `groups` (category headers in small
+  capitals: User Settings, App Settings, Webox; rows 32 high; Sign Out and the version at the end).
 
 #### `settings_page@1` (required, at least 360 × 300 pt)
 
-The open Settings page. A layout places it but cannot restructure the pages.
+The open Settings page. A layout places it but cannot restructure the pages: the pages are the same code in every look.
+
+- Emits `nav.back` (the close button and Esc with `frame: overlay`).
+- Variants: `frame` = `page` (two cards beside the rail) or `overlay` (a layer over the whole window below the header,
+  opening with a short fade and scale: the sidebar region on the left with the navigation right-aligned in it, the page
+  column at most 740 wide, a round close button with "ESC" under it; the layout leaves the rail out of its settings case).
+  `controls` = `webex` (check boxes, radio buttons, thin sliders, outlined buttons) or `pill` (switches, radio cards, filled
+  sliders and buttons, section headers in small capitals with dividers).
+- Parts: `title`, `section`, `toggle`, `radio`, `slider`, `button`, `close`. Colours `settings.*` (sidebar and content
+  background, nav row selected / hovered, header text, divider, input, toggle on / off / knob, radio background / hovered /
+  selected / ring, slider track / fill / grabber, secondary and primary button); each defaults to a role of the theme
+  (`card`, `conv`, `selected`, `hover`, `text2`, `sep`, `search`, `green`, `accent`, `pill`), so a theme's palette carries
+  over without setting them.
 
 #### `page@1` (required, at least 420 × 300 pt)
 
