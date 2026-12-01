@@ -42,6 +42,7 @@ impl Fav {
         let st = |k: &str| v[k].as_str().map(str::to_string);
         let n = |k: &str| v[k].as_u64().unwrap_or(0) as u32;
         let (id, thumb_url, media_url) = (st("id").filter(|s| !s.is_empty())?, st("thumb_url")?, st("media_url")?);
+        let thumb_url = crate::extras::giphy::smooth_thumb(&thumb_url); // saved with the old few-fps rendition
         Some(Fav { id, title: st("title").unwrap_or_default(), thumb_url, media_url, thumb_w: n("thumb_w"), thumb_h: n("thumb_h"), media_w: n("media_w"), media_h: n("media_h"),
                    kind: match st("kind").as_deref() { Some("sticker") => "sticker".into(), Some("upload") => "upload".into(), _ => "gif".into() },
                    src: st("src").unwrap_or_default() })
@@ -95,7 +96,7 @@ impl Favs {
 mod tests {
     use super::*;
 
-    fn g(id: &str) -> Gif { Gif { id: id.into(), title: format!("t {id}"), thumb_url: format!("https://media.giphy.com/{id}/200w_d.gif"), thumb_w: 200, thumb_h: 100,
+    fn g(id: &str) -> Gif { Gif { id: id.into(), title: format!("t {id}"), thumb_url: format!("https://media.giphy.com/{id}/200w.gif"), thumb_w: 200, thumb_h: 100,
         media_url: format!("https://media.giphy.com/{id}/giphy.gif"), media_w: 480, media_h: 240 } }
 
     fn tmp(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("webox-favs-test-{name}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); d }

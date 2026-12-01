@@ -106,7 +106,7 @@ fn giphy_gifs_convert_for_the_favourites_and_toggle() {
     let a = cloud::Attachment { name: "Happy Cat.gif".into(), width: 480, height: 270, giphy: Some(cloud::Giphy { id: "xT9".into(), url: "https://media3.giphy.com/media/xT9/giphy.gif?cid=1".into(), title: "Happy Cat.GIF".into() }), ..Default::default() };
     let g = giphy_to_gif(&a).expect("giphy gif");
     assert_eq!((g.id.as_str(), g.title.as_str()), ("xT9", "Happy Cat"));
-    assert_eq!(g.thumb_url, "https://media3.giphy.com/media/xT9/200w_d.gif");
+    assert_eq!(g.thumb_url, "https://media3.giphy.com/media/xT9/200w.gif");
     assert_eq!(g.media_url, "https://media3.giphy.com/media/xT9/giphy.gif?cid=1");
     assert_eq!((g.thumb_w, g.thumb_h, g.media_w, g.media_h), (200, 112, 480, 270));
     // An uploaded GIF (no giphy source) or a source without id / https gets no Giphy star.
