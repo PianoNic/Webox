@@ -74,6 +74,7 @@ impl Act {
             Act::OpenDirect(_) => "space.open_direct", Act::CallJoin(_) => "call.join", Act::SettingsAt(_) => "settings.open",
             Act::ConvTab(_) => "conv.tab", Act::SpacePins(_) => "space.pins", Act::SpaceFind(_) => "space.find",
             Act::SpaceSettingsMenu(_) => "menu.space_settings", Act::CallIn { .. } => "call.start_in", Act::ComposerTool(_) => "composer.tool",
+            Act::CallShare => "call.share", Act::CallPopout => "call.popout",
         }
     }
 
@@ -97,6 +98,7 @@ impl Act {
             "space.favorite" => Act::SpaceFavorite(s("space")?.to_string(), b("on")?),
             "call.start" => Act::CallStart { email: s("email")?.to_string(), name: s("name").unwrap_or_default().to_string(), video: b("video").unwrap_or(false) },
             "call.hang_up" => Act::CallHangUp, "call.mute" => Act::CallMute, "call.video" => Act::CallVideo,
+            "call.share" => Act::CallShare, "call.popout" => Act::CallPopout,
             "panel.toggle" => Act::PanelToggle(Panel::parse(s("panel")?)?),
             "menu.status" => Act::MenuStatus, "menu.space" => Act::SpaceMenu(s("space")?.to_string()),
             "profile.open" => Act::ProfileOpen(s("person")?.to_string()), "space.open_direct" => Act::OpenDirect(s("person")?.to_string()),
@@ -115,16 +117,27 @@ impl Act {
     }
 }
 
+/// What a call control action presses: the same `CallActions` as the call window's button (hang up, mute, video).
+pub(crate) fn call_control(a: &Act) -> Option<crate::ui::call::CallActions> {
+    use crate::ui::call::CallActions as C;
+    match a {
+        Act::CallHangUp => Some(C { hang: true, ..Default::default() }),
+        Act::CallMute => Some(C { mute: true, ..Default::default() }),
+        Act::CallVideo => Some(C { video: true, ..Default::default() }),
+        _ => None,
+    }
+}
+
 /// The actions a theme's widgets may use (docs/data-api.md §5.2): the id, and the write tier it needs (None = free:
 /// navigation and the window's own state). Anything else, such as leaving a space, stays with the built-in UI and its
 /// confirmations.
 pub(crate) fn theme_tier(id: &str) -> Option<(&'static str, Option<&'static str>)> {
-    const FREE: [&str; 24] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
+    const FREE: [&str; 25] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
         "shortcuts.toggle", "space.new", "contacts.open", "space.open", "list.tab", "ui.rail_wide", "panel.toggle", "space.copy_info",
         "menu.status", "menu.space", "profile.open", "space.open_direct", "conv.tab", "space.pins", "space.find", "menu.space_settings",
-        "composer.tool"];
-    const WRITE: [(&str, &str); 7] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
-        ("call.mute", "write.calls"), ("call.video", "write.calls"), ("call.join", "write.calls"), ("call.start_in", "write.calls")];
+        "composer.tool", "call.popout"];
+    const WRITE: [(&str, &str); 8] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
+        ("call.mute", "write.calls"), ("call.video", "write.calls"), ("call.join", "write.calls"), ("call.start_in", "write.calls"), ("call.share", "write.calls")];
     FREE.iter().find(|x| **x == id).map(|x| (*x, None)).or_else(|| WRITE.iter().find(|x| x.0 == id).map(|x| (x.0, Some(x.1))))
 }
 
@@ -162,7 +175,7 @@ impl App {
                 Ok(())
             }
             // No call: nothing to do, and nothing to say.
-            Act::CallHangUp | Act::CallMute | Act::CallVideo if !self.call_active() => Err(Refusal(String::new())),
+            Act::CallHangUp | Act::CallMute | Act::CallVideo | Act::CallShare | Act::CallPopout if !self.call_active() => Err(Refusal(String::new())),
             _ => Ok(()),
         }
     }
@@ -174,9 +187,11 @@ impl App {
             Act::SpaceOpen(id) => self.open_space(id),
             Act::SpaceFavorite(id, on) => self.set_favorite(&id, on),
             Act::CallStart { email, name, video } => self.start_call_with(&email, &name, now, video),
-            Act::CallHangUp => self.hang_up(),
-            Act::CallMute => self.apply_call_actions(crate::ui::call::CallActions { mute: true, ..Default::default() }),
-            Act::CallVideo => self.apply_call_actions(crate::ui::call::CallActions { video: true, ..Default::default() }),
+            // The call controls do what the call window's buttons do, on the same path (`finish_call_actions`: the offline sample
+            // acts on its made-up call only), wherever the button sits: the call window, the inline stage, a theme's panel.
+            Act::CallHangUp | Act::CallMute | Act::CallVideo => if let Some(c) = call_control(&a) { self.finish_call_actions(ctx, c, "") },
+            Act::CallShare => self.call_share_pressed(now),
+            Act::CallPopout => self.call_popout(),
             Act::PanelToggle(Panel::List) => self.list_hidden = !self.list_hidden,
             Act::MenuStatus => {
                 // The status menu opens at the widget that asked (Night Chat's self panel), else at the header's avatar.
@@ -246,6 +261,11 @@ impl App {
             StateKey::CallMuted => StateVal::Bool(self.call.muted),
             StateKey::NavCanBack => StateVal::Bool(self.hpos > 0),
             StateKey::NavCanForward => StateVal::Bool(self.hpos + 1 < self.history.len()),
+            StateKey::CallState => self.call_state_id().map_or(StateVal::None, StateVal::Str),
+            StateKey::CallSpace => self.call_space().map_or(StateVal::None, StateVal::Str),
+            StateKey::CallName => self.call.cur.as_ref().map_or(StateVal::None, |c| StateVal::Str(&c.name)),
+            StateKey::CallCamera => StateVal::Bool(self.call_active() && self.call.video.wanted),
+            StateKey::CallSharing => StateVal::Bool(self.call_active() && (self.call.sharing || self.call.share_pending)),
         }
     }
 
@@ -264,18 +284,25 @@ impl App {
 /// The state keys (docs/plugins.md, "State keys").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[allow(dead_code)]
-pub(crate) enum StateKey { NavPage, SpaceSelected, SpaceSelectedDirect, SpaceSelectedClosed, CallActive, UiRailWide, UiListHidden, UnreadCount, CallMuted, NavCanBack, NavCanForward }
+pub(crate) enum StateKey { NavPage, SpaceSelected, SpaceSelectedDirect, SpaceSelectedClosed, CallActive, UiRailWide, UiListHidden, UnreadCount, CallMuted, NavCanBack, NavCanForward,
+    /// The call's state (`call.state`): incoming, connecting, ringing, connected, reconnecting or ended; none without a call.
+    CallState,
+    /// The conversation the call belongs to (`call.space`), the call's name (`call.name`), our camera and our share on.
+    CallSpace, CallName, CallCamera, CallSharing }
 
 #[allow(dead_code)]
 impl StateKey {
-    pub(crate) const ALL: [StateKey; 11] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
-        StateKey::CallActive, StateKey::UiRailWide, StateKey::UiListHidden, StateKey::UnreadCount, StateKey::CallMuted, StateKey::NavCanBack, StateKey::NavCanForward];
+    pub(crate) const ALL: [StateKey; 16] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
+        StateKey::CallActive, StateKey::UiRailWide, StateKey::UiListHidden, StateKey::UnreadCount, StateKey::CallMuted, StateKey::NavCanBack, StateKey::NavCanForward,
+        StateKey::CallState, StateKey::CallSpace, StateKey::CallName, StateKey::CallCamera, StateKey::CallSharing];
     pub(crate) fn id(self) -> &'static str {
         match self {
             StateKey::NavPage => "nav.page", StateKey::SpaceSelected => "space.selected", StateKey::SpaceSelectedDirect => "space.selected.direct",
             StateKey::SpaceSelectedClosed => "space.selected.closed", StateKey::CallActive => "call.active", StateKey::UiRailWide => "ui.rail_wide",
             StateKey::UiListHidden => "ui.list_hidden", StateKey::UnreadCount => "unread.count", StateKey::CallMuted => "call.muted",
             StateKey::NavCanBack => "nav.can_back", StateKey::NavCanForward => "nav.can_forward",
+            StateKey::CallState => "call.state", StateKey::CallSpace => "call.space", StateKey::CallName => "call.name",
+            StateKey::CallCamera => "call.camera", StateKey::CallSharing => "call.sharing",
         }
     }
     pub(crate) fn parse(s: &str) -> Option<StateKey> { Self::ALL.into_iter().find(|k| k.id() == s) }
@@ -323,6 +350,7 @@ mod tests {
             (Act::ConvTab(ConvTab::Content), json!({"tab": "content"})), (Act::SpacePins("s1".into()), json!({"space": "s1"})),
             (Act::SpaceFind("s1".into()), json!({"space": "s1"})), (Act::SpaceSettingsMenu("s1".into()), json!({"space": "s1"})),
             (Act::CallIn { space: "s1".into(), video: true }, json!({"space": "s1", "video": true})), (Act::ComposerTool("gif"), json!({"tool": "gif"})),
+            (Act::CallShare, json!({})), (Act::CallPopout, json!({})),
         ];
         for (a, args) in cases { assert_eq!(Act::parse(a.id(), &args).as_ref(), Some(&a), "{}", a.id()); }
     }
@@ -344,6 +372,19 @@ mod tests {
         assert_eq!(conv_tab_id(ConvTab::Profile), conv_tab_id(ConvTab::People));
         for id in ["conv.tab", "space.pins", "space.find", "menu.space_settings", "composer.tool"] { assert_eq!(theme_tier(id).map(|t| t.1), Some(None), "{id}"); }
         assert_eq!(theme_tier("call.start_in").map(|t| t.1), Some(Some("write.calls")));
+    }
+
+    #[test]
+    fn the_call_controls_press_what_the_call_window_buttons_press() {
+        // Mute, video and hang up through the bus are the window's CallActions, one flag each (finish_call_actions applies them).
+        let one = |a: &Act| { let c = call_control(a).unwrap(); (c.hang, c.mute, c.video, c.answer, c.dismiss, c.message, c.contact, c.toggle_ring, c.reply.is_some()) };
+        assert_eq!(one(&Act::CallHangUp), (true, false, false, false, false, false, false, false, false));
+        assert_eq!(one(&Act::CallMute), (false, true, false, false, false, false, false, false, false));
+        assert_eq!(one(&Act::CallVideo), (false, false, true, false, false, false, false, false, false));
+        assert!(call_control(&Act::CallShare).is_none() && call_control(&Act::CallPopout).is_none(), "own paths: the share button, the pop out");
+        // A theme may use them: the controls with the calls write tier, popping out freely.
+        for id in ["call.hang_up", "call.mute", "call.video", "call.share"] { assert_eq!(theme_tier(id).map(|t| t.1), Some(Some("write.calls")), "{id}"); }
+        assert_eq!(theme_tier("call.popout").map(|t| t.1), Some(None));
     }
 
     #[test]

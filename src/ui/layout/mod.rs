@@ -22,15 +22,16 @@ pub(crate) use parse::parse;
 /// navigation and page, or a page.
 pub(crate) const DEFAULT_LAYOUT: &str = include_str!("default.json");
 
-/// The built-in call surfaces (`surfaces.call_window`, `surfaces.dock`), used for a layout that has none: the call window's
-/// stage with the participants panel docked right while it is open, and the calling dock's call card.
+/// The built-in call surfaces (`surfaces.call_window`, `surfaces.dock`, `surfaces.call_inline`), used for a layout that has
+/// none: the call window's stage with the participants panel docked right while it is open, the calling dock's call card,
+/// and the call inside the conversation (shown where a layout chooses `conversation` variant `call: inline`).
 pub(crate) const DEFAULT_CALL: &str = include_str!("call.json");
 
 /// The window a surface tree arranges.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Surface { Main, CallWindow, Dock }
+pub(crate) enum Surface { Main, CallWindow, Dock, Inline }
 impl Surface {
-    pub(crate) fn key(self) -> &'static str { match self { Surface::Main => "main", Surface::CallWindow => "call_window", Surface::Dock => "dock" } }
+    pub(crate) fn key(self) -> &'static str { match self { Surface::Main => "main", Surface::CallWindow => "call_window", Surface::Dock => "dock", Surface::Inline => "call_inline" } }
 }
 
 /// A component a layout can place. Each keeps all of its behaviour; a layout only places it (theming engine §1).
@@ -86,14 +87,16 @@ const SPECS: [Spec; 13] = [
         variants: &[("orientation", &["vertical"]), ("labels", &["when_wide", "never", "always"]), ("source", &["pages", "teams_and_spaces"])],
         parts: &["item", "item.badge"] },
     Spec { id: "space_list", version: 1, need: Need::RequiredReachable, min: [220.0, 200.0], reads: &["space.selected", "unread.count"],
-        emits: &["space.open", "space.favorite", "space.new", "list.tab"], slots: &["top", "row.trailing", "footer", "row"],
+        emits: &["space.open", "space.favorite", "space.new", "list.tab"], slots: &["top", "row.trailing", "footer", "row", "footer_top"],
         variants: &[("row", &["two_line", "one_line"]), ("style", &["card", "flat"]), ("header", &["title", "none"]), ("sections", &["favorites", "flat"]), ("home", &["all", "no_teams"])],
         parts: &["row", "row.avatar", "row.unread"] },
     Spec { id: "conversation", version: 1, need: Need::Required, min: [420.0, 300.0],
-        reads: &["space.selected", "space.selected.direct", "space.selected.closed", "call.active"],
-        emits: &["space.favorite", "call.start", "call.hang_up"], slots: &["header", "composer_tools"],
+        reads: &["space.selected", "space.selected.direct", "space.selected.closed", "call.active", "call.space"],
+        emits: &["space.favorite", "call.start", "call.hang_up", "call.popout"], slots: &["header", "composer_tools"],
         variants: &[("header", &["banner", "bar", "pills"]), ("messages", &["flat", "cozy"]), ("composer", &["bar", "box"]), ("receipts", &["row", "none"]), ("send", &["buttons", "enter"]), ("replies", &["quote", "line"]),
-            ("reactions", &["chips", "pills"]), ("pickers", &["separate", "tabs"])],
+            ("reactions", &["chips", "pills"]), ("pickers", &["separate", "tabs"]),
+            // Where a running call of this conversation shows: its own window, or a stage above the messages (`surfaces.call_inline`).
+            ("call", &["window", "inline"])],
         parts: &["chat_header", "space_tabs", "message_list", "composer"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
         slots: &[], variants: &[("style", &["tree", "groups"])], parts: &["row", "header", "search"] },
@@ -113,8 +116,8 @@ const SPECS: [Spec; 13] = [
         emits: &["space.open"], slots: &["hover_bar"], variants: &[], parts: &["row", "bubble", "jump_button", "reaction"] },
     Spec { id: "composer", version: 1, need: Need::PartOf(Component::Conversation), min: [300.0, 60.0], reads: &["space.selected.closed"],
         emits: &["composer.command"], slots: &["toolbar"], variants: &[], parts: &["toolbar", "send", "popup"] },
-    Spec { id: "call_stage", version: 1, need: Need::Required, min: [240.0, 200.0], reads: &["call.active", "call.muted"],
-        emits: &["call.mute", "call.video", "call.hang_up"], slots: &[],
+    Spec { id: "call_stage", version: 1, need: Need::Required, min: [240.0, 200.0], reads: &["call.active", "call.muted", "call.state", "call.camera", "call.sharing"],
+        emits: &["call.mute", "call.video", "call.share", "call.hang_up", "call.popout"], slots: &[],
         variants: &[("arrangement", &["speaker", "grid"]), ("filmstrip", &["right", "left", "bottom"]), ("controls", &["bottom", "top"]),
             ("stats", &["center", "left", "right"])],
         parts: &["tile", "control_bar", "filmstrip", "stats"] },
@@ -180,7 +183,7 @@ pub(crate) struct StackItem { pub size: Size, pub grow: bool, pub node: Node }
 
 /// A parsed layout file: the main window's tree, and the call surfaces' trees when it has them.
 #[derive(Clone, PartialEq, Debug)]
-pub(crate) struct Layout { pub id: String, pub name: String, pub main: Node, pub call_window: Option<Node>, pub dock: Option<Node> }
+pub(crate) struct Layout { pub id: String, pub name: String, pub main: Node, pub call_window: Option<Node>, pub dock: Option<Node>, pub call_inline: Option<Node> }
 
 /// A finding with the JSON path it is about ("surfaces.main.rest.child").
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -191,7 +194,7 @@ impl std::fmt::Display for Error { fn fmt(&self, f: &mut std::fmt::Formatter) ->
 pub(crate) fn validate(l: &Layout) -> Result<(), Vec<Error>> {
     let mut errs = vec![];
     validate_surface(&l.main, Surface::Main, &mut errs);
-    for (s, n) in [(Surface::CallWindow, &l.call_window), (Surface::Dock, &l.dock)] {
+    for (s, n) in [(Surface::CallWindow, &l.call_window), (Surface::Dock, &l.dock), (Surface::Inline, &l.call_inline)] {
         if let Some(n) = n { validate_surface(n, s, &mut errs) }
     }
     if errs.is_empty() { Ok(()) } else { Err(errs) }
@@ -206,7 +209,7 @@ fn validate_surface(root: &Node, surface: Surface, errs: &mut Vec<Error>) {
         if matches!(n, Node::View(_)) && call { errs.push(Error { path: path.into(), msg: "views are not placed on the call surfaces yet".into() }) }
         if let Node::Slot { component, variants, slots } = n {
             if component.on_call() != call {
-                errs.push(Error { path: path.into(), msg: format!("{} belongs on {}", component.id(), if call { "surfaces.main" } else { "surfaces.call_window or surfaces.dock" }) });
+                errs.push(Error { path: path.into(), msg: format!("{} belongs on {}", component.id(), if call { "surfaces.main" } else { "surfaces.call_window or surfaces.dock (or surfaces.call_inline)" }) });
             }
             found.push(*component);
             for (k, _) in slots {
@@ -293,8 +296,8 @@ pub(crate) struct Compiled {
     pub views: Vec<String>,
     /// Its own views and data (`views`, `data`), compiled once.
     pub set: Option<std::sync::Arc<crate::ui::view::Set>>,
-    /// The call window's and the calling dock's trees (the layout's own, else [`DEFAULT_CALL`]'s).
-    pub call: Option<Box<[Compiled; 2]>>,
+    /// The call window's, the calling dock's and the inline call's trees (the layout's own, else [`DEFAULT_CALL`]'s).
+    pub call: Option<Box<[Compiled; 3]>>,
 }
 
 /// A visible leaf of a solve: a component in its rect, or a card's rect (painted before what it holds).
@@ -312,11 +315,9 @@ pub(crate) fn compile(l: &Layout) -> Compiled {
     let mut c = one(&l.main);
     // The call surfaces: the layout's own, else the built-in ones (validated by the tests).
     let builtin = || parse::surfaces(&serde_json::from_str(DEFAULT_CALL).expect("ui/layout/call.json is JSON")).expect("ui/layout/call.json is valid");
-    let (cw, dock) = match (&l.call_window, &l.dock) {
-        (Some(a), Some(b)) => (one(a), one(b)),
-        (a, b) => { let d = builtin(); (one(a.as_ref().unwrap_or(&d.0)), one(b.as_ref().unwrap_or(&d.1))) }
-    };
-    c.call = Some(Box::new([cw, dock]));
+    let d = (l.call_window.is_none() || l.dock.is_none() || l.call_inline.is_none()).then(builtin);
+    let pick = |own: &Option<Node>, i: usize| one(own.as_ref().unwrap_or_else(|| { let d = d.as_ref().expect("built-in surfaces"); [&d.0, &d.1, &d.2][i] }));
+    c.call = Some(Box::new([pick(&l.call_window, 0), pick(&l.dock, 1), pick(&l.call_inline, 2)]));
     c
 }
 

@@ -89,7 +89,7 @@ fn every_layout_behaves_the_same() {
         }
         // The call surfaces: a stage always, the participants panel while it is open.
         let m = main::Main::new(c);
-        for s in [Surface::CallWindow, Surface::Dock] {
+        for s in [Surface::CallWindow, Surface::Dock, Surface::Inline] {
             let sc = m.surface(s).unwrap_or_else(|| panic!("{name}: no {} surface", s.key()));
             for roster in [false, true] {
                 let area = Rect::from_min_size(pos2(0.0, 40.0), eframe::egui::vec2(1000.0, 660.0));

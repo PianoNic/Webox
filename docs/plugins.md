@@ -1213,7 +1213,9 @@ plan with them (docs/theming-engine.md, decision 7); they may still change until
 | `ui.rail_wide` | | toggles the labelled rail |
 | `panel.toggle` | `panel`: `list` | |
 | `call.start` | `email`, `name`?, `video`? | no call in progress; `locus::call_allowed`; connected |
-| `call.hang_up`, `call.mute`, `call.video` | | a call is in progress |
+| `call.hang_up`, `call.mute`, `call.video` | | a call is in progress; does what the call window's button does |
+| `call.share` | | a call is in progress; the share picker, or our share stops (the call window's share button) |
+| `call.popout` | | a call is in progress; a call shown inside its conversation moves to the call window (closing that window brings it back) |
 | `call.join` | `space` | the space is known; no call in progress |
 | `settings.open` | `page`? (`audio`, `video`, `appearance`, ... — the Settings pages) | |
 | `menu.status`, `menu.space` | `menu.space`: `space` | opens the built-in menu at the widget |
@@ -1236,6 +1238,10 @@ State keys (read-only):
 | `space.selected.direct`, `space.selected.closed` | bool |
 | `call.active` | bool |
 | `call.muted` | bool: my microphone is muted |
+| `call.state` | `incoming`, `connecting`, `ringing`, `connected`, `reconnecting` or `ended` (still on screen); none without a call |
+| `call.space` | the id of the call's conversation (the 1:1 space with the other side, or the space whose meeting it is), or none |
+| `call.name` | the call's name (the other side, or the space) |
+| `call.camera`, `call.sharing` | bool: my camera is on; my screen share runs or is starting |
 | `nav.can_back`, `nav.can_forward` | bool: `nav.back` / `nav.forward` has somewhere to go |
 | `ui.rail_wide`, `ui.list_hidden` | bool |
 | `unread.count` | number of unread spaces |
@@ -1298,7 +1304,9 @@ unread state, drag to reorder favourites, the row menu and scrolling stay in Web
   team the list shows, "" for the conversations, and `list.page`), `row.trailing`, `footer` (a view under the rows, e.g. a
   self panel), `row` (a view that draws each row; it gets the row as `row`: `row.id`, `row.title`, `row.sub`,
   `row.sub_color`, `row.selected`, `row.unread`, `row.hovered`, `row.pressed`, `row.draft`, `row.menu`, `row.direct` (a 1:1
-  conversation), `row.channel` (a group space listed under its team), and `{"avatar": "{row}"}` draws its picture).
+  conversation), `row.channel` (a group space listed under its team), and `{"avatar": "{row}"}` draws its picture),
+  `footer_top` (a view above the `footer`, as high as it wants and nothing while its root's `when` hides it, e.g. a voice
+  panel reading `call.active`, `call.state`, `call.name` and `call.space`).
 - Variants: `row`: `two_line`, `one_line` (the compact view). `style`: `card` (a rounded card, inset rows), `flat` (a list
   with a 1 pt border and a rounded top-left corner, full-width 42 pt rows, a thin scroll bar that shows on hover, no gap
   to the conversation). `header`: `title`, `none` (no title row, filter, tabs or recommended messages). `sections`:
@@ -1311,8 +1319,8 @@ unread state, drag to reorder favourites, the row menu and scrolling stay in Web
 The selected space: header, tabs, messages and composer, as one composite. It keeps the couplings between its parts (the
 composer's height pushing the list, reply and edit banners, the jump button above the composer).
 
-- Reads `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active`. Emits `space.favorite`,
-  `call.start`, `call.hang_up`.
+- Reads `space.selected`, `space.selected.direct`, `space.selected.closed`, `call.active`, `call.space`. Emits
+  `space.favorite`, `call.start`, `call.hang_up`, `call.popout`.
 - Slots: `header` (a view that draws the header, as high as its root; it gets the open space as `chat`: `chat.id`,
   `chat.title`, `chat.direct`, `chat.sub` and `chat.sub_color` (a 1:1 partner's presence line, else the team's name),
   `chat.favorite`, `chat.closed`, `chat.meeting`, `chat.in_call`, `chat.tab` and `chat.members`), `composer_tools` (a view
@@ -1329,7 +1337,11 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   Emojis, the GIFs tab the standard picker's search and results in two columns; with the GIF Extras plugin on, that
   plugin's popup in the same look, with Stickers and its start page of tiles. The Emojis tab has a category rail,
   collapsible sections and the hovered emoji's shortcode; reacting to a message opens the popout with only that tab;
-  colours `popout.*`).
+  colours `popout.*`). `call`: `window` (a running call shows in the call window), `inline` (the call shows inside its
+  conversation: a stage between the header and the messages, arranged by `surfaces.call_inline`, with "pop out" (`call.popout`)
+  and full-screen buttons and a drag handle at its bottom edge (double-click: the default height); the call window opens
+  only when popped out, and closing it brings the call back; while another conversation is open the stage is not shown;
+  the incoming-call toast stays as it is).
 - Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below). Values: `conversation.width.min`,
   `icon_button.size`, `icon_button.icon`, `icon_button.gap`.
 
@@ -1392,9 +1404,10 @@ Every other page (Meetings, Calling, Contacts, Teams, Whiteboards, Voicemail) dr
 - Reads `nav.page`. Emits `space.open`, `call.start`. Parts: `list`, `detail`.
 
 **Call surfaces.** Besides `surfaces.main`, a layout may give `surfaces.call_window` (the call window, below its title
-bar) and `surfaces.dock` (the calling dock's body). Each is a tree of the same nodes holding only the two call components;
-a layout without them gets the built-in ones (`src/ui/layout/call.json`: the participants panel docked right while it is
-open, the dock's call card). The state key `panel.roster.open` is true while the participants panel is open and fits.
+bar), `surfaces.dock` (the calling dock's body) and `surfaces.call_inline` (the call inside its conversation, with
+`conversation` variant `call: inline`). Each is a tree of the same nodes holding only the two call components; a layout
+without them gets the built-in ones (`src/ui/layout/call.json`: the participants panel docked right while it is open, the
+dock's call card, the inline stage with `arrangement: grid`). The state key `panel.roster.open` is true while the participants panel is open and fits.
 The tiles themselves (video, names, mute and speaker states, the screen share) stay Webox's; a layout only arranges them.
 
 ```json
@@ -1410,7 +1423,11 @@ The tiles themselves (video, names, mute and speaker states, the screen share) s
 The call itself: the other side's picture or avatar, your self view, the received screen share with its film strip, the
 control bar, the statistics panel. In the dock it is the call card.
 
-- Reads `call.active`, `call.muted`. Emits `call.mute`, `call.video`, `call.hang_up`.
+- Reads `call.active`, `call.muted`, `call.state`, `call.camera`, `call.sharing`. Emits `call.mute`, `call.video`,
+  `call.share`, `call.hang_up`, `call.popout`. Inside the conversation it is a row of tiles (rounded, the picture or a large
+  avatar, the name and a muted microphone at the bottom left, a green ring around the speaker) with round controls under
+  them (camera, share, the microphone with a chevron to the audio devices, hang up); every control dispatches the action
+  the call window's button stands for.
 - Variants: `arrangement`: `speaker` (the other side fills the stage, your video as a movable picture-in-picture), `grid`
   (your video as a tile beside theirs). `filmstrip`: `right`, `left`, `bottom` (where the person goes while a screen is
   shared). `controls`: `bottom`, `top` (the control bar under the title bar). `stats`: `center`, `left`, `right` (the

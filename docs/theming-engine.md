@@ -702,6 +702,12 @@ bindings and limits.
 `src/ui/layout/call.json`), the contracts `call_stage@1` (variants `arrangement`: speaker | grid, `filmstrip`: right | left |
 bottom, `controls`: bottom | top, `stats`: center | left | right) and `call_roster@1`; the call window and the dock solve
 their surface into a reused buffer and only place the parts (`call_win::CallPlace`), media and signalling untouched.
+*Also done:* the call inside its conversation (`conversation` variant `call: inline`, arranged by `surfaces.call_inline`;
+`src/ui/call_win/inline.rs`): a resizable stage above the messages with the call's tiles and round controls that dispatch
+the call window's actions (`call.mute`, `call.video`, `call.share`, `call.hang_up`, `call.popout`), pop out to the call
+window and back, and the state keys `call.state`, `call.space`, `call.name`, `call.camera`, `call.sharing` for a theme's
+voice panel (the `space_list` slot `footer_top`; WebCord's). Screenshots: `WEBOX_SHOT_CALL_IN=<space id>` (with
+`WEBOX_SHOT_CALL`; `WEBOX_SHOT_CALL_PEOPLE=1`, `WEBOX_SHOT_CALL_VIDEO=1`).
 Planned: The call window and dock as layout surfaces. The plugin controls where the stage,
 roster, control bar and stats go, and the stage tile arrangement variants (grid, speaker, filmstrip position). Tile
 contents stay hard-coded.

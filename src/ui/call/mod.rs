@@ -73,6 +73,9 @@ pub(crate) struct CallUi {
     pub(crate) reply_open: bool,
     /// The caller whose ringing call was declined because of the block list (once per call; cleared when it ends).
     blocked: Option<String>,
+    /// The space whose meeting this call is (set when it was joined from there), for the call's conversation (`call.space`).
+    /// A 1:1 call finds its direct space by the other side's address instead.
+    pub(crate) space: Option<String>,
 }
 
 /// Quick replies of "Decline call and reply with a text". The official desktop app has the action (keyboard
@@ -157,6 +160,7 @@ impl App {
         let Some(c) = &self.client else { return };
         c.req(Req::Call(CallReq::Dial(email.trim().to_string(), choice)));
         self.call.muted = false;
+        self.call.space = None;
         self.call.cur = Some(Shown { state: CallState::Dialing, name: name.to_string(), email: email.trim().to_string(), since: now, confirmed: false, ended_at: None });
     }
 
@@ -465,6 +469,13 @@ impl App {
         self.cue_sounds(live.as_ref());
         self.take_share_choice(now);
         self.video_frame(now);
+        if self.call.cur.is_none() { self.call.space = None; self.call.win.inline.call_gone(); }
+        self.call_view_now(ctx, now)
+    }
+
+    /// This frame's call data without the per-frame work of [`Self::call_view`] (sounds, share pick, video), for a second
+    /// host of the same call in one frame (the inline stage in the conversation).
+    pub(crate) fn call_view_now(&mut self, ctx: &egui::Context, now: f64) -> Option<CallView> {
         let c = self.call.cur.as_ref()?;
         let (state, name, email, since, ended) = (c.state.clone(), c.name.clone(), c.email.clone(), c.since, c.ended_at.is_some());
         let secs = if state == CallState::Connected { (now - since).max(0.0) as u64 } else { 0 };
@@ -580,7 +591,7 @@ impl App {
             actions = self.call_note(ctx, &v); // Wayland: the desktop notification too (deduped per ringing)
             egui::Area::new(egui::Id::new("incoming-call")).anchor(egui::Align2::RIGHT_TOP, [-20.0, 64.0]).order(egui::Order::Foreground)
                 .show(ctx, |ui| { let a = self.incoming_toast_ui(ui, t, &v); actions.answer |= a.answer; actions.hang |= a.hang; actions.dismiss |= a.dismiss; });
-        } else {
+        } else if self.inline_call_space().is_none() { // a call shown inside its conversation (WebCord) has no card
             egui::Area::new(egui::Id::new("call-card")).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).order(egui::Order::Foreground).show(ctx, |ui| {
                 egui::Frame::default().fill(t.card).stroke(Stroke::new(1.0_f32, t.sep)).corner_radius(12.0).inner_margin(28)
                     .shadow(egui::Shadow { offset: [0, 6], blur: 24, spread: 0, color: Color32::from_black_alpha(140) })
