@@ -134,6 +134,50 @@ pub fn pcm(id: &str) -> Option<std::sync::Arc<Vec<i16>>> {
     Some(v)
 }
 
+/// The sounds a theme package can replace (`"sounds"` in its manifest, docs/plugins.md "Themes"), by event: (id, the built-in
+/// sound it replaces, `""` = an event that is silent unless a theme gives it a sound). A theme only replaces Webox's
+/// default: a ringtone or message sound the person chose under Settings wins.
+pub const THEME_SOUNDS: &[(&str, &str)] = &[
+    ("message", "Open"),                  // a message in a chat that is not open
+    ("call.ringtone", "Delight"),         // an incoming call rings
+    ("call.ringback", "Ringback"),        // an outgoing call rings at the other end
+    ("call.declined", "BusyTone"),        // the other side declined
+    ("call.failed", "FastBusy"),          // the call was not answered or failed
+    ("call.ended", "FastBusy"),           // a connected call ended
+    ("call.joined", ""),                  // I am connected to a call
+    ("call.participant_joined", ""),      // someone joined my call
+    ("call.participant_left", ""),        // someone left my call
+    ("call.muted", ""),                   // I muted my microphone
+    ("call.unmuted", ""),                 // I unmuted it
+    ("call.reconnecting", ""),            // the call's media dropped and is reconnecting
+];
+/// A theme's sound: 2 MB and 30 s at most.
+pub const THEME_SOUND_MAX_BYTES: usize = 2 << 20;
+pub const THEME_SOUND_MAX_SECS: f32 = 30.0;
+
+/// Decodes and checks a theme's sound file (WAV, MP3, OGG or FLAC): 48 kHz mono, or why it can't be used.
+pub fn decode_theme_sound(bytes: Vec<u8>, ext: Option<&str>) -> Result<Vec<i16>, String> {
+    if bytes.len() > THEME_SOUND_MAX_BYTES { return Err(crate::trq!("larger than {{0}} MB", THEME_SOUND_MAX_BYTES >> 20)); }
+    let p = decode_any(bytes, ext)?;
+    if duration_secs(&p) > THEME_SOUND_MAX_SECS { return Err(crate::trq!("longer than {{0}} seconds", THEME_SOUND_MAX_SECS as u32)); }
+    Ok(to_mono48(&p))
+}
+
+static THEMED: OnceLock<Mutex<HashMap<String, std::sync::Arc<Vec<i16>>>>> = OnceLock::new();
+/// The applied theme's sounds (replaces the previous set; empty = none).
+pub fn set_theme_sounds(v: Vec<(String, std::sync::Arc<Vec<i16>>)>) {
+    if let Ok(mut m) = THEMED.get_or_init(Default::default).lock() { *m = v.into_iter().collect(); }
+}
+/// The applied theme's sound for event `id` ([`THEME_SOUNDS`]), if it has one.
+pub fn themed(id: &str) -> Option<std::sync::Arc<Vec<i16>>> { THEMED.get_or_init(Default::default).lock().ok()?.get(id).cloned() }
+/// What plays for event `event` when the person's choice is `chosen` (a sound id, `""` = none): the theme's sound while
+/// `chosen` is still Webox's default for that event, else the chosen sound.
+pub fn for_event(event: &str, chosen: &str) -> Option<std::sync::Arc<Vec<i16>>> {
+    let default = THEME_SOUNDS.iter().find(|e| e.0 == event).map_or("", |e| e.1);
+    if chosen == default { if let Some(t) = themed(event) { return Some(t) } }
+    if chosen.is_empty() { None } else { pcm(chosen) }
+}
+
 /// A sound id that still exists: built-in ids and present files stay, a vanished custom file becomes `default`.
 pub fn valid_or(id: &str, default: &str) -> String {
     match file_path(id) { Some(p) if !std::path::Path::new(p).is_file() => default.to_string(), _ => id.to_string() }
@@ -263,6 +307,23 @@ mod tests {
         let ok = serde_json::json!({"snd_ringtone": file_id(&fixture("tone.ogg"))});
         assert!(Prefs::load(&ok).ringtone.starts_with(FILE_PREFIX));
         assert!(pcm(&file_id(&fixture("tone.mp3"))).is_some());
+    }
+    /// A theme's sound replaces only Webox's default: the person's own choice wins, "No sound" stays silent, and the
+    /// theme-only cues are silent without a theme.
+    #[test]
+    fn theme_sounds_replace_only_the_defaults() {
+        let tone = std::sync::Arc::new(vec![1i16; 480]);
+        set_theme_sounds(vec![("message".into(), tone.clone()), ("call.muted".into(), tone.clone())]);
+        assert_eq!(for_event("message", "Open").as_deref(), Some(&*tone), "the default: the theme's");
+        assert!(for_event("message", "").is_none(), "No sound");
+        assert_ne!(for_event("message", &file_id(&fixture("tone.ogg"))).as_deref(), Some(&*tone), "my own file");
+        assert_eq!(for_event("call.muted", "").as_deref(), Some(&*tone));
+        assert!(for_event("call.unmuted", "").is_none(), "a cue without a theme sound is silent");
+        set_theme_sounds(vec![]);
+        assert!(for_event("call.muted", "").is_none());
+        assert!(THEME_SOUNDS.iter().all(|(_, d)| d.is_empty() || get(d).is_some()), "every default is a Webox sound");
+        assert!(decode_theme_sound(vec![0; THEME_SOUND_MAX_BYTES + 1], None).is_err());
+        assert!(decode_theme_sound(std::fs::read(fixture("tone.ogg")).unwrap(), Some("ogg")).is_ok_and(|p| p.len() > 10_000));
     }
     /// Plays through the real engine code path into the playback buffer without a device: queue + gain logic only.
     #[test]

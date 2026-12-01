@@ -12,8 +12,15 @@ pub(crate) const ACTIVE: &str = "ui_theme";
 pub(crate) const DEV: &str = "ui_theme_dev";
 /// The old layout choice ("webex" / "night-chat"), moved to `ui_theme` on start.
 const LEGACY_LAYOUT: &str = "ui_layout";
+/// Settings key: the applied theme's sounds play (default on).
+pub(crate) const THEME_SOUNDS: &str = "ui_theme_sounds";
+/// Settings key: per-theme settings, `{"<theme id>": {"<setting>": value}}`. WebCord has `home_icon`: `chat` (default),
+/// `webex` or `discord`.
+pub(crate) const THEME_SETTINGS: &str = "ui_theme_settings";
+/// WebCord's home-icon choices: (value, label).
+const HOME_ICONS: [(&str, &str); 3] = [("chat", "Chat bubble"), ("webex", "Webex logo (monochrome)"), ("discord", "Discord logo (monochrome)")];
 
-enum Do { Use(Option<String>), Patch(String, bool), MovePatch(usize, bool), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
+enum Do { HomeIcon(&'static str), Import, RemoveImport, Use(Option<String>), Patch(String, bool), MovePatch(usize, bool), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
 
 impl App {
     /// Starts the theme packages: the development folder (`WEBOX_UI_DEV`, else the stored one) and the stored choice.
@@ -37,6 +44,7 @@ impl App {
 
     /// Applies a theme package by id (`None`: the built-in look) and stores the choice. A package with errors is not applied.
     pub(crate) fn use_theme(&mut self, id: Option<String>, now: f64) {
+        if id.as_deref() == Some(crate::extras::themes::DISCORD) { self.themes.import_looked = false; } // chosen: look at its files again
         match self.themes.select(id.as_deref()) {
             Ok(()) => match &id { Some(id) => self.settings[ACTIVE] = json!(id), None => { if let Some(o) = self.settings.as_object_mut() { o.remove(ACTIVE); } } },
             Err(name) => self.toast(crate::trq!("Theme \u{2018}%1\u{2019} has an error, using the default layout (Settings > Themes)", name), now),
@@ -51,17 +59,87 @@ impl App {
         if let Some(name) = self.themes.tick() {
             self.toast(crate::trq!("Theme \u{2018}%1\u{2019} has an error; the last good version stays (Settings > Themes)", name), ctx.input(|i| i.time));
         }
+        self.discord_import_frame(ctx.input(|i| i.time));
         if self.themes.applied == self.themes.gen { return; }
         self.themes.applied = self.themes.gen;
         let p = self.themes.active_pkg();
         let layout = p.as_ref().and_then(|p| p.layout.as_deref()).and_then(|j| crate::ui::layout::load(j).ok())
             .map_or_else(Default::default, |(_, c)| crate::ui::layout::main::Main::new(c));
         self.set_layout(layout);
-        crate::icons::set_overrides(p.as_ref().map(|p| p.icons.clone()).unwrap_or_default());
+        let mut icons = p.as_ref().map(|p| p.icons.clone()).unwrap_or_default();
+        if let Some(logo) = self.home_logo() { icons.push((crate::icons::HOME_LOGO.to_string(), logo)); }
+        crate::icons::set_overrides(icons);
+        let sounds_on = self.settings[THEME_SOUNDS].as_bool().unwrap_or(true);
+        crate::media::sounds::set_theme_sounds(p.as_ref().filter(|_| sounds_on).map(|p| p.sounds.clone()).unwrap_or_default());
         let fonts = p.map(|p| p.fonts.clone()).unwrap_or_default();
         let custom = fonts.iter().any(Option::is_some);
         if custom || self.themes.fonts_on { crate::set_fonts_with(ctx, fonts); crate::ui::widgets::fonts_replaced(); self.themes.fonts_on = custom; }
         self.theme_cache = None; // colours and values: resolved again this frame
+    }
+
+    /// The Discord theme's files (extras/themes/import_discord.rs): while it is the active theme, once per start and whenever
+    /// it is chosen, a background thread imports what is missing or checks (once a day) whether Discord's client changed.
+    /// Never in sample or screenshot runs. When it is done the theme is loaded again, so new files show without a restart;
+    /// a failure is one log line, and the next start tries again.
+    fn discord_import_frame(&mut self, now: f64) {
+        use crate::extras::themes::{import_discord as imp, DISCORD};
+        if let Some(done) = self.themes.import.as_ref().and_then(|(rx, _)| rx.try_recv().ok()) {
+            let (_, say) = self.themes.import.take().unwrap_or_else(|| (std::sync::mpsc::channel().1, false));
+            match done {
+                imp::Done::Imported(o) => {
+                    self.themes.reload(DISCORD);
+                    self.themes.gen += 1; // WebCord's home icon may be the Discord logo
+                    if !o.missing.is_empty() { system::host_log_append(&self.cfg, &[format!("Discord theme: not found in Discord's client: {}", o.missing.join(", "))]); }
+                    if say { self.toast(tr("Discord's look is ready."), now); }
+                }
+                imp::Done::Unchanged => {}
+                imp::Done::Failed(e) => {
+                    system::host_log_append(&self.cfg, &[format!("Discord theme: import failed: {e}")]);
+                    if say { self.toast(crate::trq!("Couldn't get Discord's look: %1", e), now); }
+                }
+            }
+        }
+        // The Discord logo as WebCord's home icon also needs the Discord files.
+        let logo = self.home_icon() == "discord" && self.themes.active.as_deref() == Some(crate::extras::themes::NIGHT_CHAT)
+            && !self.themes.user_root.join(DISCORD).join(imp::LOGO).is_file();
+        if self.themes.import_looked || self.themes.import.is_some() || (self.themes.active.as_deref() != Some(DISCORD) && !logo) { return; }
+        self.themes.import_looked = true;
+        if self.repos.sample || self.shot.is_some() { return; }
+        self.start_discord_import(false, now);
+    }
+
+    /// WebCord's home-icon choice.
+    fn home_icon(&self) -> &str { self.settings[THEME_SETTINGS][crate::extras::themes::NIGHT_CHAT]["home_icon"].as_str().unwrap_or("chat") }
+
+    /// The logo WebCord's home icon draws, when WebCord is in use, a logo is chosen and it is there: the Webex logo from the
+    /// app's files (`assets/cisco`), the Discord logo from the Discord theme's imported files. Otherwise the chat bubble.
+    fn home_logo(&self) -> Option<Vec<u8>> {
+        use crate::extras::themes::{import_discord, DISCORD, NIGHT_CHAT};
+        if self.themes.active.as_deref() != Some(NIGHT_CHAT) { return None; }
+        let svg = match self.home_icon() {
+            "webex" => crate::assets::cisco_assets::get("icons/webex_log_24.svg")?.to_vec(),
+            "discord" => std::fs::read(self.themes.user_root.join(DISCORD).join(import_discord::LOGO)).ok()?,
+            _ => return None,
+        };
+        crate::icons::check_svg(&svg).is_ok().then_some(svg)
+    }
+
+    /// Starts the Discord theme's import (`force`: import even when the files are complete).
+    fn start_discord_import(&mut self, force: bool, now: f64) {
+        use crate::extras::themes::{import_discord as imp, DISCORD};
+        if self.themes.import.is_some() { return; }
+        let dir = self.themes.user_root.join(DISCORD);
+        let now_ms = crate::ui::chrome::now_ms();
+        let plan = if force { imp::Plan::Import } else { imp::plan(&dir, now_ms) };
+        if plan == imp::Plan::Nothing { return; }
+        let say = plan == imp::Plan::Import;
+        if say { self.toast(tr("Getting Discord's look\u{2026}"), now); }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(imp::update(&imp::Net::new(), &dir, force, now_ms, &std::sync::atomic::AtomicBool::new(false)));
+            crate::ui::wake();
+        });
+        self.themes.import = Some((rx, say));
     }
 
     pub(super) fn page_themes(&mut self, ui: &mut egui::Ui, t: &Th, now: f64) {
@@ -76,6 +154,13 @@ impl App {
                 }
                 if self.themes.dev.is_some() { ui.add_space(8.0); if kit::pill(ui, t, tr("Close the folder"), true, true).clicked() { act = Some(Do::Folder(None)); } }
             });
+            ui.add_space(6.0);
+            let mut on = self.settings[THEME_SOUNDS].as_bool().unwrap_or(true);
+            if kit::check_more(ui, &mut self.icons, t, tr("Theme sounds"), &mut on, tr("Play the sounds a theme brings. A ringtone or message sound you chose yourself always wins.")) {
+                self.settings[THEME_SOUNDS] = json!(on);
+                self.themes.gen += 1;
+                if self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
+            }
         });
         // The built-in look first, then the built-in packages, the development folder, and repository installs.
         let mut rows: Vec<(Option<String>, Option<String>)> = vec![(None, None)];
@@ -128,8 +213,8 @@ impl App {
                             ui.label(RichText::new(crate::trq!("Loads pictures from: %1", h.join(", "))).size(kit::SECOND).color(t.text2));
                         }
                         if let Some(u) = pkg.as_ref().and_then(|p| p.user_assets.as_ref()).filter(|u| u.wanted > 0) {
-                            let line = if u.found == 0 { crate::trq!("Uses fonts and icons imported on this computer; none are there yet (%1)", u.dir.display()) }
-                                else { crate::trq!("Fonts and icons imported on this computer: %1 of %2 (%3)", u.found, u.wanted, u.dir.display()) };
+                            let line = if u.found == 0 { crate::trq!("Uses fonts, icons and sounds from this computer; none are there yet (%1)", u.dir.display()) }
+                                else { crate::trq!("Fonts, icons and sounds on this computer: %1 of %2 found (%3)", u.found, u.wanted, u.dir.display()) };
                             kit::text_block(ui, &line, kit::SECOND, t.text2, 0.0);
                         }
                         let errors = findings.iter().filter(|f| f.error).count();
@@ -141,6 +226,25 @@ impl App {
                             kit::text_block(ui, &f.to_string(), kit::SECOND, if f.error { t.at(tok!("listitem-textmissed")) } else { t.text2 }, 0.0);
                         }
                         if findings.len() > 12 { ui.label(RichText::new(crate::trq!("and %1 more (webox --lint-ui shows all)", findings.len() - 12)).size(kit::SECOND).color(t.text2)); }
+                        if id.as_deref() == Some(crate::extras::themes::NIGHT_CHAT) {
+                            ui.add_space(6.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(tr("Home icon:")).size(kit::SECOND).color(t.text2));
+                                let cur = self.home_icon().to_string();
+                                for (v, label) in HOME_ICONS {
+                                    if ui.selectable_label(cur == v, RichText::new(tr(label)).size(kit::SECOND)).clicked() && cur != v { act = Some(Do::HomeIcon(v)); }
+                                }
+                            });
+                        }
+                        if id.as_deref() == Some(crate::extras::themes::DISCORD) {
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                if self.themes.import.is_some() { ui.label(RichText::new(tr("Getting Discord's look\u{2026}")).size(kit::SECOND).color(t.text2)); return; }
+                                if kit::pill(ui, t, tr("Re-import"), true, !self.repos.sample).on_hover_text(tr("Download Discord's font, icons and sounds from discord.com again.")).clicked() { act = Some(Do::Import); }
+                                ui.add_space(8.0);
+                                if kit::pill(ui, t, tr("Remove imported files"), true, true).clicked() { act = Some(Do::RemoveImport); }
+                            });
+                        }
                         let Some(id) = id.clone().filter(|_| !builtin) else { return };
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
@@ -179,6 +283,19 @@ impl App {
         }
         self.available_themes(ui, t, &mut act);
         match act {
+            Some(Do::HomeIcon(v)) => {
+                if !self.settings[THEME_SETTINGS].is_object() { self.settings[THEME_SETTINGS] = json!({}); }
+                self.settings[THEME_SETTINGS][crate::extras::themes::NIGHT_CHAT]["home_icon"] = json!(v);
+                if v == "discord" { self.themes.import_looked = false; } // fetch the logo if it isn't there
+                self.themes.gen += 1;
+                system::save_settings(&self.cfg, &self.settings);
+            }
+            Some(Do::Import) => self.start_discord_import(true, now),
+            Some(Do::RemoveImport) => {
+                let n = crate::extras::themes::import_discord::remove(&self.themes.user_root.join(crate::extras::themes::DISCORD));
+                self.themes.reload(crate::extras::themes::DISCORD);
+                self.toast(crate::trq!("Removed %1 imported files.", n), now);
+            }
             Some(Do::Use(id)) => self.use_theme(id, now),
             Some(Do::Patch(id, add)) => {
                 let mut v: Vec<String> = self.settings[PATCHES].as_array().into_iter().flatten().filter_map(|v| v.as_str()).filter(|s| *s != id).map(String::from).collect();

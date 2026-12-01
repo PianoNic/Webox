@@ -16,6 +16,7 @@
 //! A theme with `"userAssets": true` reads `user:` fonts and icons from `<config>/themes-user/<id>/` ([`user_root`]). That
 //! folder belongs to the person, not to the package: updates, uninstalling and installing again leave it alone. Plugins get
 //! its path (`themes.user_assets_dir`) and ask for a reload after filling it (`themes.reload`, [`Themes::reload`]).
+pub mod import_discord;
 pub mod package;
 pub mod zip;
 #[cfg(test)]
@@ -28,22 +29,27 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-/// The built-in Night Chat theme (docs/data-api.md §9).
+/// The built-in WebCord theme (docs/data-api.md §9; its code names stay "Night Chat", its former name).
 pub const NIGHT_CHAT: &str = "dev.webox.themes.night-chat";
+/// The built-in Discord theme: WebCord's layout in Discord's colours, with Discord's font, icons and sounds as user assets that
+/// Webox imports from discord.com on this computer ([`import_discord`]).
+pub const DISCORD: &str = "dev.webox.themes.discord";
 
 /// The built-in packages' layouts, which a theme can also name as `"layout": "webox:<name>"`.
 pub const BUILTIN_LAYOUTS: &[(&str, &str)] = &[("night-chat", include_str!("../../../themes/night-chat/layout.json"))];
 
-/// The built-in packages' files: (manifest, other files by package path).
-const BUILTIN: &[&[(&str, &str)]] = &[&[
-    (package::MANIFEST, include_str!("../../../themes/night-chat/webox-ui.json")),
-    ("layout.json", BUILTIN_LAYOUTS[0].1),
-]];
+/// The built-in packages' files: (id, (manifest, other files by package path)). No Discord file is among them: the Discord theme
+/// names its font, icons and sounds as `user:` files.
+const BUILTIN: &[(&str, &[(&str, &str)])] = &[
+    (NIGHT_CHAT, &[(package::MANIFEST, include_str!("../../../themes/night-chat/webox-ui.json")), ("layout.json", BUILTIN_LAYOUTS[0].1)]),
+    (DISCORD, &[(package::MANIFEST, include_str!("../../../themes/discord/webox-ui.json"))]),
+];
 
-/// The built-in packages, checked like any other (the tests keep them free of findings).
-pub fn builtin() -> Vec<(Option<Package>, Vec<Finding>)> {
-    BUILTIN.iter().map(|files| package::load(&Source::Zip(files.iter().map(|(n, b)| (n.to_string(), b.as_bytes().to_vec())).collect()))).collect()
-}
+fn builtin_source(files: &[(&str, &str)]) -> Source { Source::Zip(files.iter().map(|(n, b)| (n.to_string(), b.as_bytes().to_vec())).collect()) }
+
+/// The built-in packages, checked like any other (the tests keep them free of findings), without user assets.
+#[cfg_attr(not(test), allow(dead_code))] // the tests check every built-in package
+pub fn builtin() -> Vec<(Option<Package>, Vec<Finding>)> { BUILTIN.iter().map(|(_, files)| package::load(&builtin_source(files))).collect() }
 
 /// Settings key: the person's theme patches in order, later ones winning: patch packages by id (listed = on) and design
 /// plugins as `"plugin:<key>"` (their switch on the Plugins page turns them on; the list only orders them).
@@ -103,6 +109,10 @@ pub struct Themes {
     pub started: bool, pub fonts_on: bool,
     watch: Option<(Arc<AtomicBool>, Arc<AtomicBool>)>,
     fetching: HashSet<String>,
+    /// The Discord theme's import running in the background (`import_discord`): its answer, and whether to say when it is done.
+    pub import: Option<(std::sync::mpsc::Receiver<import_discord::Done>, bool)>,
+    /// The import was looked at since the Discord theme became active (once per start and per choice).
+    pub import_looked: bool,
     sample: bool,
 }
 
@@ -111,8 +121,14 @@ impl Themes {
         let root = plugin_root.with_file_name("themes");
         if !sample { store::clean(&root); }
         let mut t = Themes { installed: if sample { vec![] } else { store::read(&root) }, root, user_root: user_root(config), images_dir: config.join("theme-images"), dev: None,
-            entries: HashMap::new(), builtin: vec![], design: vec![], active: None, gen: 0, applied: 0, started: false, fonts_on: false, watch: None, fetching: HashSet::new(), sample };
-        for p in builtin().into_iter().filter_map(|b| b.0) { t.builtin.push(p.id.clone()); t.add(p); }
+            entries: HashMap::new(), builtin: vec![], design: vec![], active: None, gen: 0, applied: 0, started: false, fonts_on: false, watch: None, fetching: HashSet::new(), sample, import: None, import_looked: false };
+        // The built-in packages, with their user assets. A repository install of a theme that is built in now (the Discord theme
+        // was one) gives way to it; the person's choice and imported files keep their id.
+        for (id, _) in BUILTIN {
+            t.builtin.push(id.to_string());
+            if !sample && t.installed.iter().any(|i| i.pkg == *id) { let _ = store::remove(&t.root, id); t.installed.retain(|i| i.pkg != *id); }
+            t.load(id);
+        }
         t
     }
 
@@ -124,6 +140,7 @@ impl Themes {
 
     fn source(&self, id: &str) -> Result<Source, String> {
         if let Some((d, _)) = self.dev.as_ref().filter(|d| d.1 == id) { return Ok(Source::Dir(d.clone())); }
+        if let Some((_, files)) = BUILTIN.iter().find(|b| b.0 == id) { return Ok(builtin_source(files)); }
         let i = self.installed.iter().find(|i| i.pkg == id).ok_or_else(|| crate::trq!("not installed").into_owned())?;
         let p = store::verify(&self.root, i)?;
         Ok(Source::Zip(zip::read(&std::fs::read(p).map_err(|e| e.to_string())?)?))
@@ -151,10 +168,14 @@ impl Themes {
     }
 
     /// Adds a package that has no files on disk (a built-in theme, or one made in code). [`Themes::select`] applies it by id.
+    #[cfg_attr(not(test), allow(dead_code))] // the hook for packages made in code
     pub fn add(&mut self, p: Package) { self.entries.insert(p.id.clone(), Entry { pkg: Some(Arc::new(p)), findings: vec![] }); }
 
-    /// Whether `id` has files to load again (the development folder or a repository install), unlike one from [`Themes::add`].
-    fn on_disk(&self, id: &str) -> bool { self.dev.as_ref().is_some_and(|d| d.1 == id) || self.installed.iter().any(|i| i.pkg == id) }
+    /// Whether `id` can be loaded again (the development folder, a repository install or a built-in package, whose user assets
+    /// may have changed), unlike one from [`Themes::add`].
+    fn on_disk(&self, id: &str) -> bool {
+        self.dev.as_ref().is_some_and(|d| d.1 == id) || self.installed.iter().any(|i| i.pkg == id) || BUILTIN.iter().any(|b| b.0 == id)
+    }
 
     /// Applies `id` (`None`: the built-in look), loading it again from disk first. A package that never loaded without errors
     /// is not applied.

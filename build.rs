@@ -42,7 +42,9 @@ fn cisco(out: &mut String) {
             for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
                 let p = e.path();
                 let rel = p.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-                if rel == "icons" || rel.starts_with("icons/") { continue; }
+                // The icons join ICON_TABLE (without brand marks); the one exception here is the Webex logo, which only WebCord's
+                // home-icon setting draws (ui/settings/themes_page.rs) and which a layout or theme can't name as an icon.
+                if rel.starts_with("icons/") && rel != "icons/webex_log_24.svg" { continue; }
                 if p.is_dir() { stack.push(p); } else { files.push((rel, p)); }
             }
         }

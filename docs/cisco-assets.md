@@ -23,7 +23,7 @@ Webox looks and sounds like the official Webex desktop app because it can use th
 
 The full list of the local files is `scripts/cisco-assets.txt` (names only).
 
-The icons count as Momentum when their name is in one of the two repositories. A spot check of 20 of them shows the same drawing as upstream, minified like the published `@momentum-design/icons` build, so they are the MIT icons. Brand logos are never embedded (`build.rs` filters them by name).
+The icons count as Momentum when their name is in one of the two repositories. A spot check of 20 of them shows the same drawing as upstream, minified like the published `@momentum-design/icons` build, so they are the MIT icons. Brand logos are never embedded (`build.rs` filters them by name), with one exception: `icons/webex_log_24.svg` goes into the asset table (not the icon table, so no layout or theme can name it) for WebCord's home-icon choice "Webex logo".
 
 Webex and Cisco are trademarks of Cisco Systems, Inc.; Webox is not affiliated with Cisco.
 
@@ -40,6 +40,7 @@ Webex and Cisco are trademarks of Cisco Systems, Inc.; Webox is not affiliated w
 | splash spinner, wallpapers, login background | draws the plain background and egui's spinner |
 | app-only icons | draws the closest Momentum icon instead (`icons::FALLBACKS`: the empty-state illustrations of calls, voicemail, contacts, search and the emoji picker, the invite picture, the AI assistant mark and the highlights avatar); a test checks every fallback exists |
 | Giphy marks | writes "Powered by GIPHY" |
+| the Webex logo | WebCord's home icon stays the chat bubble |
 | `keyboardShortcuts.json` | uses `assets/keyboard-shortcuts.json` |
 | `emoji_shortcodes.tsv` | uses the CLDR names |
 

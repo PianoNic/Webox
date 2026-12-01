@@ -160,8 +160,10 @@ Under Windows high contrast, a theme's colours are ignored; its layout, sizes an
 ### Write a theme
 
 A theme is a folder with a manifest, `webox-ui.json`, and the files it names. Examples are
-[`themes/nord`](../themes/nord) (colours and a few values over a layout with the rail on the right) and the built-in Night
-Chat, [`themes/night-chat`](../themes/night-chat) (a whole layout with views, its palette as `roles`). Both are checked in CI:
+[`themes/nord`](../themes/nord) (colours and a few values over a layout with the rail on the right), the built-in WebCord,
+[`themes/night-chat`](../themes/night-chat) (a whole layout with views, its palette as `roles`; "Night Chat" is its code
+name), and the built-in Discord theme, [`themes/discord`](../themes/discord) (WebCord's layout by name, and its font, icons
+and sounds as user assets, see [User assets](#user-assets)). They are checked in CI:
 the behaviour suite loads every folder in `themes/` and fails on any finding.
 
 ```json
@@ -199,7 +201,8 @@ the behaviour suite loads every folder in `themes/` and fails on any finding.
 | `presence` | `badges` (default) or `dots`: presence as plain coloured dots with a cut-out ring (`presence.online`, `presence.idle`, `presence.dnd`). |
 | `fonts` | `body`, `semibold` and `bold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. `body` is the UI font, `semibold` the weight of titles, names and selected labels, `bold` the weight of bold markup and headings in messages (without it, the semibold font). Remote fonts are refused. WOFF and WOFF2 files are not read: convert them to TTF first. |
 | `images` | name → a bundled PNG, JPEG, GIF or WebP file (4 MB each at most), or a fixed `https://` URL. Webox fetches a URL once, without cookies and without adding anything to it, and caches it; the theme's card lists the hosts. `preview` is shown on the theme's card. |
-| `userAssets` | `true`: `fonts` and `icons` may also name files the person has on their own computer, as `"user:<path>"` (see [User assets](#user-assets)). |
+| `userAssets` | `true`: `fonts`, `icons` and `sounds` may also name files the person has on their own computer, as `"user:<path>"` (see [User assets](#user-assets)). |
+| `sounds` | Webox sound id (see [Theme sounds](#theme-sounds)) → a bundled `.wav`, `.mp3`, `.ogg` or `.flac` file, 2 MB and 30 seconds at most, played instead of Webox's sound for that event. A file that fails, an unknown id or a missing file is a warning: Webox's own sound stays. |
 | `icons` | Webox icon name (`chat-filled`, `settings-regular`, ..., as in `assets/icons` and the names layouts use) → a bundled `.svg` file drawn in place of that icon. It is drawn like the icon it replaces: as a shape in the colour Webox gives that icon (text and icon colours, hover and selected states), so its own colours do not matter; use `currentColor` or black. An icon file must be 256 KB at most, must not contain scripts, `<image>`, `<foreignObject>`, `<!DOCTYPE>` / entities or `@import`, may only link to `#id`s inside itself, and must draw something. A file that fails any check, an unknown icon name or a missing file is a warning: the built-in icon stays and the rest of the theme applies. |
 
 ### Theme patches
@@ -236,17 +239,50 @@ them on. A theme with `"userAssets": true` can name such files as `"user:<path>"
 ```
 
 - The folder belongs to the person, not to the package: updating, uninstalling and installing the theme again leave it
-  alone. Webox never writes into it; the person, or a plugin they installed for this, fills it.
+  alone. The person, a plugin they installed for this, or (for the built-in Discord theme) Webox itself fills it.
 - A file that is not there is skipped without a finding: Webox's own font or icon stays, and the rest of the theme
   applies. So the theme works before anything was imported.
 - A file that is there gets the same checks as a bundled one (fonts: TrueType or OpenType, 8 MB at most; icons: the
   checks above, 256 KB at most). One that fails is a warning, never an error, and Webox's own font or icon stays.
+- Sounds: the sound checks (2 MB, 30 s, decodable). A failure is a warning as well.
 - `user:` paths must stay inside the folder. Without `"userAssets": true` a `user:` path is an error.
 - The theme's card on **Settings > Themes** says how many of the named files were found, and where the folder is.
   **Reload** reads them again; a plugin asks for that with `themes.reload`.
 - A plugin gets the folder from `themes.user_assets_dir` (see **Host methods** under [Reference](#reference)) and may
   write only there.
 - `webox --lint-ui` checks the manifest without reading the folder (as if nothing had been imported).
+
+**The Discord theme** is built in and fills its own folder: its font (gg sans), icons and sounds are Discord's, which Webox
+does not contain. While it is the active theme, on every start and whenever it is chosen, Webox looks at the folder on a
+background thread (`src/extras/themes/import_discord.rs`): missing or incomplete files are fetched from Discord's public
+web client right away (a plain GET of `https://discord.com/app` and the files it names: no cookies, no account, no
+redirects, https to discord.com only, timeouts and size caps). Otherwise, at most once a day, it compares the client's
+bundle names with those of the last import (`import.json`) and imports again only when Discord changed them. The theme
+draws with what is there meanwhile (on the very first start Webox's own font and icons) and takes the new files without a
+restart. A failure is one log line; the next start tries again. Icons are found by their component's export name or by a
+signature of their shapes, sounds by their name in the client's module map, never by hashed file names. The theme's card
+offers **Re-import** and **Remove imported files**. Sample and screenshot runs never fetch anything.
+
+### Theme sounds
+
+A theme can replace these sounds (`"sounds"` in its manifest). The ones Webox plays itself are replaced only while the
+person keeps Webox's default: a ringtone or message sound chosen under **Settings** always wins, and so does "No sound".
+The ones marked *theme only* are silent unless a theme gives them a sound. **Theme sounds** on **Settings > Themes** turns
+them all off. Call sounds follow **Call sounds** under **Settings > Calling**.
+
+| Id | When | Webox's sound |
+| --- | --- | --- |
+| `message` | a message arrives in a chat that is not open | Open (or the chosen message sound) |
+| `call.ringtone` | an incoming call rings | Delight (or the chosen ringtone) |
+| `call.ringback` | my outgoing call rings at the other end | Ringback |
+| `call.declined` | the other side declined | BusyTone |
+| `call.failed` | the call was not answered or failed | FastBusy |
+| `call.ended` | a connected call ended | FastBusy |
+| `call.joined` | I am connected to a call | theme only |
+| `call.participant_joined` | someone joined my call (not those already there) | theme only |
+| `call.participant_left` | someone left my call | theme only |
+| `call.muted`, `call.unmuted` | I muted or unmuted my microphone | theme only |
+| `call.reconnecting` | the call's media dropped and is reconnecting | theme only |
 
 ### Try it and check it
 

@@ -13,6 +13,10 @@ use crate::*;
 /// Minimum pause before the level meter tries to open a microphone again after a failed open.
 const MIC_RETRY_SECS: f64 = 5.0;
 
+/// The state the call cues compare with: connected (and since when), my mute, reconnecting, the others who are in the call.
+#[derive(Default)]
+struct Cues { connected: Option<std::time::Instant>, muted: bool, reconnecting: bool, people: HashSet<String> }
+
 pub(crate) struct Shown { pub state: CallState, pub name: String, pub email: String, pub since: f64, pub confirmed: bool, pub ended_at: Option<f64> }
 
 #[derive(Default)]
@@ -41,6 +45,8 @@ pub(crate) struct CallUi {
     ring_devs: Option<std::sync::mpsc::Receiver<Vec<String>>>,
     /// One-shot sounds (message sounds, call-end tones, tests): the engine and, until it answered, its device open.
     once: Vec<(audio::Engine, Option<std::sync::mpsc::Receiver<Result<String, String>>>)>,
+    /// What the call cues (`cue_sounds`) saw last frame.
+    cues: Cues,
     /// Capture-only engine for the level meter while a device picker is on screen.
     mic_test: Option<audio::Engine>, mic_seen: f64,
     /// When opening the meter's microphone last failed: retried at most every `MIC_RETRY_SECS`, never per frame
@@ -283,9 +289,12 @@ impl App {
             // client, which only removes its incoming-call notification.
             if ends_quietly(ev.incoming, prev.as_ref().map(|p| &p.state)) { self.call.cur = None; return; }
             // Call-end tone (see sounds.rs).
-            let tone = match w.as_str() { "declined" => Some("BusyTone"), "unanswered" => Some("FastBusy"), "left" if was_connected => Some("FastBusy"), _ => None };
+            // (sound event, Webox's sound); a theme may replace the sound (media/sounds.rs, THEME_SOUNDS).
+            let tone = match w.as_str() { "declined" => Some(("call.declined", "BusyTone")), "unanswered" => Some(("call.failed", "FastBusy")), "left" if was_connected => Some(("call.ended", "FastBusy")), _ => None };
             let p = self.prefs();
-            if let (Some(id), true) = (tone, p.call_sounds) { let out = self.choice().output; self.play_once(id, &out, false, p.ringer_volume); }
+            if let (Some((ev, id)), true) = (tone, p.call_sounds) {
+                if let Some(pcm) = sounds::for_event(ev, id) { let out = self.choice().output; self.play_pcm_once(&pcm, &out, false, p.ringer_volume); }
+            }
             Some(now)
         } else { None };
         self.call.cur = Some(Shown { state: ev.state, name, email: ev.email, since, confirmed: true, ended_at });
@@ -301,8 +310,9 @@ impl App {
         // A failed start (sound file unreadable, no output device opened) is retried at most every MIC_RETRY_SECS: retrying it
         // every frame would list and open the audio devices (and re-decode the file) again and again while the call rings.
         if self.call.ring.is_empty() && self.call.ring_devs.is_none() && self.call.ring_fail_at.is_some_and(|t| t.elapsed().as_secs_f64() < MIC_RETRY_SECS) { return; }
-        let id = if kind == 1 { p.ringtone.clone() } else { "Ringback".to_string() };
-        let Some(pcm) = sounds::pcm(&id) else { self.call.ring_fail_at = Some(std::time::Instant::now()); return };
+        // The theme's ringtone / ringback while the person has not chosen another ringtone (media/sounds.rs, THEME_SOUNDS).
+        let pcm = if kind == 1 { sounds::for_event("call.ringtone", &p.ringtone) } else { sounds::for_event("call.ringback", "Ringback") };
+        let Some(pcm) = pcm else { self.call.ring_fail_at = Some(std::time::Instant::now()); return };
         if self.call.ring.is_empty() {
             // Nothing here waits for a device: "ring on all devices" lists them on a worker thread, and every device opens on
             // its engine's own thread (the ringtone queued meanwhile plays once it is open).
@@ -334,6 +344,29 @@ impl App {
         for (e, _) in &self.call.ring { e.io.set_volume(p.ringer_volume); if e.io.play_pending() < audio::RATE as usize / 2 { e.io.play_long(&pcm); } }
     }
 
+    /// Short cues in a call that only a theme gives a sound (media/sounds.rs, THEME_SOUNDS): I joined, someone joined or left,
+    /// I muted or unmuted, the call is reconnecting. One per frame at most; the people already there when I join, and the
+    /// roster filling in during the first two seconds, make no sound.
+    fn cue_sounds(&mut self, live: Option<&CallState>) {
+        let on = live == Some(&CallState::Connected) && !self.call.sample;
+        let people: HashSet<String> = self.call.roster.members.iter().filter(|m| !m.me && m.joined()).map(|m| m.id.clone()).collect();
+        let since = if on { Some(self.call.cues.connected.unwrap_or_else(std::time::Instant::now)) } else { None };
+        let now = Cues { connected: since, muted: self.call.muted, reconnecting: self.call.reconnecting, people };
+        let prev = std::mem::replace(&mut self.call.cues, now);
+        let Some(since) = since else { return };
+        let c = &self.call.cues;
+        let settled = since.elapsed().as_secs_f32() > 2.0;
+        let ev = if prev.connected.is_none() { "call.joined" }
+            else if c.muted != prev.muted { if c.muted { "call.muted" } else { "call.unmuted" } }
+            else if c.reconnecting && !prev.reconnecting { "call.reconnecting" }
+            else if settled && c.people.difference(&prev.people).next().is_some() { "call.participant_joined" }
+            else if settled && prev.people.difference(&c.people).next().is_some() { "call.participant_left" }
+            else { return };
+        let p = self.prefs();
+        if !p.call_sounds { return }
+        if let Some(pcm) = sounds::for_event(ev, "") { let out = self.choice().output; self.play_pcm_once(&pcm, &out, false, p.ringer_volume); }
+    }
+
     /// Output device names to play on: all of them (each sink once), or the chosen one ("" = system default). Listing them
     /// blocks: `all` only off the UI thread.
     fn out_devices(dev: &str, all: bool) -> Vec<String> {
@@ -359,7 +392,11 @@ impl App {
     pub(crate) fn reset_prefs_cache(&mut self) { self.call.prefs = None; }
 
     pub(crate) fn play_once(&mut self, id: &str, dev: &str, all: bool, vol: f32) {
-        let Some(pcm) = sounds::pcm(id) else { return };
+        if let Some(pcm) = sounds::pcm(id) { self.play_pcm_once(&pcm, dev, all, vol) }
+    }
+
+    /// Plays decoded 48 kHz mono samples once (a sound of Webox or of the theme).
+    pub(crate) fn play_pcm_once(&mut self, pcm: &[i16], dev: &str, all: bool, vol: f32) {
         for d in Self::out_devices(dev, all) {
             // The device opens on the engine's own thread, so an incoming message never makes the UI wait for it (tens of ms, up to
             // 10 s for a stuck device). A failed open drops the engine (see `prune_once`). Speaker only: opening the default
@@ -367,7 +404,7 @@ impl App {
             // mode, which mutes the stereo output the sound was sent to.
             let e = audio::Engine::new();
             let opened = e.open_output_async(&d);
-            e.io.set_volume(vol); e.io.play_long(&pcm);
+            e.io.set_volume(vol); e.io.play_long(pcm);
             self.call.once.push((e, Some(opened)));
         }
         crate::ui::wake(); // so `prune_once` runs and schedules the frame that releases the device
@@ -400,9 +437,9 @@ impl App {
         if !p.msg_sounds || self.me.status == "DoNotDisturb" || self.quiet_now() { return; } // + quiet hours
         let (direct, fav) = self.spaces.iter().find(|s| s.id == space_id).map_or((false, false), |s| (s.direct, s.favorite));
         let id = if fav { p.msg_favorite } else if direct { p.msg_dm } else { p.msg_space };
-        if id.is_empty() { return; }
+        let Some(pcm) = sounds::for_event("message", &id) else { return }; // the theme's sound unless another one was chosen
         let out = self.choice().output;
-        self.play_once(&id, &out, false, p.msg_volume);
+        self.play_pcm_once(&pcm, &out, false, p.msg_volume);
     }
 
     /// `--screenshot` helper: shows the call UI with made-up data so the layout can be compared (nothing is sent anywhere).
@@ -425,6 +462,7 @@ impl App {
         self.prune_once(ctx);
         let live = self.call.cur.as_ref().filter(|c| c.ended_at.is_none()).map(|c| c.state.clone());
         self.ring_sound(live.as_ref());
+        self.cue_sounds(live.as_ref());
         self.take_share_choice(now);
         self.video_frame(now);
         let c = self.call.cur.as_ref()?;
