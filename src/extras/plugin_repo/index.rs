@@ -8,13 +8,21 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileRef { pub file: String, pub sha256: String, pub size: u64 }
 
+/// What an index entry is: a native plugin (the default) or a data-only theme package (`"kind": "theme"`, one `"any"` zip).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Kind { #[default] Plugin, Theme }
+
+/// The `files` key of a theme's package: one zip for every platform.
+pub const ANY: &str = "any";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct IndexPlugin {
+    pub kind: Kind,
     pub name: String,
     /// Reverse-DNS id, e.g. `dev.webox.plugins.slash-commands`; the install folder name.
     pub pkg: String,
     pub version: String,
-    /// plugin-api contract "major.minor".
+    /// plugin-api contract "major.minor" (empty for a theme).
     pub contract: String,
     pub description: String,
     pub authors: Vec<String>,
@@ -58,10 +66,12 @@ pub fn parse(json: &str) -> Result<RepoIndex, String> {
 }
 
 fn plugin(v: &Value) -> Option<IndexPlugin> {
+    let kind = match v.get("kind").and_then(Value::as_str) { None | Some("plugin") => Kind::Plugin, Some("theme") => Kind::Theme, Some(_) => return None };
     let pkg = text(v, "pkg")?;
     let version = text(v, "version")?;
-    let contract = text(v, "contract")?;
-    if !valid_pkg(&pkg) || semver::Version::parse(&version).is_err() || parse_contract(&contract).is_none() { return None; }
+    // A theme runs no code, so it names no plugin interface.
+    let contract = if kind == Kind::Theme { text(v, "contract").unwrap_or_default() } else { text(v, "contract")? };
+    if !valid_pkg(&pkg) || semver::Version::parse(&version).is_err() || (kind == Kind::Plugin && parse_contract(&contract).is_none()) { return None; }
     let authors = match v.get("authors") {
         Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
         Some(Value::String(s)) => vec![s.clone()],
@@ -69,13 +79,14 @@ fn plugin(v: &Value) -> Option<IndexPlugin> {
     };
     let mut files = BTreeMap::new();
     for (k, f) in v.get("files").and_then(Value::as_object)? {
+        if (kind == Kind::Theme) != (k == ANY) { continue; }
         let (Some(file), Some(sha)) = (text(f, "file"), text(f, "sha256")) else { continue };
         if !valid_sha256(&sha) || !valid_file_ref(&file) { continue; }
         files.insert(k.clone(), FileRef { file, sha256: sha.to_ascii_lowercase(), size: f.get("size").and_then(Value::as_u64).unwrap_or(0) });
     }
     if files.is_empty() { return None; }
     Some(IndexPlugin {
-        name: text(v, "name").unwrap_or_else(|| pkg.clone()), pkg, version, contract,
+        kind, name: text(v, "name").unwrap_or_else(|| pkg.clone()), pkg, version, contract,
         description: text(v, "description").unwrap_or_default(), authors,
         icon: text(v, "icon"), homepage: text(v, "homepage"), files, min_webox: text(v, "minWebox"),
     })
@@ -116,13 +127,16 @@ pub fn platform() -> String {
 
 /// The binary for this platform, or why the plugin can not be installed here.
 pub fn compatible<'a>(p: &'a IndexPlugin, webox_version: &str) -> Result<&'a FileRef, String> {
-    let (ma, mi) = parse_contract(&p.contract).ok_or_else(|| crate::trq!("invalid interface version").into_owned())?;
-    check_contract(ma, mi)?;
+    if p.kind == Kind::Plugin {
+        let (ma, mi) = parse_contract(&p.contract).ok_or_else(|| crate::trq!("invalid interface version").into_owned())?;
+        check_contract(ma, mi)?;
+    }
     if let Some(min) = &p.min_webox {
         if let (Ok(min), Ok(have)) = (semver::Version::parse(min), semver::Version::parse(webox_version)) {
             if have < min { return Err(crate::trq!("needs Webox {{0}} or newer", min)); }
         }
     }
+    if p.kind == Kind::Theme { return p.files.get(ANY).ok_or_else(|| crate::trq!("no package file").into_owned()); }
     p.files.get(&platform()).ok_or_else(|| crate::trq!("not available for this platform ({{0}})", platform()))
 }
 

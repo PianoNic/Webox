@@ -164,6 +164,18 @@ pub fn fetch_signature(url: &str, cache_dir: &Path, p: Policy) -> Option<String>
     }
 }
 
+/// A small file (a theme's remote image) with the download rules above: HTTPS, redirects only to the same host or GitHub's
+/// CDN, at most `cap` bytes. No cookies are kept and nothing is added to the URL.
+pub fn fetch_small(url: &Url, cap: u64, p: Policy) -> Result<Vec<u8>, String> {
+    let got = get(url, &[], p, Duration::from_secs(30), |resp| {
+        let mut body = vec![];
+        read_capped(resp.into_reader(), cap, |b| { body.extend_from_slice(b); Ok(()) }, None)?;
+        Ok(Got { status: 200, etag: None, last_modified: None, body, len: None })
+    })?;
+    if got.status == 304 { return Err(crate::trq!("unexpected answer 304").into_owned()); }
+    Ok(got.body)
+}
+
 /// Downloads `url` into `dest`, hashing on the fly. On any mismatch with `want` (sha256, size) `dest` is deleted and the
 /// download fails: an unverified file is never left where it could be loaded.
 pub fn download(url: &Url, want: &FileRef, dest: &Path, p: Policy, progress: &AtomicU64, total: &AtomicU64) -> Result<(), String> {

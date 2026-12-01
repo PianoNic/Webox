@@ -86,6 +86,8 @@ impl TokenId {
         panic!("theme token missing from tokens.rs")
     }
     pub(crate) const fn name(self) -> &'static str { tokens::TOKENS[self.0 as usize].0 }
+    /// The id of a token named at run time (theme packages); `None` for a name that is not generated.
+    pub(crate) fn find(name: &str) -> Option<TokenId> { tokens::TOKENS.binary_search_by(|(n, _)| (*n).cmp(name)).ok().map(|i| TokenId(i as u16)) }
 }
 
 const fn str_eq(a: &str, b: &str) -> bool {
@@ -193,6 +195,8 @@ macro_rules! th {
         pub(crate) struct Th { pub(crate) id: ThemeId, pub(crate) light: bool, $($(#[$m])* pub(crate) $f: Color32,)* }
         impl Th {
             pub(crate) fn of(id: ThemeId) -> Th { Th { id, light: !id.is_dark(), $($f: tok_id(id, { const I: TokenId = TokenId::of($tok); I }),)* } }
+            /// Sets every field bound to the core token `name` (a theme package's token override).
+            pub(crate) fn set_token(&mut self, name: &str, c: Color32) { $(if $tok == name { self.$f = c; })* }
         }
         /// Every colour field by name, for declarative views (ui/view/): `"text1"`, `"sep"`, ...
         pub(crate) const ROLES: &[(&str, fn(&Th) -> Color32)] = &[$((stringify!($f), |t: &Th| t.$f),)*];

@@ -1,12 +1,13 @@
 //! Optional extras: the Giphy search (`giphy`), the built-in "GIF Extras" plugin (`gif_extras`: extended picker, stickers,
 //! favourites of Giphy and uploaded GIFs, stars), the plugin host (`plugins`), plugin settings (`plugin_settings`) and plugin
-//! repositories (`plugin_repo`).
+//! repositories (`plugin_repo`), and data-only theme packages (`themes`).
 pub mod gif_extras;
 pub mod data;
 pub mod giphy;
 pub mod plugins;
 pub mod plugin_repo;
 pub mod plugin_settings;
+pub mod themes;
 
 /// A built-in (in-tree, first-party) plugin for the plugin list.
 pub struct Builtin {

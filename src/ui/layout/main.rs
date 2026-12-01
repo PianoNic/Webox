@@ -7,7 +7,7 @@ use crate::app::bus::{StateKey, StateVal};
 use eframe::egui::Rect;
 
 /// Named lengths the main window provides (`{metrics.header_h}`, ...). Others resolve to 0.
-const LENS: [&str; 4] = ["metrics.header_h", "rail.width", "list.width", "settings.nav_width"];
+pub(crate) const LENS: [&str; 4] = ["metrics.header_h", "rail.width", "list.width", "settings.nav_width"];
 
 /// What a solve depends on beyond the area and the state bits.
 #[derive(Clone, Copy, PartialEq, Default)]

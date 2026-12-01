@@ -18,6 +18,7 @@ pub(crate) mod pages_a;
 mod plugins_page;
 mod pages_b;
 mod sound_ui;
+mod themes_page;
 pub(crate) mod video_page;
 
 use nav::Page;
@@ -174,6 +175,7 @@ impl App {
             Page::Customize => self.page_customize(ui, t, now),
             Page::Development => self.page_development(ui, t, now),
             Page::Plugins => self.page_plugins(ui, t, now),
+            Page::Themes => self.page_themes(ui, t, now),
         }
     }
 

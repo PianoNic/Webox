@@ -139,6 +139,81 @@ To run your own repository, publish an index file (see [Repository index](#refer
 
 ---
 
+## Themes
+
+A theme changes how Webox looks: the layout of the window, colours, sizes and fonts. Unlike a plugin, a theme is **data
+only**. Nothing in it runs, it has no network or file access, and it installs without the native-code warning. Themes
+live on their own page, **Settings > Themes**.
+
+### Use a theme
+
+1. Open **Settings > Themes**. **Available themes** lists the themes of the repositories you added under
+   **Settings > Plugins > Available**. Click **Install**.
+2. Click **Use** on an installed theme. **Webex (default)** goes back to the built-in look.
+3. **Update to vX** and **Uninstall** work like they do for plugins.
+
+A theme with an error is never applied. Webox keeps the built-in look (or, after an update or an edit, the last version
+that worked), shows one toast, and lists every finding on the theme's card with its file and JSON path.
+
+Under Windows high contrast, a theme's colours are ignored; its layout, sizes and fonts still apply.
+
+### Write a theme
+
+A theme is a folder with a manifest, `webox-ui.json`, and the files it names. An example is
+[`tests/fixtures/themes/nord`](../tests/fixtures/themes/nord):
+
+```json
+{
+  "schema": "webox-ui/1",
+  "id": "dev.example.nord",
+  "name": "Nord",
+  "version": "1.0.0",
+  "description": "Cool arctic colors, rounder cards and the rail on the right.",
+  "authors": ["Webox examples"],
+  "layout": "layout.json",
+  "values": { "card.radius": 14, "chat_header.call_button.background": "#5E81AC" },
+  "dark":  { "tokens": { "theme-gradient-secondary-0-background": "#3B4252", "text-primary": "#ECEFF4" } },
+  "light": { "tokens": { "text-primary": "#2E3440" } },
+  "fonts": { "body": "fonts/Inter-Regular.ttf", "semibold": "fonts/Inter-SemiBold.ttf" },
+  "images": { "preview": "images/preview.png" }
+}
+```
+
+| Key | |
+| --- | --- |
+| `schema` (**required**) | `"webox-ui/1"` |
+| `id` (**required**) | reverse-DNS id, the same as the repository's `pkg` |
+| `name`, `version` (**required**) | display name and semver version |
+| `minWebox`, `description`, `authors`, `homepage` | as in the repository index |
+| `layout` | a layout file (`webox-ui-layout/1`, see **UI components** under [Reference](#reference) and docs/theming-engine.md). Without one, the built-in layout stays. |
+| `tokens` | core Momentum tokens (`"text-primary"`, `"listItem-primary:checked"`, names as in `src/ui/theme/tokens.rs`) → `#RRGGBB` or `#RRGGBBAA`. An unknown token is a warning and is ignored. |
+| `values` | Webox values by name (`src/ui/theme/values.rs`): font sizes (`font.body`, ...), lengths (`card.radius`) and motion (`motion.rail.expand`, seconds) take a number; component colours (`chat_header.call_button.background`, ...) take a colour. An unknown name or a value of the wrong kind is an error. |
+| `dark`, `light` | `tokens` and `values` for dark or light themes only, over the top-level ones. The Momentum theme chosen under Appearance decides which applies. |
+| `fonts` | `body` and `semibold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. Remote fonts are refused. |
+| `images` | name → a bundled PNG, JPEG, GIF or WebP file (4 MB each at most), or a fixed `https://` URL. Webox fetches a URL once, without cookies and without adding anything to it, and caches it; the theme's card lists the hosts. `preview` is shown on the theme's card. |
+
+Unknown keys are errors, so a misspelt key never silently does nothing. Paths are relative to the folder and must stay
+inside it.
+
+### Try it and check it
+
+- **Lint:** `webox --lint-ui <folder | webox-ui.json | theme.zip | layout.json>` prints every finding as
+  `error|warning: <file>: <JSON path>: <message>` and exits with 1 when there is an error (2 when the path cannot be
+  read), so it can run in a theme's CI.
+- **Hot reload:** **Settings > Themes > Open a theme folder** (or start Webox with `WEBOX_UI_DEV=<folder>`) loads the
+  folder and applies it. Webox checks the folder's files once a second and reloads it on a change; a version with an
+  error keeps the last good one and lists the findings. Repository installs are never watched.
+- **Screenshots:** `WEBOX_UI_DEV=<folder> webox --sample --screenshot out.png` renders the theme with sample data.
+
+### Publish a theme
+
+Zip the folder (the manifest at the top level of the zip; stored or deflated entries, no zip64) and add an entry with
+`"kind": "theme"` and one `"any"` file to a repository index (see **Repository index** under [Reference](#reference)).
+Webox installs it under `themes/<id>/<version>/` next to the plugin folder, pins its SHA-256 like a plugin's, checks the
+package before it replaces the installed version, and refuses a zip whose manifest `id` is not the entry's `pkg`.
+
+---
+
 ## Reference
 
 The authoritative description of the plugin API. Code comments link to the section names below.
@@ -886,6 +961,9 @@ Or an object that also names the repository:
 ```
 
 Fields (required ones marked):
+- `kind` — `"plugin"` (the default) or `"theme"`. A theme needs no `contract` and has exactly one file, under the key
+  `"any"`: the zip of its package (see [Themes](#themes)). Older Webox versions skip theme entries. An unknown kind
+  is skipped.
 - `pkg` (**required**) — reverse-DNS id (`[a-z0-9_-]` labels, at least two, none empty). The install folder name and the
   key of the on/off state.
 - `version` (**required**) — semver. An update is offered when a repository has a newer compatible version.
@@ -944,6 +1022,10 @@ how many. The rest still loads. Duplicate `pkg` entries keep the first one.
 
 Run `cargo build` (it builds the example plugins), then `cargo test`.
 
+- `src/extras/themes/tests.rs` — theme packages: the zip reader (unsafe names refused), the manifest checks with file and
+  JSON path for every finding, modes, fonts and images, the last good version kept on an error, hot reload of a folder,
+  installing (a wrong id or a broken package refused, a changed zip not loaded) and `--lint-ui` exit codes.
+  `plugin_repo/tests.rs` `theme_install_update_uninstall` installs, updates and uninstalls a theme from a repository.
 - `src/extras/plugin_repo/tests.rs` — index parsing (array and object form, invalid entries), contract and platform
   checks, transport rules, persistence of the repository list, the ETag cache, refusal of a SHA-256 or size mismatch and
   of foreign redirects, and a full install, update, tamper check and uninstall of the example plugin. These run against

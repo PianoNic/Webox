@@ -349,3 +349,34 @@ the old version cannot be moved: {{0}}	alte Version kann nicht verschoben werden
 Installation failed: {{0}}	Installation fehlgeschlagen: {{0}}
 The folder cannot be deleted: {{0}}	Ordner kann nicht gelöscht werden: {{0}}
 The repository's plugin list is not signed or its signature is wrong; it can only be installed when unsigned repositories are allowed (Settings > Plugins).	Die Plugin-Liste des Repositorys ist nicht signiert oder ihre Signatur ist falsch; es kann nur installiert werden, wenn unsignierte Repositorys erlaubt sind (Einstellungen > Plugins).
+
+# Theme packages (extras/themes): lint findings, archive, install
+not a path inside the package	kein Pfad innerhalb des Pakets
+cannot be read: {{0}}	kann nicht gelesen werden: {{0}}
+missing from the package	fehlt im Paket
+larger than {{0}} MB	größer als {{0}} MB
+unknown key	unbekannter Schlüssel
+expected a colour (#RRGGBB or #RRGGBBAA)	Farbe erwartet (#RRGGBB oder #RRGGBBAA)
+unknown core token; it is ignored	unbekanntes Kern-Token; es wird ignoriert
+expected an object	Objekt erwartet
+unknown value, or a value of the wrong kind (a number of points or seconds, or a colour)	unbekannter Wert oder Wert der falschen Art (eine Zahl in Punkten oder Sekunden, oder eine Farbe)
+line {{0}} column {{1}}	Zeile {{0}} Spalte {{1}}
+expected "{{0}}", found {{1}}	"{{0}}" erwartet, gefunden: {{1}}
+nothing	nichts
+expected a reverse-DNS id such as dev.example.nord	Reverse-DNS-ID erwartet, z. B. dev.example.nord
+missing	fehlt
+expected a version such as 1.0.0	Version erwartet, z. B. 1.0.0
+expected a file name	Dateiname erwartet
+not UTF-8 text	kein UTF-8-Text
+unknown length "{{0}}"; it is 0 (known: {{1}})	unbekannte Länge "{{0}}"; sie ist 0 (bekannt: {{1}})
+remote fonts are not allowed; bundle the font file	Schriften aus dem Netz sind nicht erlaubt; legen Sie die Schriftdatei bei
+not a TrueType or OpenType font	keine TrueType- oder OpenType-Schrift
+an image address must be a fixed https:// URL without credentials or placeholders	eine Bildadresse muss eine feste https://-URL ohne Zugangsdaten oder Platzhalter sein
+not a PNG, JPEG, GIF or WebP picture	kein PNG-, JPEG-, GIF- oder WebP-Bild
+expected a file name or an https:// URL	Dateiname oder https://-URL erwartet
+The theme archive is damaged: {{0}}	Das Designarchiv ist beschädigt: {{0}}
+The theme archive has more than {{0}} files	Das Designarchiv enthält mehr als {{0}} Dateien
+The theme archive has an unsafe file name: {{0}}	Das Designarchiv enthält einen unsicheren Dateinamen: {{0}}
+The theme archive unpacks to more than {{0}} MB	Das Designarchiv ist entpackt größer als {{0}} MB
+The theme's id {{0}} is not the repository's {{1}}	Die ID des Designs {{0}} ist nicht die des Repositorys ({{1}})
+no package file	keine Paketdatei
