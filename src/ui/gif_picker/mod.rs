@@ -56,14 +56,16 @@ pub(crate) const GAP: f32 = 8.0;
 const BAR_W: f32 = 10.0;
 const MAX_IN_FLIGHT: usize = 6;
 /// Decoded animated thumbnails kept at once (each holds up to 60 textures); older ones are dropped and re-decoded on demand.
-const MAX_DECODED: usize = 48;
+const MAX_DECODED: usize = 32;
 const MAX_BYTES_CACHE: usize = 400;
+/// Downloaded thumbnail bytes kept at most (full-rate previews are ~0.5-1 MB each).
+const MAX_BYTES_TOTAL: usize = 48 * 1024 * 1024;
 // The Giphy marks (`assets/cisco/images/giphy`); without them the footer says it in text.
 pub(crate) fn giphy_art(name: &str) -> Option<&'static [u8]> { crate::assets::cisco_assets::get(&format!("images/giphy/{name}")) }
 
 /// Downloaded and decoded thumbnails (shared by the standard picker and the GIF-Extras plugin's popup; each owns one).
 #[derive(Default)]
-pub(crate) struct Thumbs { bytes: HashMap<String, Rc<Vec<u8>>>, failed: HashSet<String>, requested: HashSet<String>, in_flight: usize, photos: Photos, decoded: HashSet<String>, pub(crate) offline: bool }
+pub(crate) struct Thumbs { bytes: HashMap<String, Rc<Vec<u8>>>, bytes_total: usize, failed: HashSet<String>, requested: HashSet<String>, in_flight: usize, photos: Photos, decoded: HashSet<String>, pub(crate) offline: bool }
 
 impl Thumbs {
     /// Starts the download of a thumbnail once (bounded number in flight; the bytes arrive as `Event::Thumb` on `tx`).
@@ -80,26 +82,36 @@ impl Thumbs {
     /// An `Event::Thumb` answer.
     pub(crate) fn arrived(&mut self, id: String, bytes: Option<Vec<u8>>) {
         self.in_flight = self.in_flight.saturating_sub(1);
-        match bytes { Some(b) => { self.bytes.insert(id, Rc::new(b)); } None => { self.failed.insert(id); } }
+        match bytes { Some(b) => { self.bytes_total += b.len(); self.bytes.insert(id, Rc::new(b)); } None => { self.failed.insert(id); } }
+        // Long scrolls: drop the bytes of thumbnails not on screen (not decoded); they are fetched again when they come back.
+        // ponytail: arbitrary eviction order - LRU if re-downloads ever show up as a cost.
+        if self.bytes_total > MAX_BYTES_TOTAL {
+            let gone: Vec<String> = self.bytes.keys().filter(|k| !self.decoded.contains(*k)).cloned().collect();
+            for k in gone {
+                if self.bytes_total <= MAX_BYTES_TOTAL / 2 { break }
+                if let Some(b) = self.bytes.remove(&k) { self.bytes_total -= b.len(); self.requested.remove(&k); }
+            }
+        }
     }
-    pub(crate) fn insert(&mut self, id: &str, b: Rc<Vec<u8>>) { self.bytes.insert(id.to_string(), b); }
+    pub(crate) fn insert(&mut self, id: &str, b: Rc<Vec<u8>>) { self.bytes_total += b.len(); self.bytes.insert(id.to_string(), b); }
     pub(crate) fn get(&self, id: &str) -> Option<Rc<Vec<u8>>> { self.bytes.get(id).cloned() }
     pub(crate) fn busy(&self) -> bool { self.in_flight > 0 }
     /// Texture (and pixel size) of a thumbnail's current frame; decodes it on first use.
     pub(crate) fn tex(&mut self, ctx: &egui::Context, id: &str, now: f64) -> Option<(egui::TextureId, [usize; 2])> {
         if !self.decoded.contains(id) {
             let b = self.bytes.get(id)?.clone();
-            self.photos.add_images(vec![(id.to_string(), (*b).clone())]);
+            self.photos.add_images(vec![(format!("pick:{id}"), (*b).clone())]);
             self.decoded.insert(id.to_string());
         }
-        self.photos.image_frame(ctx, id, now)
+        self.photos.image_frame(ctx, &format!("pick:{id}"), now)
     }
     /// Keeps the decoded set bounded (call once per frame).
     pub(crate) fn budget(&mut self) { if self.decoded.len() > MAX_DECODED { self.photos = Photos::default(); self.decoded.clear(); } }
     /// Drops the downloaded bytes except `keep` when the cache grew large (call when a popup opens).
     pub(crate) fn trim(&mut self, keep: &HashSet<String>) {
-        if self.bytes.len() <= MAX_BYTES_CACHE { return }
+        if self.bytes.len() <= MAX_BYTES_CACHE && self.bytes_total <= MAX_BYTES_TOTAL { return }
         self.bytes.retain(|k, _| keep.contains(k));
+        self.bytes_total = self.bytes.values().map(|b| b.len()).sum();
         self.requested = self.bytes.keys().cloned().collect();
         self.decoded.clear(); self.photos = Photos::default();
     }
@@ -292,3 +304,18 @@ mod tests;
 
 mod draw;
 mod flow;
+
+#[cfg(test)]
+mod thumb_budget_tests {
+    use super::*;
+    #[test]
+    fn downloaded_bytes_stay_bounded_and_visible_ones_stay() {
+        let mut t = Thumbs::default();
+        t.decoded.insert("on-screen".into());
+        t.arrived("on-screen".into(), Some(vec![0; 1024 * 1024]));
+        for i in 0..80 { t.arrived(format!("g{i}"), Some(vec![0; 1024 * 1024])); }
+        assert!(t.bytes_total <= MAX_BYTES_TOTAL, "{}", t.bytes_total);
+        assert!(t.get("on-screen").is_some(), "a decoded (visible) thumbnail keeps its bytes");
+        assert!(!t.requested.contains("g0") || t.bytes.contains_key("g0"), "a dropped thumbnail can be fetched again");
+    }
+}
