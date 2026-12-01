@@ -65,7 +65,7 @@ impl App {
             // Settings > Customize the interface: the entries in the user's order, hidden ones left out (they move into the "…" menu).
             use crate::ui::customize::{self as cz, RAIL as G};
             let mut more_rect = None;
-            for e in cz::visible(&self.settings, &G) {
+            for e in cz::visible(self.ui_patch, &G) {
                 match e.id {
                     // Thin divider (by default between the call / meeting entries and the rest).
                     "separator" => {
@@ -112,9 +112,9 @@ impl App {
         use super::super::menu::{Entry, Item};
         use crate::ui::customize::{self as cz, MORE};
         if !super::super::menu::menu_is_open(ctx, "more") { return; }
-        let mut items: Vec<Entry> = cz::rail_overflow(&self.settings).map(|e| Item::new(e.id, tr(e.label)).icon(e.icon).entry()).collect();
+        let mut items: Vec<Entry> = cz::rail_overflow(self.ui_patch).map(|e| Item::new(e.id, tr(e.label)).icon(e.icon).entry()).collect();
         if !items.is_empty() { items.push(Entry::Sep); }
-        let shown = |id: &str| cz::shown(&self.settings, &MORE, id);
+        let shown = |id: &str| self.ui_patch.shown(&MORE, id);
         if shown("voicemail") { items.push(Item::new("voicemail", tr("Voicemail")).icon("voicemail-regular").entry()); }
         if shown("plugins") { items.push(Item::new("plugins", tr("Plugins & Themes")).icon("apps-regular").entry()); }
         // The "Info" entry; the settings page can show `credits_ui` itself and drop this item.

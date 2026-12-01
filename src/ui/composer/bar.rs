@@ -36,7 +36,7 @@ impl App {
         let mut emoji_anchor = first;
         let mut gif_anchor = first;
         st.legend_anchor = Some(first);
-        for e in cz::visible(&self.settings, &G) {
+        for e in cz::visible(self.ui_patch, &G) {
             let (icon, tip): (&'static str, String) = match e.id {
                 "attach" => ("attachment_16_em", format!("{} (Ctrl+O)", tr("Attach a file"))), "screenshot" => ("screenshot_16_em", tr("Screen Capture").into()), "markdown" => ("markdown_16_em", md_tip.clone()),
                 "emoji" => ("emoticons_16_em", format!("{} (Ctrl+Shift+Space)", tr("Emoji and symbols"))), "gif" => ("gif_16", tr("Add a gif").into()),
@@ -152,7 +152,7 @@ impl App {
             return (emoji_anchor, gif_anchor, false, r.left());
         }
         // Right to left from Send / Send later; the customised order kept.
-        let items: Vec<(&'static str, &'static str, String)> = cz::visible(&self.settings, &G).filter_map(|e| Some(match e.id {
+        let items: Vec<(&'static str, &'static str, String)> = cz::visible(self.ui_patch, &G).filter_map(|e| Some(match e.id {
             "screenshot" => ("screenshot", "screenshot-regular", tr("Screen Capture").to_string()),
             "markdown" => ("markdown", "markdown-regular", md_tip.clone()),
             "emoji" => ("emoji", "emoji-happy-regular", format!("{} (Ctrl+Shift+Space)", tr("Emoji and symbols"))),

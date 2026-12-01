@@ -14,7 +14,9 @@ const ARROW: f32 = 24.0;
 impl App {
     pub(super) fn page_customize(&mut self, ui: &mut egui::Ui, t: &Th, now: f64) {
         kit::text_block(ui, tr("Hide what you don't need and reorder the app sidebar and the message box toolbar. Hidden features stay reachable through their shortcuts and menus."), kit::SECOND, t.text2, 0.0);
+        // The slots of the active layout: a group whose component the layout does not place is left out.
         for (i, g) in cz::GROUPS.into_iter().enumerate() {
+            if !self.layout.places(g.slot.0) { continue; }
             let mut todo = None;
             section(ui, t, tr(g.title), tr(g.desc), false, |ui| {
                 if i == 0 { kit::text_block(ui, tr("Settings and More can't both be hidden, so that Settings stays reachable."), kit::SECOND, t.text2, 0.0); ui.add_space(4.0); }
@@ -65,6 +67,7 @@ impl App {
             Do::Move(pos, up) => cz::move_el(&mut self.settings, g, pos, up),
             Do::Reset => cz::reset(&mut self.settings, g),
         }
+        self.ui_patch = cz::Patch::of(&self.settings); // the user patch, resolved once per change
         if self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); } // --screenshot runs never write the user's file
     }
 }
