@@ -71,10 +71,10 @@ const SPECS: [Spec; 11] = [
         parts: &["item", "item.badge"] },
     Spec { id: "space_list", version: 1, need: Need::RequiredReachable, min: [220.0, 200.0], reads: &["space.selected", "unread.count"],
         emits: &["space.open", "space.favorite", "space.new", "list.tab"], slots: &["top", "row.trailing", "footer", "row"],
-        variants: &[("row", &["two_line", "one_line"])], parts: &["row", "row.avatar", "row.unread"] },
+        variants: &[("row", &["two_line", "one_line"]), ("style", &["card", "flat"])], parts: &["row", "row.avatar", "row.unread"] },
     Spec { id: "conversation", version: 1, need: Need::Required, min: [420.0, 300.0],
         reads: &["space.selected", "space.selected.direct", "space.selected.closed", "call.active"],
-        emits: &["space.favorite", "call.start", "call.hang_up"], slots: &[], variants: &[("header", &["banner", "bar"]), ("messages", &["flat", "cozy"])],
+        emits: &["space.favorite", "call.start", "call.hang_up"], slots: &[], variants: &[("header", &["banner", "bar", "pills"]), ("messages", &["flat", "cozy"]), ("composer", &["bar", "box"])],
         parts: &["chat_header", "space_tabs", "message_list", "composer"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
         slots: &[], variants: &[], parts: &["row"] },
@@ -315,6 +315,11 @@ impl Compiled {
     pub(crate) fn variant(&self, node: u32, c: Component, variant: &str) -> &'static str {
         let chosen = match self.nodes.get(node as usize) { Some(CNode::Slot { variants, .. }) => variants.iter().find(|(k, _)| *k == variant).map(|x| x.1), _ => None };
         chosen.or_else(|| c.variants().iter().find(|(k, _)| *k == variant).and_then(|(_, o)| o.first().copied())).unwrap_or("")
+    }
+
+    /// Whether some placement of `c` chooses `option` for `variant` (look switches that hold for the whole layout).
+    pub(crate) fn chooses(&self, c: Component, variant: &str, option: &str) -> bool {
+        self.nodes.iter().any(|n| matches!(n, CNode::Slot { component, variants, .. } if *component == c && variants.iter().any(|(k, v)| *k == variant && *v == option)))
     }
 
     /// The view a placement put into `c`'s slot `slot`, if any.

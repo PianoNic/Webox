@@ -31,10 +31,10 @@ impl App {
         st.chips_w = full.width() - 2.0 * super::super::attach::AREA_SIDE; // the staging area's inner width
         let chips_h = chips_height(&st);
         let user = user_rows(&self.settings);
-        let nc = night(edit);
+        let nc = boxed(edit);
         let replying = matches!(self.compose, Compose::Reply { .. });
-        let (top, text_h, total) = if nc { night_metrics(replying, rich, chips_h, eff_rows(st.rows, user)) } else { metrics(edit, rich, chips_h, eff_rows(st.rows, user)) };
-        let crect = if nc { Rect::from_min_max(pos2(full.left() + NIGHT_MARGIN, full.bottom() - total), pos2(full.right() - NIGHT_MARGIN, full.bottom() - NIGHT_MARGIN)) }
+        let (top, text_h, total) = if nc { box_metrics(replying, rich, chips_h, eff_rows(st.rows, user)) } else { metrics(edit, rich, chips_h, eff_rows(st.rows, user)) };
+        let crect = if nc { Rect::from_min_max(pos2(full.left() + BOX_MARGIN, full.bottom() - total), pos2(full.right() - BOX_MARGIN, full.bottom() - BOX_MARGIN)) }
             else { Rect::from_min_max(pos2(full.left(), full.bottom() - total), full.max) };
         if nc { ui.painter().rect(crect, 8.0, t.composer, Stroke::new(1.0_f32, crate::alpha(hex(0x97979F), 0.04)), egui::StrokeKind::Inside); }
         else { ui.painter().rect_filled(crect, 0.0, t.composer); }
@@ -63,8 +63,8 @@ impl App {
 
         // Toolbar (action bar) and, while editing, Cancel / Update (bar.rs).
         // Night Chat: the tools sit on the first text line, centred `line_y` below the box top.
-        let line_y = crect.top() + top - NIGHT_TEXT_PAD + NIGHT_MIN_H / 2.0;
-        let (emoji_anchor, gif_anchor, update_hint, tools_left) = if nc { self.night_composer_tools(ui, t, crect, line_y, &mut st, &id, &ctx, now) }
+        let line_y = crect.top() + top - BOX_TEXT_PAD + BOX_MIN_H / 2.0;
+        let (emoji_anchor, gif_anchor, update_hint, tools_left) = if nc { self.box_composer_tools(ui, t, crect, line_y, &mut st, &id, &ctx, now) }
             else { let (a, b, c) = self.composer_toolbar(ui, t, crect, off, &mut st, &id, &ctx, light, edit, now); (a, b, c, crect.right()) };
 
         // Reply banner.
@@ -82,13 +82,13 @@ impl App {
         }
 
         // Rich-text toolbar row: [B I U S] [H1 H2 H3] link more | markdown.
-        let mut y = if nc { crect.top() + if replying { NIGHT_REPLY_H } else { 0.0 } + 4.0 } else { crect.top() + off + base_top() };
+        let mut y = if nc { crect.top() + if replying { BOX_REPLY_H } else { 0.0 } + 4.0 } else { crect.top() + off + base_top() };
         if rich {
             let row = Rect::from_min_size(pos2(crect.left() + 25.0, y), Vec2::new(crect.width() - 50.0, 28.0));
             self.rich_toolbar(ui, t, row, &mut st, &id);
-            y += if nc { NIGHT_RICH_H } else { 30.0 };
+            y += if nc { BOX_RICH_H } else { 30.0 };
         }
-        if nc { y = crect.top() + night_above(replying, rich, 0.0); }
+        if nc { y = crect.top() + box_above(replying, rich, 0.0); }
         // Staged files (side margins 16, 68 .. 92 high, the bricklets flow and scroll inside).
         if !st.chips.is_empty() {
             let chips = st.chips.clone();
@@ -100,8 +100,8 @@ impl App {
 
         // Text box + send pill.
         let (pr_c, mr_top) = (pos2(crect.right() - 19.0 - 30.0, y + 12.0), y);
-        let pr = if nc { super::bar::night_send_rect(crect, line_y) } else { Rect::from_center_size(pr_c, Vec2::new(60.0, 26.0)) };
-        let mr = if nc { Rect::from_min_max(pos2(crect.left() + 52.0, y + NIGHT_TEXT_PAD), pos2(tools_left - 10.0, y + NIGHT_TEXT_PAD + text_h)) }
+        let pr = if nc { super::bar::box_send_rect(crect, line_y) } else { Rect::from_center_size(pr_c, Vec2::new(60.0, 26.0)) };
+        let mr = if nc { Rect::from_min_max(pos2(crect.left() + 52.0, y + BOX_TEXT_PAD), pos2(tools_left - 10.0, y + BOX_TEXT_PAD + text_h)) }
             else { Rect::from_min_max(pos2(crect.left() + 20.5, mr_top), pos2(pr.left() - 12.0, mr_top + text_h)) };
         debug_assert!(top >= 0.0);
 

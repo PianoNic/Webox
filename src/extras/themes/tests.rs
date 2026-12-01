@@ -233,3 +233,39 @@ fn bundled_fonts_cover_regular_semibold_and_bold() {
     assert!(f.is_empty(), "{f:?}");
     assert!(p.unwrap().fonts.iter().all(Option::is_some));
 }
+
+#[test]
+fn night_chat_is_a_builtin_package() {
+    use crate::ui::layout::Component;
+    let all = builtin();
+    assert!(all.iter().all(|(p, f)| p.is_some() && f.is_empty()), "built-in packages have no findings: {:?}", all.iter().map(|b| &b.1).collect::<Vec<_>>());
+    let p = all.into_iter().find_map(|b| b.0.filter(|p| p.id == NIGHT_CHAT)).unwrap();
+    assert_eq!((p.base, p.density, p.presence_dots), (Some(crate::ThemeId::Dark), Some(crate::ui::theme::density::Density::Compact), true));
+    let m = crate::ui::layout::main::Main::new(crate::ui::layout::load(p.layout.as_deref().unwrap()).unwrap().1);
+    assert!(m.chooses(Component::SpaceList, "style", "flat") && m.chooses(Component::Conversation, "composer", "box"));
+    assert!(m.chooses(Component::Conversation, "header", "pills"));
+    // Its palette is the one Night Chat had in code: the greys at 12 / 20 % composited like the built-in themes.
+    let mut t = crate::Th::of(crate::ThemeId::Dark);
+    for (name, c) in &p.dark.roles { t.set_role(name, *c); }
+    let grey = |a: f32| crate::alpha(crate::hex(0x97979F), a);
+    assert_eq!((t.win, t.conv, t.composer, t.text1, t.accent), (crate::hex(0x121214), crate::hex(0x1A1A1E), crate::hex(0x222327), crate::hex(0xEFEFF1), crate::hex(0x6E7BF2)));
+    assert_eq!((t.selected, t.hover, t.sep, t.toast_bg), (grey(0.20), grey(0.12), grey(0.12), crate::hex(0x2C2D32)));
+    let d = tmp("builtin");
+    let mut themes = Themes::new(&d, &d.join("plugins"), true);
+    assert_eq!(themes.builtin, vec![NIGHT_CHAT.to_string()]);
+    themes.select(Some(NIGHT_CHAT)).unwrap();
+    assert!(themes.active_pkg().is_some());
+}
+
+#[test]
+fn new_manifest_keys_are_checked() {
+    let d = tmp("keys");
+    write_dir(&d, &manifest("dev.example.keys", json!({ "extends": "MomentumNope", "density": "tight", "presence": "rings",
+        "dark": { "roles": { "win": "#121214 @ 50%", "nope": "#000000", "card": "#97979F @ 120%" } } })));
+    let (p, f) = package::load(&Source::Dir(d));
+    assert!(p.is_none());
+    let paths: Vec<&str> = f.iter().filter(|f| f.error).map(|f| f.path.as_str()).collect();
+    for want in ["extends", "density", "presence", "dark.roles.nope", "dark.roles.card"] { assert!(paths.contains(&want), "{want} in {paths:?}"); }
+    assert_eq!(package::colour("#97979F @ 20%"), Some(crate::alpha(crate::hex(0x97979F), 0.2)));
+    assert_eq!(package::colour("#97979F80 @ 20%"), None, "a colour with its own alpha takes no opacity");
+}

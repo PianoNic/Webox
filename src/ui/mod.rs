@@ -10,8 +10,7 @@ pub(crate) mod chrome;
 pub(crate) mod theme; // the Momentum themes and their colour tokens
 pub(crate) mod layout;
 pub(crate) mod view; // declarative widgets: plugin views and theme views (docs/theming-engine.md §4)
-pub(crate) mod night_chat;
-// the Night Chat theme (ui/night_chat.rs): its layout, views and palette
+pub(crate) mod look; // look switches chosen by the active layout and theme package
 pub(crate) mod conversation;
 pub(crate) mod closed; // read-only notice of a closed chat
 pub(crate) mod welcome; // empty-chat welcome item

@@ -179,9 +179,14 @@ impl App {
             if hc { ui.add_space(4.0); kit::text_block(ui, tr("To choose this theme, first turn off high contrast in Windows settings."), kit::SECOND, t.text2, 0.0); }
             if let Some(id) = pick { self.sset("theme", json!(id.key())); self.applied = None; }
         });
-        // Layout: the built-in Webex arrangement or Night Chat (ui/night_chat.rs: server bar, its own dark palette, compact).
+        // Layout: a shortcut to the active theme package (Settings > Themes): the built-in look or the built-in Night Chat theme
+        // (a server bar, its own dark palette, compact). Another theme package in use selects neither.
         section(ui, t, tr("Layout"), tr("How the window is arranged. Night Chat puts your teams and favourite spaces in a bar on the left and brings its own dark colours and the compact density."), false, |ui| {
-            self.pradio(ui, t, crate::ui::night_chat::KEY, "webex", &[("webex", "Webex"), (crate::ui::night_chat::ID, "Night Chat")]);
+            use crate::extras::themes::NIGHT_CHAT;
+            let cur = self.themes.active.clone();
+            for (id, label) in [(None, "Webex"), (Some(NIGHT_CHAT), "Night Chat")] {
+                if kit::radio(ui, t, label, cur.as_deref() == id, "") && cur.as_deref() != id { self.use_theme(id.map(String::from), ui.input(|i| i.time)); }
+            }
         });
         // Display density: applies at once (ui/theme/density.rs).
         section(ui, t, tr("Display density"), tr("Compact reduces the spacing in lists, messages, menus and settings. Font sizes stay the same."), false, |ui| {

@@ -6,9 +6,9 @@ const TOOL_GLYPH: f32 = 16.0;
 const TOOL_GAP: f32 = 2.0;
 
 /// Night Chat's Send and Send later: two 32 pt buttons 8 apart, 6 from the box's right, centred on `line_y`.
-pub(super) fn night_send_rect(crect: Rect, line_y: f32) -> Rect {
-    use crate::ui::night_chat::size::{BUTTON, BUTTON_GAP};
-    Rect::from_min_max(pos2(crect.right() - 6.0 - 2.0 * BUTTON - BUTTON_GAP, line_y - BUTTON / 2.0), pos2(crect.right() - 6.0, line_y + BUTTON / 2.0))
+pub(super) fn box_send_rect(crect: Rect, line_y: f32) -> Rect {
+    let (b_size, b_gap, _) = crate::ui::look::icon_button();
+    Rect::from_min_max(pos2(crect.right() - 6.0 - 2.0 * b_size - b_gap, line_y - b_size / 2.0), pos2(crect.right() - 6.0, line_y + b_size / 2.0))
 }
 
 impl App {
@@ -95,17 +95,17 @@ impl App {
     /// its right before Send / Send later, 32 pt with 20 pt icons, 8 apart, centred on `line_y`. Returns the emoji and GIF
     /// button rects (popup anchors), false (no Update button here) and the tools' left edge.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn night_composer_tools(&mut self, ui: &mut egui::Ui, t: &Th, crect: Rect, line_y: f32, st: &mut St, id: &String, ctx: &egui::Context, now: f64) -> (Rect, Rect, bool, f32) {
+    pub(super) fn box_composer_tools(&mut self, ui: &mut egui::Ui, t: &Th, crect: Rect, line_y: f32, st: &mut St, id: &String, ctx: &egui::Context, now: f64) -> (Rect, Rect, bool, f32) {
         use crate::ui::customize::{self as cz, COMPOSER as G};
-        use crate::ui::night_chat::size::{BUTTON, BUTTON_GAP, BUTTON_ICON};
+        let (b_size, b_gap, b_icon) = crate::ui::look::icon_button();
         let cid = egui::Id::new(CID);
         let button = |s: &mut Self, ui: &mut egui::Ui, r: Rect, icon: &'static str, key: &str, on: bool| -> egui::Response {
             let resp = ui.interact(r, ui.id().with(("nc-tool", key)), Sense::click());
             if resp.hovered() || on { ui.painter().rect_filled(r, 8.0, t.selected); }
-            s.icons.paint(ui, icon, Rect::from_center_size(r.center(), Vec2::splat(BUTTON_ICON)), if resp.hovered() || on { t.text1 } else { t.text2 });
+            s.icons.paint(ui, icon, Rect::from_center_size(r.center(), Vec2::splat(b_icon)), if resp.hovered() || on { t.text1 } else { t.text2 });
             resp
         };
-        let attach = Rect::from_min_size(pos2(crect.left() + 10.0, line_y - BUTTON / 2.0), Vec2::splat(BUTTON));
+        let attach = Rect::from_min_size(pos2(crect.left() + 10.0, line_y - b_size / 2.0), Vec2::splat(b_size));
         if button(self, ui, attach, "plus-regular", "attach", false).on_hover_text(crate::shortcuts::native_hint(&format!("{} (Ctrl+O)", tr("Attach a file")))).clicked() { self.attach_pick(id, now); }
         let first = attach;
         let (mut emoji_anchor, mut gif_anchor) = (first, first);
@@ -120,10 +120,10 @@ impl App {
             "mention" => ("mention", "mention-regular", tr("@Mentions").to_string()),
             _ => return None, // attach is the "+", the AI sparkle is not offered
         })).collect();
-        let mut x = night_send_rect(crect, line_y).left() - BUTTON_GAP;
+        let mut x = box_send_rect(crect, line_y).left() - b_gap;
         for (key, icon, tip) in items.into_iter().rev() {
-            let r = Rect::from_min_size(pos2(x - BUTTON, line_y - BUTTON / 2.0), Vec2::splat(BUTTON));
-            x -= BUTTON + BUTTON_GAP;
+            let r = Rect::from_min_size(pos2(x - b_size, line_y - b_size / 2.0), Vec2::splat(b_size));
+            x -= b_size + b_gap;
             let on = key == "gif" && super::super::gif_picker::gif_picker_open();
             let resp = button(self, ui, r, icon, key, on).on_hover_text(crate::shortcuts::native_hint(&tip));
             match key { "emoji" => emoji_anchor = r, "gif" => gif_anchor = r, "markdown" => st.legend_anchor = Some(r), _ => {} }
@@ -146,7 +146,7 @@ impl App {
                 }
             }
         }
-        (emoji_anchor, gif_anchor, false, x + BUTTON_GAP)
+        (emoji_anchor, gif_anchor, false, x + b_gap)
     }
 
     /// The send pill / send button (part of `composer`, draw.rs). Returns whether Send was clicked.
@@ -162,10 +162,10 @@ impl App {
             self.icons.paint(ui, "send-filled", Rect::from_center_size(cr.center(), Vec2::splat(16.0)), if s.hovered() { t.text1 } else { t.c(C::ComposerIconDim) });
             if s.on_hover_text(tr("Send")).clicked() { now_send = true; }
         } else {
-        // Send pill: send | schedule. Night Chat: two plain 32 pt buttons (night_send_rect).
-        let nc = night(edit);
+        // Send pill: send | schedule. Night Chat: two plain 32 pt buttons (box_send_rect).
+        let nc = boxed(edit);
         let (sr, cr) = if nc {
-            let b = crate::ui::night_chat::size::BUTTON;
+            let b = crate::ui::look::icon_button().0;
             (Rect::from_min_size(pr.min, Vec2::splat(b)), Rect::from_min_size(pos2(pr.right() - b, pr.top()), Vec2::splat(b)))
         } else {
             ui.painter().rect_stroke(pr, 13.0, Stroke::new(1.0_f32, t.c(C::ComposerSendBorder)), egui::StrokeKind::Inside);
@@ -187,7 +187,7 @@ impl App {
             crate::ui::theme::decor::fill(ui.painter(), sr.shrink(2.0), 11.0, &crate::ui::theme::decor::stripes(), 0.0, 0.32);
             crate::ui::theme::decor::outline(ui.painter(), pr, 13.0, 1.5, &crate::ui::theme::decor::stripes(), 0.0);
         }
-        let glyph = if nc { crate::ui::night_chat::size::BUTTON_ICON } else { 16.0 };
+        let glyph = if nc { crate::ui::look::icon_button().2 } else { 16.0 };
         if nc {
             if can_send && s.hovered() { ui.painter().rect_filled(sr, 8.0, t.selected); }
             if can_sched && k.hovered() { ui.painter().rect_filled(cr, 8.0, t.selected); }

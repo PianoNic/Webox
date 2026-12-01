@@ -1,0 +1,30 @@
+{
+  "schema": "webox-ui/1",
+  "id": "dev.webox.themes.night-chat",
+  "name": "Night Chat",
+  "version": "1.0.0",
+  "description": "Your teams and favorite spaces in a bar on the left, its own dark colors and the compact density.",
+  "authors": ["Webox"],
+  "layout": "layout.json",
+  "extends": "MomentumDark",
+  "density": "compact",
+  "presence": "dots",
+  "values": {
+    "card.radius": 0,
+    "space_list.width": 303, "space_list.width.min": 192, "space_list.width.max": 360,
+    "conversation.width.min": 480
+  },
+  "dark": {
+    "roles": {
+      "win": "#121214", "win_b": "#121214", "top": "#121214",
+      "card": "#121214", "card_b": "#121214",
+      "conv": "#1A1A1E", "conv_b": "#1A1A1E", "composer": "#222327",
+      "text1": "#EFEFF1", "text2": "#96979E",
+      "accent": "#6E7BF2", "unread": "#6E7BF2", "focus": "#6E7BF2", "link": "#8C97F5",
+      "selected": "#97979F @ 20%", "hover": "#97979F @ 12%", "pill": "#97979F @ 12%", "rail_sel": "#97979F @ 20%",
+      "tab_on": "#97979F @ 20%", "search": "#202024", "toast_bg": "#2C2D32", "sep": "#97979F @ 12%", "outline": "#97979F @ 12%",
+      "green": "#45A366", "badge": "#E5484D",
+      "banner_a": "#1A1A1E", "banner_b": "#1A1A1E"
+    }
+  }
+}

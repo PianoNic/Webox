@@ -10,14 +10,14 @@ impl App {
         let st = st_get(ctx);
         let rich = st.rich || self.settings["composer_rich_toolbar"].as_bool().unwrap_or(false);
         let edit = matches!(self.compose, Compose::Edit { .. });
-        if night(edit) { return night_metrics(matches!(self.compose, Compose::Reply { .. }), rich, chips_height(&st), eff_rows(st.rows, user_rows(&self.settings))).2; }
+        if boxed(edit) { return box_metrics(matches!(self.compose, Compose::Reply { .. }), rich, chips_height(&st), eff_rows(st.rows, user_rows(&self.settings))).2; }
         metrics(edit, rich, chips_height(&st), eff_rows(st.rows, user_rows(&self.settings))).2
     }
 
     /// The space's own composer while a message is edited in the overlay: one text row, no chips (they belong to the editor).
     pub(crate) fn composer_idle_height(&self) -> f32 {
         let rich = self.settings["composer_rich_toolbar"].as_bool().unwrap_or(false);
-        if night(false) { return night_metrics(false, rich, 0.0, eff_rows(1, user_rows(&self.settings))).2; }
+        if boxed(false) { return box_metrics(false, rich, 0.0, eff_rows(1, user_rows(&self.settings))).2; }
         metrics(false, rich, 0.0, eff_rows(1, user_rows(&self.settings))).2
     }
 

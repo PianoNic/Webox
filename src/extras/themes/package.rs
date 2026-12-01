@@ -48,7 +48,7 @@ pub enum Image { Bundled(Vec<u8>), Remote(String) }
 
 /// What a package changes in one mode (dark or light themes).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Mode { pub tokens: Vec<(&'static str, Color32)>, pub values: Vec<(String, Value)> }
+pub struct Mode { pub tokens: Vec<(&'static str, Color32)>, pub values: Vec<(String, Value)>, pub roles: Vec<(&'static str, Color32)> }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Package {
@@ -61,6 +61,12 @@ pub struct Package {
     pub images: Vec<(String, Image)>,
     /// Webox icon name -> a bundled SVG drawn in its place (checked by `icons::check_svg`; a bad one is left out with a warning).
     pub icons: Vec<(String, Vec<u8>)>,
+    /// `extends`: the Momentum theme always used under this package (the Appearance choice is ignored), e.g. MomentumDark.
+    pub base: Option<crate::ThemeId>,
+    /// `density`: the package's density, over the person's choice.
+    pub density: Option<crate::ui::theme::density::Density>,
+    /// `presence: "dots"`: presence as plain coloured dots with a cut-out (`presence.*` colours) instead of the badges.
+    pub presence_dots: bool,
 }
 
 impl Package {
@@ -89,8 +95,12 @@ impl L<'_> {
 
 fn join(path: &str, k: &str) -> String { if path.is_empty() { k.to_string() } else { format!("{path}.{k}") } }
 
-/// `#RRGGBB` or `#RRGGBBAA`.
+/// `#RRGGBB`, `#RRGGBBAA`, or `#RRGGBB @ N%` (that colour at N % opacity, composited like the built-in themes).
 pub fn colour(s: &str) -> Option<Color32> {
+    if let Some((c, pct)) = s.split_once(" @ ") {
+        let a = pct.strip_suffix('%')?.trim().parse::<f32>().ok().filter(|a| (0.0..=100.0).contains(a))?;
+        return colour(c.trim()).filter(|c| c.a() == 255).map(|c| crate::alpha(c, a / 100.0));
+    }
     let h = s.strip_prefix('#').filter(|h| (h.len() == 6 || h.len() == 8) && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
     let v = u32::from_str_radix(h, 16).ok()?;
     let [r, g, b, a] = if h.len() == 6 { (v << 8 | 0xFF).to_be_bytes() } else { v.to_be_bytes() };
@@ -114,6 +124,20 @@ fn overrides(l: &mut L, o: &Map<String, J>, path: &str, m: &mut Mode) {
                 match TokenId::find(k) {
                     Some(id) => { m.tokens.retain(|x| x.0 != id.name()); m.tokens.push((id.name(), c)) }
                     None => l.warn(MANIFEST, &kp, crate::trq!("unknown core token; it is ignored")),
+                }
+            },
+        }
+    }
+    if let Some(t) = o.get("roles") {
+        let p = join(path, "roles");
+        match t.as_object() {
+            None => l.err(MANIFEST, &p, crate::trq!("expected an object")),
+            Some(t) => for (k, v) in t {
+                let kp = join(&p, k);
+                let Some(c) = v.as_str().and_then(colour) else { l.err(MANIFEST, &kp, crate::trq!("expected a colour (#RRGGBB, #RRGGBBAA or #RRGGBB @ N%)")); continue };
+                match crate::ui::theme::ROLES.iter().find(|r| r.0 == k) {
+                    Some(r) => { m.roles.retain(|x| x.0 != r.0); m.roles.push((r.0, c)) }
+                    None => l.err(MANIFEST, &kp, crate::trq!("unknown role (the colour names of views: win, card, text1, accent, ...)")),
                 }
             },
         }
@@ -147,7 +171,7 @@ fn manifest(l: &mut L) -> Option<Package> {
         Err(e) => { l.err(MANIFEST, &crate::trq!("line {{0}} column {{1}}", e.line(), e.column()), e.to_string()); return None }
     };
     let Some(o) = v.as_object() else { l.err(MANIFEST, "", crate::trq!("expected an object")); return None };
-    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "dark", "light", "fonts", "images", "icons"]);
+    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "extends", "density", "presence"]);
     match o.get("schema").and_then(J::as_str) {
         Some(SCHEMA) => {}
         s => l.err(MANIFEST, "schema", crate::trq!("expected \"{{0}}\", found {{1}}", SCHEMA, s.unwrap_or("nothing"))),
@@ -189,7 +213,7 @@ fn manifest(l: &mut L) -> Option<Package> {
     for (k, m) in [("dark", &mut dark), ("light", &mut light)] {
         let Some(b) = o.get(k) else { continue };
         match b.as_object() {
-            Some(b) => { l.known(b, k, &["tokens", "values"]); overrides(l, b, k, m) }
+            Some(b) => { l.known(b, k, &["tokens", "values", "roles"]); overrides(l, b, k, m) }
             None => l.err(MANIFEST, k, crate::trq!("expected an object")),
         }
     }
@@ -249,5 +273,19 @@ fn manifest(l: &mut L) -> Option<Package> {
             },
         }
     }
-    Some(Package { id, name, version, description: s("description"), authors, layout, dark, light, fonts, images, icons })
+    let base = o.get("extends").and_then(|v| {
+        let b = v.as_str().and_then(crate::ThemeId::from_key).filter(|b| *b != crate::ThemeId::HighContrast);
+        if b.is_none() { l.err(MANIFEST, "extends", crate::trq!("expected a Momentum theme such as MomentumDark or MomentumDefault")) }
+        b
+    });
+    let density = o.get("density").and_then(|v| match v.as_str() {
+        Some(d @ ("standard" | "compact")) => Some(crate::ui::theme::density::Density::from_key(d)),
+        _ => { l.err(MANIFEST, "density", crate::trq!("expected \"standard\" or \"compact\"")); None }
+    });
+    let presence_dots = match o.get("presence").map(|v| v.as_str()) {
+        None | Some(Some("badges")) => false,
+        Some(Some("dots")) => true,
+        _ => { l.err(MANIFEST, "presence", crate::trq!("expected \"badges\" or \"dots\"")); false }
+    };
+    Some(Package { id, name, version, description: s("description"), authors, layout, dark, light, fonts, images, icons, base, density, presence_dots })
 }
