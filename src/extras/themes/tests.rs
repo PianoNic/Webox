@@ -301,3 +301,73 @@ fn a_patch_has_only_colours_and_values() {
     assert!(t.select(Some("dev.example.patch")).is_err() && t.active.is_none());
     assert!(t.patch_pkg("dev.example.patch").is_some());
 }
+
+#[test]
+fn user_assets_come_from_the_user_folder_and_fall_back_silently() {
+    let d = tmp("user");
+    let pkg = d.join("pkg");
+    let id = "dev.example.user";
+    write_dir(&pkg, &manifest(id, json!({ "userAssets": true,
+        "fonts": { "body": "user:fonts/body.ttf", "bold": "user:fonts/bad.ttf" },
+        "icons": { "chat-filled": "user:icons/chat.svg", "settings-regular": "user:icons/bad.svg", "more-regular": "user:icons/missing.svg",
+                   "plus-regular": "user:../outside.svg" } })));
+    // Nothing imported yet: the theme applies, and a missing file is no finding.
+    let mut t = Themes::new(&d, &d.join("plugins"), false);
+    assert_eq!(t.set_dev(Some(pkg.clone()), None).as_deref(), Some(id));
+    t.select(Some(id)).unwrap();
+    let p = t.active_pkg().unwrap();
+    assert!(p.fonts.iter().all(Option::is_none) && p.icons.is_empty());
+    let u = p.user_assets.clone().unwrap();
+    assert_eq!((u.found, u.wanted, u.dir), (0, 5, user_root(&d).join(id)));
+    let only_outside = |f: &[Finding]| f.len() == 1 && !f[0].error && f[0].path == "icons.plus-regular";
+    assert!(only_outside(&t.entries[id].findings), "{:?}", t.entries[id].findings);
+    // Imported: read on the next load and checked like bundled files (a bad one is a warning, and Webox's own stays).
+    let user = user_root(&d).join(id);
+    std::fs::create_dir_all(user.join("fonts")).unwrap();
+    std::fs::create_dir_all(user.join("icons")).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts/selawk.ttf"), user.join("fonts/body.ttf")).unwrap();
+    std::fs::write(user.join("fonts/bad.ttf"), b"not a font").unwrap();
+    std::fs::write(user.join("icons/chat.svg"), SVG).unwrap();
+    std::fs::write(user.join("icons/bad.svg"), r##"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"##).unwrap();
+    let gen = t.gen;
+    assert!(t.reload(id));
+    assert!(t.gen > gen, "the active theme is applied again");
+    let p = t.active_pkg().unwrap();
+    assert!(p.fonts[0].is_some() && p.fonts[2].is_none());
+    assert_eq!(p.icons.iter().map(|i| i.0.as_str()).collect::<Vec<_>>(), ["chat-filled"]);
+    assert_eq!(p.user_assets.as_ref().map(|u| (u.found, u.wanted)), Some((2, 5)));
+    let f = &t.entries[id].findings;
+    assert!(f.iter().all(|x| !x.error), "{f:?}");
+    for k in ["fonts.bold", "icons.settings-regular", "icons.plus-regular"] { assert!(f.iter().any(|x| x.path == k), "{k}: {f:?}"); }
+    assert!(!f.iter().any(|x| x.path == "icons.more-regular"), "a missing file is no finding");
+    // Without a root (`--lint-ui`, `package::load`) user files are simply not there.
+    let (p, f) = package::load(&Source::Dir(pkg.clone()));
+    assert!(p.unwrap().fonts[0].is_none() && only_outside(&f), "{f:?}");
+    // The folder belongs to the person: closing (or uninstalling) the theme leaves it alone.
+    t.set_dev(None, None);
+    assert!(user.join("fonts/body.ttf").exists());
+    assert!(!t.reload(id), "not on disk any more");
+}
+
+#[test]
+fn user_files_need_user_assets_and_it_is_a_bool() {
+    let d = tmp("user-off");
+    write_dir(&d, &manifest("dev.example.user", json!({ "fonts": { "body": "user:fonts/body.ttf" }, "icons": { "chat-filled": "user:icons/chat.svg" } })));
+    let (p, f) = package::load(&Source::Dir(d.clone()));
+    assert!(p.is_none());
+    for k in ["fonts.body", "icons.chat-filled"] { assert!(f.iter().any(|x| x.error && x.path == k), "{k}: {f:?}"); }
+    write_dir(&d, &manifest("dev.example.user", json!({ "userAssets": "yes" })));
+    assert!(package::load(&Source::Dir(d)).1.iter().any(|x| x.error && x.path == "userAssets"));
+}
+
+#[test]
+fn a_theme_can_name_a_built_in_layout() {
+    let d = tmp("night");
+    write_dir(&d, &manifest("dev.example.night", json!({ "layout": "webox:night-chat" })));
+    let (p, f) = package::load(&Source::Dir(d.clone()));
+    assert!(f.is_empty(), "{f:?}");
+    let p = p.unwrap();
+    assert_eq!(p.layout.as_deref(), Some(BUILTIN_LAYOUTS[0].1), "Night Chat's layout, by name");
+    write_dir(&d, &manifest("dev.example.night", json!({ "layout": "webox:discordish" })));
+    assert!(package::load(&Source::Dir(d)).1.iter().any(|x| x.error && x.path == "layout"));
+}

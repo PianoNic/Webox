@@ -2,19 +2,28 @@
 //! (`webox-ui-layout/1`, checked by the layout validator), core-token and value overrides per mode, optional bundled fonts,
 //! images and icon overrides (SVG). Data only: nothing in it runs. [`load`] checks everything and returns the package only when there is no
 //! error; every finding names its file and JSON path, so `webox --lint-ui` and the Themes page show the same list.
+//!
+//! A theme with `"userAssets": true` may also name fonts and icons as `"user:<path>"`: files in its user-assets folder
+//! (`<config>/themes-user/<id>/`, [`super::user_root`]), which something on this computer fills (for example a plugin that
+//! imports them). They get the same checks as bundled files; a missing one is skipped without a finding and a bad one is a
+//! warning, so the theme always applies and Webox's own font or icon stays in its place.
 use crate::extras::plugin_repo::index::valid_pkg;
 use crate::ui::theme::values::{self, Value};
 use crate::ui::theme::TokenId;
 use eframe::egui::Color32;
 use serde_json::{Map, Value as J};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = "webox-ui.json";
 pub const SCHEMA: &str = "webox-ui/1";
 const JSON_MAX: usize = 1 << 20;
 const FONT_MAX: usize = 8 << 20;
 const IMAGE_MAX: usize = 4 << 20;
+/// The prefix of a file in the theme's user-assets folder (`"userAssets": true`).
+pub const USER: &str = "user:";
+/// The prefix of a built-in package's layout (`"layout": "webox:night-chat"`, [`super::BUILTIN_LAYOUTS`]).
+pub const BUILTIN: &str = "webox:";
 
 /// One lint finding: an error refuses the package, a warning does not.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,11 +59,17 @@ pub enum Image { Bundled(Vec<u8>), Remote(String) }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mode { pub tokens: Vec<(&'static str, Color32)>, pub values: Vec<(String, Value)>, pub roles: Vec<(&'static str, Color32)> }
 
+/// A theme's user-assets folder and how many of the files it names there were usable at the last load.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserAssets { pub dir: PathBuf, pub found: usize, pub wanted: usize }
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Package {
     pub id: String, pub name: String, pub version: String, pub description: String, pub authors: Vec<String>,
     /// The layout file's JSON, validated (compiled again when the theme is applied).
     pub layout: Option<String>,
+    /// `"userAssets": true`: the folder `user:` files come from, and how many were found.
+    pub user_assets: Option<UserAssets>,
     pub dark: Mode, pub light: Mode,
     /// Regular, semibold and bold font files.
     pub fonts: [Option<Vec<u8>>; 3],
@@ -83,7 +98,11 @@ impl Package {
     }
 }
 
-struct L<'a> { src: &'a Source, out: Vec<Finding> }
+struct L<'a> {
+    src: &'a Source, out: Vec<Finding>,
+    /// The theme's user-assets folder, when it declares `"userAssets": true` and the caller knows the root.
+    user: Option<PathBuf>, user_on: bool, found: usize, wanted: usize,
+}
 impl L<'_> {
     fn err(&mut self, file: &str, path: &str, msg: impl Into<String>) { self.out.push(Finding { error: true, file: file.into(), path: path.into(), msg: msg.into() }) }
     fn warn(&mut self, file: &str, path: &str, msg: impl Into<String>) { self.out.push(Finding { error: false, file: file.into(), path: path.into(), msg: msg.into() }) }
@@ -92,6 +111,22 @@ impl L<'_> {
     }
     fn file(&mut self, rel: &str, path: &str, max: usize) -> Option<Vec<u8>> {
         match self.src.read(rel, max) { Ok(b) => Some(b), Err(e) => { self.err(MANIFEST, path, format!("{rel}: {e}")); None } }
+    }
+    /// A `user:` file (`rel` without the prefix). `None` when it is not there (no finding) or unusable (a warning).
+    fn user_file(&mut self, rel: &str, path: &str, max: usize) -> Option<Vec<u8>> {
+        if !self.user_on { self.err(MANIFEST, path, crate::trq!("\"user:\" files need \"userAssets\": true")); return None; }
+        if !super::zip::safe_path(rel) { self.warn(MANIFEST, path, format!("{USER}{rel}: {}", crate::trq!("not a path inside the user-assets folder"))); return None; }
+        self.wanted += 1;
+        let p = self.user.as_ref()?.join(rel);
+        match std::fs::metadata(&p) {
+            Err(_) => None,
+            Ok(m) if !m.is_file() => None,
+            Ok(m) if m.len() > max as u64 => { self.warn(MANIFEST, path, format!("{USER}{rel}: {}", crate::trq!("larger than {{0}} MB", (max >> 20).max(1)))); None }
+            Ok(_) => match std::fs::read(&p) {
+                Ok(b) => Some(b),
+                Err(e) => { self.warn(MANIFEST, path, format!("{USER}{rel}: {}", crate::trq!("cannot be read: {{0}}", e))); None }
+            },
+        }
     }
 }
 
@@ -158,9 +193,13 @@ fn overrides(l: &mut L, o: &Map<String, J>, path: &str, m: &mut Mode) {
     }
 }
 
-/// Checks and loads a package. The package comes back only when there is no error; warnings come with it.
-pub fn load(src: &Source) -> (Option<Package>, Vec<Finding>) {
-    let mut l = L { src, out: vec![] };
+/// Checks and loads a package. The package comes back only when there is no error; warnings come with it. `user:` files
+/// are not read (as if none had been imported); [`load_with`] reads them.
+pub fn load(src: &Source) -> (Option<Package>, Vec<Finding>) { load_with(src, None) }
+
+/// [`load`], reading `user:` files from `<user_root>/<id>/`.
+pub fn load_with(src: &Source, user_root: Option<&Path>) -> (Option<Package>, Vec<Finding>) {
+    let mut l = L { src, out: vec![], user: user_root.map(Path::to_path_buf), user_on: false, found: 0, wanted: 0 };
     let pkg = manifest(&mut l);
     let ok = !l.out.iter().any(|f| f.error);
     (pkg.filter(|_| ok), l.out)
@@ -173,7 +212,7 @@ fn manifest(l: &mut L) -> Option<Package> {
         Err(e) => { l.err(MANIFEST, &crate::trq!("line {{0}} column {{1}}", e.line(), e.column()), e.to_string()); return None }
     };
     let Some(o) = v.as_object() else { l.err(MANIFEST, "", crate::trq!("expected an object")); return None };
-    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "extends", "density", "presence", "kind"]);
+    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "extends", "density", "presence", "kind", "userAssets"]);
     match o.get("schema").and_then(J::as_str) {
         Some(SCHEMA) => {}
         s => l.err(MANIFEST, "schema", crate::trq!("expected \"{{0}}\", found {{1}}", SCHEMA, s.unwrap_or("nothing"))),
@@ -181,6 +220,11 @@ fn manifest(l: &mut L) -> Option<Package> {
     let s = |k: &str| o.get(k).and_then(J::as_str).map(str::trim).unwrap_or_default().to_string();
     let (id, name, version) = (s("id"), s("name"), s("version"));
     if !valid_pkg(&id) { l.err(MANIFEST, "id", crate::trq!("expected a reverse-DNS id such as dev.example.nord")) }
+    match o.get("userAssets") {
+        None | Some(J::Bool(false)) => l.user = None,
+        Some(J::Bool(true)) => { l.user_on = true; l.user = l.user.take().filter(|_| valid_pkg(&id)).map(|r| r.join(&id)); }
+        Some(_) => { l.err(MANIFEST, "userAssets", crate::trq!("expected true or false")); l.user = None }
+    }
     if name.is_empty() { l.err(MANIFEST, "name", crate::trq!("missing")) }
     if semver::Version::parse(&version).is_err() { l.err(MANIFEST, "version", crate::trq!("expected a version such as 1.0.0")) }
     if let Some(m) = o.get("minWebox") {
@@ -198,7 +242,18 @@ fn manifest(l: &mut L) -> Option<Package> {
     // The layout: the same pipeline as every layout (parse, validate, compile), its findings under its own file name.
     let layout = o.get("layout").and_then(|f| {
         let Some(rel) = f.as_str() else { l.err(MANIFEST, "layout", crate::trq!("expected a file name")); return None };
-        let text = String::from_utf8(l.file(rel, "layout", JSON_MAX)?).map_err(|_| l.err(rel, "", crate::trq!("not UTF-8 text"))).ok()?;
+        // A built-in package's layout by name: the theme follows it when Webox changes it, instead of keeping a copy.
+        let text = match rel.strip_prefix(BUILTIN) {
+            Some(name) => match super::BUILTIN_LAYOUTS.iter().find(|b| b.0 == name) {
+                Some(b) => b.1.to_string(),
+                None => {
+                    let known: Vec<&str> = super::BUILTIN_LAYOUTS.iter().map(|b| b.0).collect();
+                    l.err(MANIFEST, "layout", crate::trq!("unknown built-in layout (known: {{0}})", known.join(", ")));
+                    return None;
+                }
+            },
+            None => String::from_utf8(l.file(rel, "layout", JSON_MAX)?).map_err(|_| l.err(rel, "", crate::trq!("not UTF-8 text"))).ok()?,
+        };
         match crate::ui::layout::load(&text) {
             Ok((_, c)) => {
                 for n in c.lens.iter().filter(|n| !crate::ui::layout::main::LENS.contains(&n.as_str())) {
@@ -230,6 +285,10 @@ fn manifest(l: &mut L) -> Option<Package> {
                     let p = join("fonts", k);
                     match v.as_str() {
                         Some(u) if u.contains("://") => l.err(MANIFEST, &p, crate::trq!("remote fonts are not allowed; bundle the font file")),
+                        Some(u) if u.starts_with(USER) => if let Some(b) = l.user_file(&u[USER.len()..], &p, FONT_MAX) {
+                            if ab_glyph::FontRef::try_from_slice(&b).is_ok() { fonts[i] = Some(b); l.found += 1 }
+                            else { l.warn(MANIFEST, &p, format!("{u}: {}; {}", crate::trq!("not a TrueType or OpenType font"), crate::trq!("Webox's font stays"))) }
+                        },
                         Some(rel) => if let Some(b) = l.file(rel, &p, FONT_MAX) {
                             if ab_glyph::FontRef::try_from_slice(&b).is_ok() { fonts[i] = Some(b) } else { l.err(MANIFEST, &p, format!("{rel}: {}", crate::trq!("not a TrueType or OpenType font"))) }
                         },
@@ -268,6 +327,14 @@ fn manifest(l: &mut L) -> Option<Package> {
                 let Some(rel) = v.as_str() else { l.warn(MANIFEST, &p, crate::trq!("expected a file name; the built-in icon stays")); continue };
                 if !crate::icons::known(k) { l.warn(MANIFEST, &p, crate::trq!("unknown icon name; it is ignored")); continue }
                 if rel.contains("://") || !rel.to_ascii_lowercase().ends_with(".svg") { l.warn(MANIFEST, &p, crate::trq!("expected a bundled .svg file; the built-in icon stays")); continue }
+                if let Some(u) = rel.strip_prefix(USER) {
+                    let Some(b) = l.user_file(u, &p, IMAGE_MAX) else { continue };
+                    match crate::icons::check_svg(&b) {
+                        Ok(_) => { icons.push((k.clone(), b)); l.found += 1 }
+                        Err(e) => l.warn(MANIFEST, &p, format!("{rel}: {e}; {}", crate::trq!("the built-in icon stays"))),
+                    }
+                    continue;
+                }
                 match l.src.read(rel, IMAGE_MAX).and_then(|b| crate::icons::check_svg(&b).map(|_| b)) {
                     Ok(b) => icons.push((k.clone(), b)),
                     Err(e) => l.warn(MANIFEST, &p, format!("{rel}: {e}; {}", crate::trq!("the built-in icon stays"))),
@@ -296,9 +363,10 @@ fn manifest(l: &mut L) -> Option<Package> {
     };
     if patch {
         // A patch changes colours and values over whatever theme is in use; the rest belongs to a theme.
-        for k in ["layout", "fonts", "icons", "extends", "density", "presence"] {
+        for k in ["layout", "fonts", "icons", "extends", "density", "presence", "userAssets"] {
             if o.contains_key(k) { l.err(MANIFEST, k, crate::trq!("a theme patch has only tokens, roles and values")) }
         }
     }
-    Some(Package { id, name, version, description: s("description"), authors, layout, dark, light, fonts, images, icons, base, density, presence_dots, patch })
+    let user_assets = l.user_on.then(|| UserAssets { dir: l.user.clone().unwrap_or_default(), found: l.found, wanted: l.wanted });
+    Some(Package { id, name, version, description: s("description"), authors, layout, user_assets, dark, light, fonts, images, icons, base, density, presence_dots, patch })
 }

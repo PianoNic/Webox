@@ -469,6 +469,8 @@ Webex (default)	Webex (Standard)
 The built-in layout and the colors of the theme chosen under Appearance.	Das eingebaute Layout und die Farben des unter Darstellung gewählten Designs.
 From a folder; reloaded when a file changes	Aus einem Ordner; wird neu geladen, wenn sich eine Datei ändert
 Loads pictures from: %1	Lädt Bilder von: %1
+Uses fonts and icons imported on this computer; none are there yet (%1)	Verwendet auf diesem Computer importierte Schriften und Symbole; noch keine vorhanden (%1)
+Fonts and icons imported on this computer: %1 of %2 (%3)	Auf diesem Computer importierte Schriften und Symbole: %1 von %2 (%3)
 This version has errors; the last good version is used.	Diese Version enthält Fehler; die letzte fehlerfreie Version wird verwendet.
 This theme has errors and can't be used.	Dieses Design enthält Fehler und kann nicht verwendet werden.
 and %1 more (webox --lint-ui shows all)	und %1 weitere (webox --lint-ui zeigt alle)

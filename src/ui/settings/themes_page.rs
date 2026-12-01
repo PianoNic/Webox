@@ -127,6 +127,11 @@ impl App {
                         if let Some(h) = pkg.as_ref().map(|p| p.image_hosts()).filter(|h| !h.is_empty()) {
                             ui.label(RichText::new(crate::trq!("Loads pictures from: %1", h.join(", "))).size(kit::SECOND).color(t.text2));
                         }
+                        if let Some(u) = pkg.as_ref().and_then(|p| p.user_assets.as_ref()).filter(|u| u.wanted > 0) {
+                            let line = if u.found == 0 { crate::trq!("Uses fonts and icons imported on this computer; none are there yet (%1)", u.dir.display()) }
+                                else { crate::trq!("Fonts and icons imported on this computer: %1 of %2 (%3)", u.found, u.wanted, u.dir.display()) };
+                            kit::text_block(ui, &line, kit::SECOND, t.text2, 0.0);
+                        }
                         let errors = findings.iter().filter(|f| f.error).count();
                         if errors > 0 {
                             let what = if pkg.is_some() { tr("This version has errors; the last good version is used.") } else { tr("This theme has errors and can't be used.") };
@@ -190,7 +195,7 @@ impl App {
                 Err(e) => self.toast(format!("{id}: {e}"), now),
             },
             Some(Do::Install(a)) => if let Err(e) = self.repos.start_install(&a) { self.toast(format!("{}: {e}", a.plugin.name), now) },
-            Some(Do::Reload(id)) => { self.themes.load(&id); if self.themes.active.as_deref() == Some(id.as_str()) { self.themes.gen += 1; } }
+            Some(Do::Reload(id)) => { self.themes.reload(&id); }
             Some(Do::Folder(d)) => {
                 self.settings[DEV] = json!(d.as_ref().map(|d| d.to_string_lossy().to_string()).unwrap_or_default());
                 let had = self.themes.active.clone();
