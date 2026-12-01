@@ -89,6 +89,9 @@ impl Main {
     /// The area of the last solve.
     pub(crate) fn area(&self) -> Option<Rect> { self.key.map(|k| k.0) }
 
+    /// Whether the layout places `c` anywhere (a part: its composite).
+    pub(crate) fn places(&self, c: Component) -> bool { self.compiled.places(c) }
+
     /// Whether some placement of `c` chooses `option` for `variant`.
     pub(crate) fn chooses(&self, c: Component, variant: &str, option: &str) -> bool { self.compiled.chooses(c, variant, option) }
 
