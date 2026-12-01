@@ -37,36 +37,43 @@ fn posted_comment_objects() {
 }
 
 /// A Giphy share in the shape real ones have; `SCR(..)` stands for the JWE of the scr JSON.
+/// The Giphy share as the desktop client sends it (UploadContentManager in spark-windows-desktop-ui.dll 46.11.0.36194).
 #[test]
-fn gif_share_has_the_real_shape() {
+fn gif_share_has_the_official_shape() {
     // One endpoint only (no /activities attempt, no personRefresh).
     assert_eq!(super::GIF_SHARE_PATH, "/content?transcode=true&async=false");
     use serde_json::Value;
-    use crate::jose;
     let mut enc = |t: &str| -> Result<String, String> { Ok(format!("ENC({t})")) };
     let mut scr = |v: &Value| -> Result<String, String> { Ok(format!("SCR{v}")) };
-    let b = super::gif_share_body("kms://k/keys/1", "Happy Cat", "https://media3.giphy.com/media/abc/giphy.gif", 480, 270, 123456, "file-uuid", "2026-11-16T10:00:00.000Z", &mut enc, &mut scr).unwrap();
+    let gif = "https://media3.giphy.com/media/abc/giphy.gif";
+    let still = "https://media3.giphy.com/media/abc/giphy_s.gif";
+    let b = super::gif_share_body("kms://k/keys/1", "Happy Cat", gif, still, 480, 270, 123456, &mut enc, &mut scr).unwrap();
     assert_eq!(b["verb"], "share");
     assert_eq!(b["encryptionKeyUrl"], "kms://k/keys/1");
     let o = &b["object"];
     assert_eq!((o["objectType"].as_str(), o["contentCategory"].as_str()), (Some("content"), Some("images")));
     let f = &o["files"]["items"][0];
+    let mut keys: Vec<&str> = f.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(keys, ["displayName", "fileSize", "image", "mimeType", "objectType", "scr", "url"], "no id, no per-file key url");
     assert_eq!((f["objectType"].as_str(), f["mimeType"].as_str(), f["url"].as_str()), (Some("file"), Some("image/gif"), Some("https://giphy.com")));
-    assert_eq!((f["id"].as_str(), f["displayName"].as_str(), f["fileSize"].as_u64(), f["encryptionKeyUrl"].as_str()), (Some("file-uuid"), Some("ENC(Happy Cat)"), Some(123456), Some("kms://k/keys/1")));
+    assert_eq!((f["displayName"].as_str(), f["fileSize"].as_u64()), (Some("ENC(Happy Cat)"), Some(123456)));
     assert_eq!((f["image"]["width"].as_u64(), f["image"]["height"].as_u64(), f["image"]["url"].as_str()), (Some(480), Some(270), Some("https://giphy.com")));
-    // Both scrs carry {aad, enc, iv, key, loc} with the media url as loc (the keys of a real giphy scr).
-    for s in [&f["scr"], &f["image"]["scr"]] {
-        let v: Value = serde_json::from_str(s.as_str().unwrap().strip_prefix("SCR").unwrap()).unwrap();
-        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect(); keys.sort();
-        assert_eq!(keys, ["aad", "enc", "iv", "key", "loc"]);
-        assert_eq!(v["loc"], "https://media3.giphy.com/media/abc/giphy.gif");
-        assert_eq!(v["enc"], "A256GCM");
-        assert_eq!(jose::unb64(v["key"].as_str().unwrap()).unwrap().len(), 32);
-        assert_eq!(jose::unb64(v["iv"].as_str().unwrap()).unwrap().len(), 12);
-    }
-    // No title → a file name; the received side can read what we build.
-    let b = super::gif_share_body("k", "  ", "https://media.giphy.com/x.gif", 1, 1, 0, "i", "t", &mut enc, &mut scr).unwrap();
+    // Each scr is the JWE of {"loc": address} only (EncryptionUtils::encodeLoc): the GIF for the file, the still for the image.
+    let plain = |s: &Value| -> Value { serde_json::from_str(s.as_str().unwrap().strip_prefix("SCR").unwrap()).unwrap() };
+    assert_eq!(plain(&f["scr"]), serde_json::json!({"loc": gif}));
+    assert_eq!(plain(&f["image"]["scr"]), serde_json::json!({"loc": still}));
+    // No title: a file name.
+    let b = super::gif_share_body("k", "  ", "https://media.giphy.com/x.gif", "https://media.giphy.com/x.gif", 1, 1, 0, &mut enc, &mut scr).unwrap();
     assert_eq!(b["object"]["files"]["items"][0]["displayName"], "ENC(giphy.gif)");
+}
+
+/// The still is Giphy's `original_still` next to the GIF on the same host; the GIF itself when there is no id.
+#[test]
+fn giphy_stills() {
+    assert_eq!(super::giphy_still("https://media3.giphy.com/media/abc/giphy.gif?cid=1&rid=giphy.gif"), "https://media3.giphy.com/media/abc/giphy_s.gif");
+    assert_eq!(super::giphy_still("https://media.giphy.com/media/v1.Y2lk/xyz/200.gif"), "https://media.giphy.com/media/xyz/giphy_s.gif");
+    assert_eq!(super::giphy_still("https://i.giphy.com/x.gif"), "https://i.giphy.com/x.gif");
 }
 
 /// Paging boundaries: the older page repeats the boundary activity (dedupe), arrives out of order, and the reaction summary

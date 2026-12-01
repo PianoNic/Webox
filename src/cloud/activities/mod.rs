@@ -38,26 +38,34 @@ pub(super) fn iso_now() -> String { // pub(super): file SCRs use the same aad
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000)
 }
 
-/// The `share` activity for a Giphy GIF, in the shape real Giphy shares have: `object {objectType "content",
-/// contentCategory "images", files.items[{objectType "file", id, displayName (JWE), encryptionKeyUrl, fileSize,
-/// mimeType "image/gif", url "https://giphy.com", scr (JWE of {aad, enc, iv, key, loc}), image {width, height, url, scr}}]}`.
-/// The `scr` key/iv are random placeholders (the file isn't encrypted); `loc` is the media URL. The still (`image.scr`) uses the
-/// same URL (real shares point it at a smaller rendition; we only have one).
+/// The `share` activity for a Giphy GIF, as the Webex desktop client builds it (spark-windows-desktop-ui.dll 46.11.0.36194,
+/// `UploadContentManager`): `object {objectType "content", contentCategory "images", files.items[{objectType "file",
+/// displayName (JWE), mimeType "image/gif", scr, url "https://giphy.com", fileSize, image {url "https://giphy.com", scr, width,
+/// height}}]}`. Each `scr` is the JWE of `{"loc": <address>}` and nothing else (`EncryptionUtils::encodeLoc`): the GIF is neither
+/// encrypted nor uploaded. `loc` of the file is the GIF, `loc` of `image` is its still (`still`), and both must be Giphy
+/// addresses (the receiver drops a `loc` outside giphy.com). File items carry no `id` and no `encryptionKeyUrl` of their own.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn gif_share_body(key_url: &str, title: &str, url: &str, w: u32, h: u32, size: u64, file_id: &str, now_iso: &str,
+pub(super) fn gif_share_body(key_url: &str, title: &str, url: &str, still: &str, w: u32, h: u32, size: u64,
     enc_text: &mut dyn FnMut(&str) -> Result<String, String>, enc_scr: &mut dyn FnMut(&Value) -> Result<String, String>) -> Result<Value, String> {
-    use rand::RngCore;
-    let mut scr = |loc: &str| -> Result<String, String> {
-        let (mut key, mut iv) = ([0u8; 32], [0u8; 12]);
-        rand::thread_rng().fill_bytes(&mut key); rand::thread_rng().fill_bytes(&mut iv);
-        enc_scr(&json!({"aad": now_iso, "enc": "A256GCM", "iv": jose::b64(&iv), "key": jose::b64(&key), "loc": loc}))
-    };
     let name = if title.trim().is_empty() { "giphy.gif" } else { title.trim() };
-    let file = json!({"objectType": "file", "id": file_id, "displayName": enc_text(name)?, "encryptionKeyUrl": key_url, "fileSize": size,
-        "mimeType": "image/gif", "url": "https://giphy.com", "scr": scr(url)?,
-        "image": {"width": w, "height": h, "url": "https://giphy.com", "scr": scr(url)?}});
+    let file = json!({"objectType": "file", "displayName": enc_text(name)?, "mimeType": "image/gif",
+        "scr": enc_scr(&json!({"loc": url}))?, "url": GIPHY_URL, "fileSize": size,
+        "image": {"url": GIPHY_URL, "scr": enc_scr(&json!({"loc": still}))?, "width": w, "height": h}});
     Ok(json!({"verb": "share", "encryptionKeyUrl": key_url,
         "object": {"objectType": "content", "contentCategory": "images", "files": {"items": [file]}}}))
+}
+
+/// The `url` (file and `image`) of every Giphy share; receivers recognise a Giphy item by it.
+pub(super) const GIPHY_URL: &str = "https://giphy.com";
+
+/// The still that goes with a Giphy GIF: `original_still` (`/media/<id>/giphy_s.gif` on the same CDN host), the rendition the
+/// desktop client reads from Giphy next to the animated ones. The GIF itself when the address has no recognisable id.
+pub(super) fn giphy_still(url: &str) -> String {
+    let host = url.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or("");
+    match images::giphy_media_id(url) {
+        Some(id) if !host.is_empty() => format!("https://{host}/media/{id}/giphy_s.gif"),
+        _ => url.to_string(),
+    }
 }
 
 /// Endpoint of a message with attachments (a GIF share is one): objectType "content", verb "share". A message without
