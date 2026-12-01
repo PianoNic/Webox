@@ -270,9 +270,12 @@ impl App {
         let q = self.search.to_lowercase();
         let me = if matches!(self.filter, Filter::Notifications | Filter::MentionMe) { self.me.name.to_lowercase() } else { String::new() };
         let no_teams = self.layout.variant(crate::ui::layout::Component::SpaceList, "home") == "no_teams";
+        // A list without its header (`header: none`, e.g. WebCord) has no tabs or filter to change: a tab or filter left over from
+        // another layout must not hide chats there.
+        let bare = self.layout.variant(crate::ui::layout::Component::SpaceList, "header") == "none";
         self.spaces.iter().enumerate().filter(|(_, s)| {
-            let tab = match self.list_tab { ListTab::All => true, ListTab::Direct => s.direct, ListTab::Spaces => !s.direct, ListTab::Public => s.public };
-            let f = match self.filter {
+            let tab = bare || match self.list_tab { ListTab::All => true, ListTab::Direct => s.direct, ListTab::Spaces => !s.direct, ListTab::Public => s.public };
+            let f = bare || match self.filter {
                 Filter::None => true,
                 Filter::Notifications => s.unread || self.mentions_of(&s.id, &me),
                 Filter::Drafts => self.drafts.get(&s.id).is_some_and(|d| !d.trim().is_empty()),
