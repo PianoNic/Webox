@@ -36,8 +36,32 @@ const MAX_LEN: f32 = 4096.0;
 const MAX_EVENT: usize = 64;
 /// Most items a `repeat` draws.
 pub(crate) const REPEAT_MAX: usize = 64;
-/// The values `space_list` hands the view in its `row` slot, as `row.<field>` (docs/plugins.md, "Views").
-pub(crate) const ROW_FIELDS: [&str; 10] = ["id", "title", "sub", "sub_color", "selected", "unread", "hovered", "pressed", "draft", "menu"];
+/// The values `space_list` hands the view in its `row` slot, as `row.<field>` (docs/plugins.md, "Views"). `direct`: a 1:1
+/// conversation; `channel`: a group space listed under its team (the list shows a team).
+pub(crate) const ROW_FIELDS: [&str; 12] = ["id", "title", "sub", "sub_color", "selected", "unread", "hovered", "pressed", "draft", "menu", "direct", "channel"];
+/// The values `space_list` hands the view in its `top` slot, as `list.<field>`: `team`, the name of the team the list
+/// shows ("" for the list of conversations); `page`, the page it is shown on (as in `nav.page`).
+pub(crate) const LIST_FIELDS: [&str; 2] = ["team", "page"];
+/// The values `conversation` hands the view in its `header` slot, as `chat.<field>`: the selected space's `id`, `title`,
+/// `direct`, `sub` (a 1:1 partner's presence line, else the team's name) and `sub_color`, `favorite`, `closed`, `meeting`
+/// (a meeting runs in it), `in_call` (I am in a call), `tab` (the shown tab: messages, people, content, meetings, apps) and
+/// `members` (how many people are in it).
+pub(crate) const CHAT_FIELDS: [&str; 11] = ["id", "title", "direct", "sub", "sub_color", "favorite", "closed", "meeting", "in_call", "tab", "members"];
+/// The values `conversation` hands the view in its `composer_tools` slot, as `composer.<field>`: whether the GIF and emoji
+/// pickers are open and whether there is text to send.
+pub(crate) const COMPOSER_FIELDS: [&str; 3] = ["gif_open", "emoji_open", "has_text"];
+
+/// What a component's slot hands the view in it: the variable's name and its fields.
+pub(crate) fn slot_fields(c: crate::ui::layout::Component, slot: &str) -> Option<(&'static str, &'static [&'static str])> {
+    use crate::ui::layout::Component as Cp;
+    Some(match (c, slot) {
+        (Cp::SpaceList, "row") => ("row", &ROW_FIELDS),
+        (Cp::SpaceList, "top") => ("list", &LIST_FIELDS),
+        (Cp::Conversation, "header") => ("chat", &CHAT_FIELDS),
+        (Cp::Conversation, "composer_tools") => ("composer", &COMPOSER_FIELDS),
+        _ => return None,
+    })
+}
 
 /// A finding with the JSON path it is about (`tree.row[1].font`).
 #[derive(Clone, PartialEq, Eq, Debug)]

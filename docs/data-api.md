@@ -783,6 +783,19 @@ the list (`space_list` slot `footer`), the Contacts view with Online / All / Pen
 for running space meetings, and two-line DM rows with presence and status line (`space_list` slot `row`). The old
 `ui_layout` setting is moved to `ui_theme` on start.
 
+Its structure follows the reference app (second version): the header is a 32 pt title bar (`header.bar = title`) with the
+open conversation's name and the window controls; the list has no title row, filters, tabs, recommended messages or
+favourite sections (`space_list.header = none`, `sections = flat`) and shows a team's spaces only under the team
+(`home = no_teams`); its `top` view holds the "Find or start a conversation" button (`search.open`), the Contacts,
+Calling and Meetings rows and the "Direct messages" header with "+" (`space.new`), or with a team open the team's name;
+a team's spaces are rows with "#". The chat header is the view in the `conversation` slot `header` ("@" or "#", the
+name, the presence line or team, and icon buttons for the call or meeting, video, pinned messages, people / profile,
+content, apps, search and the space settings through `call.start_in`, `space.pins`, `conv.tab`, `space.find` and
+`menu.space_settings`). The conversation has no "Seen by" row (`receipts = none`), a reply's quote is one line above
+the message (`replies = line`), and the composer sends with Enter (`send = enter`) with "+" at its left and the view
+`composer_tools` at its right (mention, GIF, emoji and "more" with screen capture, Markdown and "Send later", through
+`composer.tool`).
+
 The user's reference is a saved page of a popular gaming chat app on its friends page (dark, "darker" variant, compact
 density, 16 px base font). Only its structure and sizes were read. No names, content, logos, icons, artwork, sounds or
 its proprietary font are used: the theme uses Webox's Momentum icons and a freely licensed font (Inter or Noto Sans,

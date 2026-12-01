@@ -20,6 +20,13 @@ pub(crate) enum Origin { Shortcut, Ui, Plugin, Theme }
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Refusal(pub(crate) String);
 
+/// Where a theme's widget opened the pinned messages, the space settings menu and a composer tool (egui temp data).
+pub(crate) const PINS_ANCHOR: &str = "pins-anchor";
+pub(crate) const GEAR_ANCHOR: &str = "gear-anchor";
+pub(crate) const TOOL_ANCHOR: &str = "composer-tool-anchor";
+/// The composer tool asked for and not yet run.
+pub(crate) const TOOL_PENDING: &str = "composer-tool";
+
 /// Panels a layout can open and close (`panel.toggle`). The built-in layout has one: the space list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Panel { List }
@@ -43,6 +50,14 @@ fn tab_parse(s: &str) -> Option<Tab> {
     })
 }
 
+/// The tools `composer.tool` opens or runs.
+pub(crate) const COMPOSER_TOOLS: [&str; 8] = ["attach", "screenshot", "emoji", "gif", "mention", "markdown", "later", "more"];
+
+/// The id of a conversation tab (`conv.tab`); a 1:1 conversation's profile and a group space's people are both `people`.
+pub(crate) fn conv_tab_id(t: ConvTab) -> &'static str {
+    match t { ConvTab::Messages => "messages", ConvTab::Profile | ConvTab::People => "people", ConvTab::Content => "content", ConvTab::Meetings => "meetings", ConvTab::Apps => "apps" }
+}
+
 impl Act {
     /// The action's stable id (docs/plugins.md, "Actions").
     pub(crate) fn id(&self) -> &'static str {
@@ -57,6 +72,8 @@ impl Act {
             Act::CallMute => "call.mute", Act::CallVideo => "call.video", Act::PanelToggle(_) => "panel.toggle",
             Act::MenuStatus => "menu.status", Act::SpaceMenu(_) => "menu.space", Act::ProfileOpen(_) => "profile.open",
             Act::OpenDirect(_) => "space.open_direct", Act::CallJoin(_) => "call.join", Act::SettingsAt(_) => "settings.open",
+            Act::ConvTab(_) => "conv.tab", Act::SpacePins(_) => "space.pins", Act::SpaceFind(_) => "space.find",
+            Act::SpaceSettingsMenu(_) => "menu.space_settings", Act::CallIn { .. } => "call.start_in", Act::ComposerTool(_) => "composer.tool",
         }
     }
 
@@ -84,6 +101,14 @@ impl Act {
             "menu.status" => Act::MenuStatus, "menu.space" => Act::SpaceMenu(s("space")?.to_string()),
             "profile.open" => Act::ProfileOpen(s("person")?.to_string()), "space.open_direct" => Act::OpenDirect(s("person")?.to_string()),
             "call.join" => Act::CallJoin(s("space")?.to_string()),
+            "conv.tab" => Act::ConvTab(match s("tab")? {
+                "messages" => ConvTab::Messages, "people" => ConvTab::People, "content" => ConvTab::Content,
+                "meetings" => ConvTab::Meetings, "apps" => ConvTab::Apps, _ => return None,
+            }),
+            "space.pins" => Act::SpacePins(s("space")?.to_string()), "space.find" => Act::SpaceFind(s("space")?.to_string()),
+            "menu.space_settings" => Act::SpaceSettingsMenu(s("space")?.to_string()),
+            "call.start_in" => Act::CallIn { space: s("space")?.to_string(), video: b("video").unwrap_or(false) },
+            "composer.tool" => Act::ComposerTool(COMPOSER_TOOLS.iter().find(|x| Some(**x) == s("tool")).copied()?),
             // app.quit, list.filter and composer.command stay built-in: quitting and formatting are the user's own keys.
             _ => return None,
         })
@@ -94,11 +119,12 @@ impl Act {
 /// navigation and the window's own state). Anything else, such as leaving a space, stays with the built-in UI and its
 /// confirmations.
 pub(crate) fn theme_tier(id: &str) -> Option<(&'static str, Option<&'static str>)> {
-    const FREE: [&str; 19] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
+    const FREE: [&str; 24] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
         "shortcuts.toggle", "space.new", "contacts.open", "space.open", "list.tab", "ui.rail_wide", "panel.toggle", "space.copy_info",
-        "menu.status", "menu.space", "profile.open", "space.open_direct"];
-    const WRITE: [(&str, &str); 6] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
-        ("call.mute", "write.calls"), ("call.video", "write.calls"), ("call.join", "write.calls")];
+        "menu.status", "menu.space", "profile.open", "space.open_direct", "conv.tab", "space.pins", "space.find", "menu.space_settings",
+        "composer.tool"];
+    const WRITE: [(&str, &str); 7] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
+        ("call.mute", "write.calls"), ("call.video", "write.calls"), ("call.join", "write.calls"), ("call.start_in", "write.calls")];
     FREE.iter().find(|x| **x == id).map(|x| (*x, None)).or_else(|| WRITE.iter().find(|x| x.0 == id).map(|x| (x.0, Some(x.1))))
 }
 
@@ -124,7 +150,10 @@ impl App {
     fn guard(&self, a: &Act) -> Result<(), Refusal> {
         let no = |s: &str| Err(Refusal(tr(s).to_string()));
         match a {
-            Act::SpaceOpen(id) | Act::SpaceFavorite(id, _) | Act::CallJoin(id) | Act::SpaceMenu(id) if !self.spaces.iter().any(|s| &s.id == id) => no("This space is not available."),
+            Act::SpaceOpen(id) | Act::SpaceFavorite(id, _) | Act::CallJoin(id) | Act::SpaceMenu(id) | Act::SpacePins(id) | Act::SpaceFind(id)
+                | Act::SpaceSettingsMenu(id) | Act::CallIn { space: id, .. } if !self.spaces.iter().any(|s| &s.id == id) => no("This space is not available."),
+            // Nothing open: nothing to act on, and nothing to say.
+            Act::ConvTab(_) | Act::ComposerTool(_) if self.selected.is_none() => Err(Refusal(String::new())),
             Act::ProfileOpen(id) | Act::OpenDirect(id) if self.person_by_id(id).is_none() => no("This person is not available."),
             Act::CallStart { email, .. } => {
                 if self.call_active() { return no("A call is already in progress."); }
@@ -149,7 +178,44 @@ impl App {
             Act::CallMute => self.apply_call_actions(crate::ui::call::CallActions { mute: true, ..Default::default() }),
             Act::CallVideo => self.apply_call_actions(crate::ui::call::CallActions { video: true, ..Default::default() }),
             Act::PanelToggle(Panel::List) => self.list_hidden = !self.list_hidden,
-            Act::MenuStatus => crate::ui::menu::menu_open(ctx, "status"),
+            Act::MenuStatus => {
+                // The status menu opens at the widget that asked (Night Chat's self panel), else at the header's avatar.
+                let at = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor")));
+                ctx.data_mut(|d| match at { Some(r) => d.insert_temp(egui::Id::new(crate::ui::profile_menu::ANCHOR), r), None => d.remove::<Rect>(egui::Id::new(crate::ui::profile_menu::ANCHOR)) });
+                crate::ui::menu::menu_open(ctx, "status")
+            }
+            Act::ConvTab(tab) => {
+                // A direct conversation's people tab is its profile; a tab clicked again shows the messages (like a side panel).
+                let direct = self.selected.as_deref().and_then(|id| self.spaces.iter().find(|s| s.id == id)).is_some_and(|s| s.direct);
+                let tab = match tab { ConvTab::People | ConvTab::Profile => if direct { ConvTab::Profile } else { ConvTab::People }, t => t };
+                self.conv_tab = if self.conv_tab == tab { ConvTab::Messages } else { tab };
+            }
+            Act::SpacePins(id) => {
+                if let Some(at) = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor"))) { ctx.data_mut(|d| d.insert_temp(egui::Id::new(PINS_ANCHOR), at)); }
+                self.conv_tab = ConvTab::Messages;
+                crate::ui::space_tabs::pins_toggle(ctx, &id);
+            }
+            Act::SpaceFind(id) => { self.conv_tab = ConvTab::Messages; crate::ui::space_tabs::find_toggle(ctx, &id); }
+            Act::SpaceSettingsMenu(_) => {
+                if let Some(at) = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor"))) { ctx.data_mut(|d| d.insert_temp(egui::Id::new(GEAR_ANCHOR), at)); }
+                crate::ui::menu::menu_toggle(ctx, "gear");
+            }
+            Act::CallIn { space, video } => if let Some(s) = self.spaces.iter().find(|s| s.id == space).cloned() {
+                if s.direct {
+                    // The 1:1 call goes through `call.start` and its guards.
+                    let peer = self.direct_person(&s).filter(|p| !p.email.is_empty()).map(|p| (p.email, p.name))
+                        .or_else(|| s.participants.iter().find(|p| !p.email.is_empty() && !p.email.eq_ignore_ascii_case(&self.me.email)).map(|p| (p.email.clone(), p.name.clone())));
+                    match peer {
+                        Some((email, name)) => { let _ = self.dispatch(Act::CallStart { email, name, video }, Origin::Ui, ctx); }
+                        None => self.toast(crate::cloud::locus::call_allowed("", None).err().unwrap_or_default(), now),
+                    }
+                } else { self.join_space_meeting(&s, now) }
+            },
+            Act::ComposerTool(tool) => {
+                // The composer runs it (it holds the draft and its state) and opens its pickers and menus at the widget.
+                if let Some(at) = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor"))) { ctx.data_mut(|d| d.insert_temp(egui::Id::new((TOOL_ANCHOR, tool)), at)); }
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new(TOOL_PENDING), tool));
+            }
             Act::SpaceMenu(space) => {
                 // At the widget that asked (a theme's button sets the anchor); a second click on the same row closes it.
                 let at = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor"))).unwrap_or(Rect::NOTHING);
@@ -251,6 +317,9 @@ mod tests {
             (Act::MenuStatus, json!({})), (Act::SpaceMenu("s1".into()), json!({"space": "s1"})), (Act::ProfileOpen("p".into()), json!({"person": "p"})),
             (Act::OpenDirect("p".into()), json!({"person": "p"})), (Act::CallJoin("s1".into()), json!({"space": "s1"})),
             (Act::SettingsAt(crate::ui::settings::nav::Page::Audio), json!({"page": "audio"})),
+            (Act::ConvTab(ConvTab::Content), json!({"tab": "content"})), (Act::SpacePins("s1".into()), json!({"space": "s1"})),
+            (Act::SpaceFind("s1".into()), json!({"space": "s1"})), (Act::SpaceSettingsMenu("s1".into()), json!({"space": "s1"})),
+            (Act::CallIn { space: "s1".into(), video: true }, json!({"space": "s1", "video": true})), (Act::ComposerTool("gif"), json!({"tool": "gif"})),
         ];
         for (a, args) in cases { assert_eq!(Act::parse(a.id(), &args).as_ref(), Some(&a), "{}", a.id()); }
     }
@@ -262,6 +331,16 @@ mod tests {
         assert_eq!(Act::parse("nav.page", &json!({"page": "nowhere"})), None);
         assert_eq!(Act::parse("panel.toggle", &json!({"panel": "members"})), None);
         for id in ["app.quit", "list.filter", "composer.command"] { assert_eq!(Act::parse(id, &json!({})), None, "{id}"); }
+    }
+
+    #[test]
+    fn the_conversation_actions_a_theme_may_use() {
+        assert_eq!(Act::parse("composer.tool", &json!({"tool": "explode"})), None);
+        assert_eq!(Act::parse("conv.tab", &json!({"tab": "nowhere"})), None);
+        // The people tab of a 1:1 conversation is its profile: both have the one id.
+        assert_eq!(conv_tab_id(ConvTab::Profile), conv_tab_id(ConvTab::People));
+        for id in ["conv.tab", "space.pins", "space.find", "menu.space_settings", "composer.tool"] { assert_eq!(theme_tier(id).map(|t| t.1), Some(None), "{id}"); }
+        assert_eq!(theme_tier("call.start_in").map(|t| t.1), Some(Some("write.calls")));
     }
 
     #[test]
