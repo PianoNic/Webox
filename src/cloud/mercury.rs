@@ -27,11 +27,14 @@ pub fn reconnect_after_close(code: u16, reason: &str) -> bool {
 /// Trying to reconnect..." path (FUN_186940353): no device-registration PUT, the same socket thread closes and reconnects, so
 /// two sockets never run side by side. Once the new one is online it catches up from `since` (the official
 /// StateCatchupAwaitingMercuryRestored), so nothing sent during the gap is lost.
-static RECONNECT: std::sync::Mutex<Option<(u64, i64)>> = std::sync::Mutex::new(None);
-pub(super) fn reconnect(gen: u64, since: i64) { if let Ok(mut r) = RECONNECT.lock() { *r = Some((gen, since)); } }
-fn take_reconnect(gen: u64) -> Option<i64> {
+/// `ws`: the socket address of a refreshed device registration (a miss that repeated after a plain reconnect,
+/// cloud/chat_watch.rs), used from then on; `None` keeps the current one.
+static RECONNECT: std::sync::Mutex<Option<(u64, i64, Option<String>)>> = std::sync::Mutex::new(None);
+pub(super) fn reconnect(gen: u64, since: i64, ws: Option<String>) { if let Ok(mut r) = RECONNECT.lock() { *r = Some((gen, since, ws)); } }
+fn take_reconnect(gen: u64) -> Option<(i64, Option<String>)> {
     let mut r = RECONNECT.lock().ok()?;
-    match *r { Some((g, since)) if g == gen => { *r = None; Some(since) } _ => None }
+    if !r.as_ref().is_some_and(|(g, _, _)| *g == gen) { return None }
+    r.take().map(|(_, since, ws)| (since, ws))
 }
 /// Where the next socket catches up from once it is online: a requested reconnect's `since`, else the moment a socket that
 /// was up went down, else the earlier point (`prev`).
@@ -42,7 +45,7 @@ fn catchup_from(forced: Option<i64>, was_online: bool, prev: Option<i64>, now_ms
 /// The real-time socket: authorises, acknowledges every event, forwards key-service answers and activities, pings on a fixed
 /// schedule with a pong timeout and reconnects with back-off. Ends when the session that started it is replaced (sign-out,
 /// new sign-in) so two sockets of one device never fight each other (which the service answers with close 4000 "replaced").
-pub(super) fn mercury(ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<String>, out: Sender<Resp>) {
+pub(super) fn mercury(mut ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<String>, out: Sender<Resp>) {
     use tungstenite::{protocol::frame::coding::CloseCode, stream::MaybeTlsStream, Message as M};
     let mut wait_ms = RECONNECT_FIRST_MS;
     let mut down_since: Option<i64> = None; // when the last socket that was up went down (Unix ms), for the catch-up
@@ -71,8 +74,9 @@ pub(super) fn mercury(ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<Strin
                 let mut forced = None;
                 loop {
                     if !session_current(gen) { let _ = sock.close(None); let _ = sock.flush(); return }
-                    if let Some(since) = take_reconnect(gen) {
-                        dbg_conn("mercury: connected but stuck (chat events missed), reconnecting");
+                    if let Some((since, new_ws)) = take_reconnect(gen) {
+                        dbg_conn(&format!("mercury: connected but stuck (chat events missed), reconnecting{}", if new_ws.is_some() { " on the refreshed registration" } else { "" }));
+                        if let Some(w) = new_ws { ws = w; }
                         let _ = sock.close(Some(tungstenite::protocol::CloseFrame { code: CloseCode::Normal, reason: "Stuck".into() }));
                         let _ = sock.flush();
                         forced = Some(since);
@@ -244,9 +248,11 @@ mod tests {
     #[test]
     fn a_reconnect_catches_up_from_its_since_once_the_new_socket_is_online() {
         // Only the asking session's socket takes the request, once.
-        reconnect(7, 1_000);
+        reconnect(7, 1_000, None);
         assert_eq!(take_reconnect(6), None);
-        assert_eq!(take_reconnect(7), Some(1_000));
+        assert_eq!(take_reconnect(7), Some((1_000, None)));
+        reconnect(7, 2_000, Some("wss://mercury.example/new".into()));
+        assert_eq!(take_reconnect(7), Some((2_000, Some("wss://mercury.example/new".into()))));
         assert_eq!(take_reconnect(7), None);
         // The requested point wins over the moment the stuck socket went down.
         assert_eq!(catchup_from(Some(1_000), true, None, 9_000), Some(1_000));

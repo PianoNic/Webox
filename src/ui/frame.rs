@@ -80,8 +80,9 @@ impl eframe::App for App {
             cloud::keepalive::note_input(crate::ui::chrome::now_ms());
             self.last_input = now;
         }
-        // Back in the window: a catch-up, at most every 5 min (cloud/chat_watch.rs).
+        // Back in the window: a catch-up, at most every 5 min; without focus, one every 5 min (cloud/chat_watch.rs).
         if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) { cloud::chat_watch::note_focus(); }
+        cloud::chat_watch::set_has_focus(ctx.input(|i| i.focused));
         // --signin [email]: once the window handle exists, start the native sign-in automatically
         // (same path as clicking Next on the login screen). The remembered idbroker session in our
         // own webview profile can carry it all the way to the code without a password.

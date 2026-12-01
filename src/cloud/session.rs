@@ -214,13 +214,17 @@ impl Session {
     /// The periodic device-registration refresh (the official client's scheduler FUN_186bffe30): a PUT on the same device url,
     /// like at sign-in; the socket stays as it is. `gen`: the session that scheduled it; nothing is sent, and the answer is
     /// dropped, when a sign-out / new sign-in happened. Returns whether it worked.
-    pub(super) fn refresh_device(&mut self, gen: u64) -> bool {
-        if !session_current(gen) || !webex_host(&self.device) { return false }
+    pub(super) fn refresh_device(&mut self, gen: u64) -> bool { self.reregister(gen).is_some() }
+
+    /// The device-registration PUT behind `refresh_device`; also used when a miss repeats after a plain socket reconnect
+    /// (cloud/chat_watch.rs). Returns the registration's answer when it worked and the session is still current.
+    pub(super) fn reregister(&mut self, gen: u64) -> Option<Value> {
+        if !session_current(gen) || !webex_host(&self.device) { return None }
         let r = self.http("PUT", &self.device.clone(), Some(device_body())); // `self.token`: this session's live bearer
-        if !session_current(gen) { return false }
+        if !session_current(gen) { return None }
         match r {
-            Ok(_) => { dbg_conn("device registration refreshed"); true }
-            Err(e) => { dbg_conn(&format!("device registration refresh failed ({})", http_status(&e).map_or("transport".into(), |c| c.to_string()))); false }
+            Ok(v) => { dbg_conn("device registration refreshed"); Some(v) }
+            Err(e) => { dbg_conn(&format!("device registration refresh failed ({})", http_status(&e).map_or("transport".into(), |c| c.to_string()))); None }
         }
     }
 }
@@ -239,7 +243,7 @@ fn device_body() -> Value {
 }
 
 /// The registration's socket address. The socket is authorised with the bearer: only over TLS to a Webex host, like `http()`.
-fn socket_of(dev: &Value) -> Result<String, String> {
+pub(super) fn socket_of(dev: &Value) -> Result<String, String> {
     let ws = st(dev, "webSocketUrl");
     if ws.is_empty() { return Err("the device registration has no webSocketUrl".into()); }
     if !url_host(&ws, &["wss"]).is_some_and(|h| WEBEX_DOMAINS.iter().any(|d| subdomain_of(&h, d))) { return Err("the device registration's webSocketUrl is not a Webex wss:// address".into()); }
