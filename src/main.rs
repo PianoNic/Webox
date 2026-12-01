@@ -91,7 +91,7 @@ const RAIL: [(Tab, &str, &str, &str); 6] = [
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum ListTab { All, Direct, Spaces, Public }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum ConvTab { Messages, Profile, People, Content, Meetings, Apps }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Filter { None, Notifications, Drafts, Unread, Favorites, MentionMe, MentionAll, Flags }
@@ -130,6 +130,17 @@ enum Act {
     CallJoin(String),
     /// Opens Settings at a page (`settings.open` with `page`).
     SettingsAt(ui::settings::nav::Page),
+    /// Shows a tab of the conversation, or its messages again when that tab is shown (`conv.tab`).
+    ConvTab(ConvTab),
+    /// Opens or closes a space's pinned messages (`space.pins`) or its find bar (`space.find`).
+    SpacePins(String), SpaceFind(String),
+    /// Opens the space's settings menu at the widget that asked (`menu.space_settings`).
+    SpaceSettingsMenu(String),
+    /// A call in a space (`call.start_in`): a 1:1 call with the partner (with the camera on when `video`), or the group
+    /// space's meeting.
+    CallIn { space: String, video: bool },
+    /// A composer tool (`composer.tool`): one of `bus::COMPOSER_TOOLS`.
+    ComposerTool(&'static str),
 }
 
 struct App {

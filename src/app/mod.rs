@@ -267,6 +267,7 @@ impl App {
     pub(crate) fn visible_idx(&self) -> Vec<usize> {
         let q = self.search.to_lowercase();
         let me = if matches!(self.filter, Filter::Notifications | Filter::MentionMe) { self.me.name.to_lowercase() } else { String::new() };
+        let no_teams = self.layout.variant(crate::ui::layout::Component::SpaceList, "home") == "no_teams";
         self.spaces.iter().enumerate().filter(|(_, s)| {
             let tab = match self.list_tab { ListTab::All => true, ListTab::Direct => s.direct, ListTab::Spaces => !s.direct, ListTab::Public => s.public };
             let f = match self.filter {
@@ -279,7 +280,9 @@ impl App {
                 Filter::MentionAll => self.mentions_of(&s.id, "@all"),
                 Filter::Flags => self.flags.iter().any(|f| f.0 == s.id),
             };
-            !s.hidden && tab && f && (q.is_empty() || s.title.to_lowercase().contains(&q)) && self.team_sel.as_ref().is_none_or(|t| &s.team == t)
+            // `space_list` variant `home: no_teams`: a team's spaces show under the team only.
+            let home = self.team_sel.is_some() || s.team.is_empty() || !no_teams;
+            !s.hidden && tab && f && home && (q.is_empty() || s.title.to_lowercase().contains(&q)) && self.team_sel.as_ref().is_none_or(|t| &s.team == t)
         }).map(|(i, _)| i).collect()
     }
 
@@ -332,7 +335,8 @@ impl App {
             Act::CopyInfo => if let Some(s) = self.spaces.iter().find(|s| Some(&s.id) == self.selected.as_ref()) { ctx.copy_text(format!("{} ({})", s.title, s.id)) },
             // Guarded actions run in `bus::App::run`.
             Act::SpaceOpen(_) | Act::SpaceFavorite(..) | Act::CallStart { .. } | Act::CallHangUp | Act::CallMute | Act::CallVideo | Act::PanelToggle(_)
-            | Act::MenuStatus | Act::SpaceMenu(_) | Act::ProfileOpen(_) | Act::OpenDirect(_) | Act::CallJoin(_) | Act::SettingsAt(_) => {}
+            | Act::MenuStatus | Act::SpaceMenu(_) | Act::ProfileOpen(_) | Act::OpenDirect(_) | Act::CallJoin(_) | Act::SettingsAt(_)
+            | Act::ConvTab(_) | Act::SpacePins(_) | Act::SpaceFind(_) | Act::SpaceSettingsMenu(_) | Act::CallIn { .. } | Act::ComposerTool(_) => {}
         }
     }
 

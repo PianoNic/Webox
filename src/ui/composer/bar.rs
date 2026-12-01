@@ -5,6 +5,9 @@ use super::*;
 const TOOL_GLYPH: f32 = 16.0;
 const TOOL_GAP: f32 = 2.0;
 
+/// "Send later" was asked for from the tools (`composer.tool` `later`): its menu opens at the tools.
+const LATER: &str = "composer-later";
+
 /// Night Chat's Send and Send later: two 32 pt buttons 8 apart, 6 from the box's right, centred on `line_y`.
 pub(super) fn box_send_rect(crect: Rect, line_y: f32) -> Rect {
     let (b_size, b_gap, _) = crate::ui::look::icon_button();
@@ -98,7 +101,6 @@ impl App {
     pub(super) fn box_composer_tools(&mut self, ui: &mut egui::Ui, t: &Th, crect: Rect, line_y: f32, st: &mut St, id: &String, ctx: &egui::Context, now: f64) -> (Rect, Rect, bool, f32) {
         use crate::ui::customize::{self as cz, COMPOSER as G};
         let (b_size, b_gap, b_icon) = crate::ui::look::icon_button();
-        let cid = egui::Id::new(CID);
         let button = |s: &mut Self, ui: &mut egui::Ui, r: Rect, icon: &'static str, key: &str, on: bool| -> egui::Response {
             let resp = ui.interact(r, ui.id().with(("nc-tool", key)), Sense::click());
             if resp.hovered() || on { ui.painter().rect_filled(r, 8.0, t.selected); }
@@ -111,6 +113,44 @@ impl App {
         let (mut emoji_anchor, mut gif_anchor) = (first, first);
         st.legend_anchor = Some(first);
         let md_tip = format!("{} (Alt+Shift+M)", if st.md { tr("Turn off Markdown") } else { tr("Turn on Markdown") });
+        // The layout's view in the `conversation` slot `composer_tools` draws the tools at the right (as wide as it wants),
+        // without Send / Send later when the layout sends with Enter only (`send: enter`).
+        let right = if self.send_hidden() { crect.right() - 6.0 } else { box_send_rect(crect, line_y).left() - b_gap };
+        if let Some(v) = self.layout.slot_view(crate::ui::layout::Component::Conversation, "composer_tools").map(str::to_string) {
+            use crate::ui::view::bind::V;
+            let has_text = self.drafts.get(id).is_some_and(|d| !d.trim().is_empty());
+            let given = crate::ui::view::Given { key: "composer-tools", avatar: None, vals: vec![
+                V::Bool(super::super::gif_picker::gif_picker_open()), V::Bool(self.emoji_picker_open(ctx)), V::Bool(has_text)] };
+            let w = self.view_size(ui, t, &v, Vec2::new(crect.width() / 2.0, b_size), Some(&given)).map_or(0.0, |s| s.x);
+            let r = Rect::from_min_max(pos2(right - w, line_y - b_size / 2.0), pos2(right, line_y + b_size / 2.0));
+            self.draw_view(ui, t, &v, r, Some(&given));
+            let at = |tool: &'static str| ctx.data(|d| d.get_temp::<Rect>(egui::Id::new((crate::app::bus::TOOL_ANCHOR, tool))));
+            emoji_anchor = at("emoji").unwrap_or(r);
+            gif_anchor = at("gif").unwrap_or(r);
+            st.legend_anchor = Some(at("markdown").or(at("more")).unwrap_or(r));
+            // A tool its view asked for (`composer.tool`), or one from the "more" menu.
+            let mut tool = ctx.data_mut(|d| d.remove_temp::<&'static str>(egui::Id::new(crate::app::bus::TOOL_PENDING)));
+            if tool == Some("more") { super::super::menu::menu_toggle(ctx, "composer-more"); tool = None; }
+            if super::super::menu::menu_is_open(ctx, "composer-more") {
+                use super::super::menu::{Item, Side, Align};
+                let items = vec![Item::new("screenshot", tr("Screen Capture")).icon("screenshot-regular").entry(), Item::new("markdown", md_tip.clone()).icon("markdown-regular").entry(),
+                    Item::new("later", tr("Send later")).icon("recents-regular").entry()];
+                if let Some(a) = super::super::menu::webex_menu(ctx, &mut self.icons, t, "composer-more", at("more").unwrap_or(r), Side::Above, Align::Right, true, &items) {
+                    tool = crate::app::bus::COMPOSER_TOOLS.iter().find(|x| **x == a).copied();
+                }
+            }
+            match tool {
+                Some("attach") => self.attach_pick(id, now),
+                Some("screenshot") => self.screen_capture_start(id, true, now),
+                Some("emoji") => self.emoji_picker_toggle(ctx),
+                Some("gif") => self.gif_picker_toggle(ctx),
+                Some("mention") => self.insert_mention_at_caret(ctx, id),
+                Some("markdown") => st.legend = !st.legend,
+                Some("later") => ctx.data_mut(|d| d.insert_temp(egui::Id::new(LATER), true)),
+                _ => {}
+            }
+            return (emoji_anchor, gif_anchor, false, r.left());
+        }
         // Right to left from Send / Send later; the customised order kept.
         let items: Vec<(&'static str, &'static str, String)> = cz::visible(&self.settings, &G).filter_map(|e| Some(match e.id {
             "screenshot" => ("screenshot", "screenshot-regular", tr("Screen Capture").to_string()),
@@ -120,7 +160,7 @@ impl App {
             "mention" => ("mention", "mention-regular", tr("@Mentions").to_string()),
             _ => return None, // attach is the "+", the AI sparkle is not offered
         })).collect();
-        let mut x = box_send_rect(crect, line_y).left() - b_gap;
+        let mut x = right;
         for (key, icon, tip) in items.into_iter().rev() {
             let r = Rect::from_min_size(pos2(x - b_size, line_y - b_size / 2.0), Vec2::splat(b_size));
             x -= b_size + b_gap;
@@ -133,25 +173,31 @@ impl App {
                     "gif" => self.gif_picker_toggle(ctx),
                     "markdown" => st.legend = !st.legend,
                     "screenshot" => self.screen_capture_start(id, true, now),
-                    _ => {
-                        let d = self.drafts.entry(id.clone()).or_default();
-                        let (_, p) = get_sel(ctx, d.chars().count());
-                        let ins = if p == 0 || d.chars().nth(p - 1).is_some_and(|c| c.is_whitespace()) { "@" } else { " @" };
-                        let b = ct::byte_of(d, p);
-                        d.insert_str(b, ins);
-                        let np = p + ins.chars().count();
-                        set_sel(ctx, np, np);
-                        ctx.memory_mut(|m| m.request_focus(cid));
-                    }
+                    _ => self.insert_mention_at_caret(ctx, id),
                 }
             }
         }
         (emoji_anchor, gif_anchor, false, x + b_gap)
     }
 
+    /// Types "@" at the text cursor (with a space before it unless one is there) and focuses the text: the mention list opens.
+    pub(super) fn insert_mention_at_caret(&mut self, ctx: &egui::Context, id: &String) {
+        let d = self.drafts.entry(id.clone()).or_default();
+        let (_, p) = get_sel(ctx, d.chars().count());
+        let ins = if p == 0 || d.chars().nth(p - 1).is_some_and(|c| c.is_whitespace()) { "@" } else { " @" };
+        let b = ct::byte_of(d, p);
+        d.insert_str(b, ins);
+        let np = p + ins.chars().count();
+        set_sel(ctx, np, np);
+        ctx.memory_mut(|m| m.request_focus(egui::Id::new(CID)));
+    }
+
+    /// Whether the layout sends with Enter only, without the Send / Send later buttons (`conversation` variant `send: enter`).
+    pub(super) fn send_hidden(&self) -> bool { boxed(false) && self.layout.variant(crate::ui::layout::Component::Conversation, "send") == "enter" }
+
     /// The send pill / send button (part of `composer`, draw.rs). Returns whether Send was clicked.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn composer_send_buttons(&mut self, ui: &mut egui::Ui, t: &Th, pr: Rect, _light: bool, st: &mut St, id: &String, ctx: &egui::Context, edit: bool, now: f64) -> bool {
+    pub(super) fn composer_send_buttons(&mut self, ui: &mut egui::Ui, t: &Th, pr: Rect, _light: bool, st: &mut St, id: &String, ctx: &egui::Context, edit: bool) -> bool {
         let mut now_send = false;
         // "New message": one round send button where the schedule half sits, no schedule.
         if id == super::super::new_message::DRAFT_ID {
@@ -162,6 +208,14 @@ impl App {
             self.icons.paint(ui, "send-filled", Rect::from_center_size(cr.center(), Vec2::splat(16.0)), if s.hovered() { t.text1 } else { t.c(C::ComposerIconDim) });
             if s.on_hover_text(tr("Send")).clicked() { now_send = true; }
         } else {
+        // Sent with Enter only: no buttons; "Send later" opens from the tools.
+        if !edit && self.send_hidden() {
+            let at = |tool: &'static str| ctx.data(|d| d.get_temp::<Rect>(egui::Id::new((crate::app::bus::TOOL_ANCHOR, tool))));
+            let anchor = at("later").or(at("more")).unwrap_or(pr);
+            let clicked = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(LATER))).unwrap_or(false) && self.drafts.get(id).is_some_and(|d| !d.trim().is_empty());
+            self.sched_composer(ctx, t, anchor, clicked, st, id);
+            return false;
+        }
         // Send pill: send | schedule. Night Chat: two plain 32 pt buttons (box_send_rect).
         let nc = boxed(edit);
         let (sr, cr) = if nc {
@@ -199,19 +253,24 @@ impl App {
         self.icons.paint(ui, "recents-bold", Rect::from_center_size(cr.center(), Vec2::splat(glyph)), if can_sched { on(k.hovered()) } else { dim });
         if s.on_hover_text(tr("Send")).clicked() && can_send { now_send = true; }
         let k_clicked = k.on_hover_text(tr("Send later")).clicked() && can_sched;
-        if let Some(due) = self.sched_menu(&ctx, t, cr, k_clicked) {
-            // The composer's message is kept for `due` (ui/schedule_send.rs); emoticons and mentions as when sending.
-            let mut text = self.drafts.get(id).cloned().unwrap_or_default();
-            if self.emoticons_on() { text = ct::parse_emoticons(&text); }
-            if !text.trim().is_empty() {
-                let refs = ct::live_mentions(&text, &st.mentions).into_iter().map(|m| crate::richtext::MentionRef { id: m.id.clone(), name: m.name.clone(), all: m.all }).collect();
-                self.sched_add(&id, text.trim().to_string(), refs, due, now);
-                self.drafts.insert(id.clone(), String::new());
-                st.mentions.clear(); st.emoji_q = None; st.ment_q = None;
-                self.save_drafts();
-            }
-        }
+        self.sched_composer(ctx, t, cr, k_clicked, st, id);
         } // end of the two send variants
         now_send
+    }
+
+    /// The "Send later" menu at `anchor` (toggled by `clicked`): the composer's message is kept for the time picked
+    /// (ui/schedule_send.rs); emoticons and mentions as when sending.
+    fn sched_composer(&mut self, ctx: &egui::Context, t: &Th, anchor: Rect, clicked: bool, st: &mut St, id: &String) {
+        let Some(due) = self.sched_menu(ctx, t, anchor, clicked) else { return };
+        let now = ctx.input(|i| i.time);
+        let mut text = self.drafts.get(id).cloned().unwrap_or_default();
+        if self.emoticons_on() { text = ct::parse_emoticons(&text); }
+        if !text.trim().is_empty() {
+            let refs = ct::live_mentions(&text, &st.mentions).into_iter().map(|m| crate::richtext::MentionRef { id: m.id.clone(), name: m.name.clone(), all: m.all }).collect();
+            self.sched_add(id, text.trim().to_string(), refs, due, now);
+            self.drafts.insert(id.clone(), String::new());
+            st.mentions.clear(); st.emoji_q = None; st.ment_q = None;
+            self.save_drafts();
+        }
     }
 }

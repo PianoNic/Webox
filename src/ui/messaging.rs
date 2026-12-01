@@ -44,7 +44,8 @@ impl App {
         let x = e + rail_w + card_w + if night { 0.0 } else { 2.0 };
         let screen = ctx.screen_rect();
         let (key, default, min, max) = self.list_width_rule(screen.width() - 2.0 * e, rail_w);
-        let area = if night { Rect::from_min_max(pos2(x - 4.0, e + super::chrome::header_h()), pos2(x, screen.bottom() - e)) }
+        let list_top = self.layout.rect(crate::ui::layout::Component::SpaceList).map_or(e + super::chrome::header_h(), |r| r.top());
+        let area = if night { Rect::from_min_max(pos2(x - 4.0, list_top), pos2(x, screen.bottom() - e)) }
             else { Rect::from_min_max(pos2(x - 5.0, e + super::chrome::header_h()), pos2(x + 5.0, screen.bottom() - e)) };
         egui::Area::new(egui::Id::new("list-splitter")).fixed_pos(area.min).order(egui::Order::Foreground).show(ctx, |ui| {
             let resp = ui.allocate_rect(area, Sense::click_and_drag());
@@ -82,6 +83,8 @@ impl App {
         let list = self.layout.rect(crate::ui::layout::Component::SpaceList);
         let card_w = list.map_or(0.0, |r| r.width());
         let footer = self.layout.slot_view(crate::ui::layout::Component::SpaceList, "footer").map(str::to_string);
+        let top = self.layout.slot_view(crate::ui::layout::Component::SpaceList, "top").map(str::to_string);
+        let bare = self.layout.variant(crate::ui::layout::Component::SpaceList, "header") == "none";
         let night = crate::ui::look::get().flat_list;
         if list.is_some() {
             // Card with a 4 px gap to the conversation card (Night Chat: none).
@@ -98,8 +101,20 @@ impl App {
                 let bottom = if footer.is_some() { crect.bottom() - L::FooterHeight.get() - inset } else { crect.bottom() };
                 // Night Chat: the rows run 8 from the list's left (after its 1 pt border) and leave 8 for the thin scroll bar.
                 let (l, r) = if night { (1.0 + 8.0, 0.0) } else { (8.0, 6.0) };
-                let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
-                    pos2(crect.left() + l, crect.top() + crate::ui::theme::density::m().list_top), pos2(crect.right() - r, bottom))));
+                // Without its title row the list starts at the card's top, under the layout's `top` view (as high as it wants).
+                let mut y = crect.top() + if bare { 0.0 } else { crate::ui::theme::density::m().list_top };
+                if let Some(v) = top {
+                    use crate::ui::view::bind::V;
+                    use std::borrow::Cow;
+                    let team = self.team_sel.as_deref().and_then(|id| self.teams.iter().find(|x| x.id == id)).map(|x| x.name.clone()).unwrap_or_default();
+                    let page = match self.state(crate::app::bus::StateKey::NavPage) { crate::app::bus::StateVal::Str(s) => s.to_string(), _ => String::new() };
+                    let given = crate::ui::view::Given { key: "list-top", avatar: None, vals: vec![V::Str(Cow::Owned(team)), V::Str(Cow::Owned(page))] };
+                    let room = Rect::from_min_max(pos2(crect.left() + 1.0, y), pos2(crect.right(), bottom));
+                    let h = self.view_size(ui, t, &v, room.size(), Some(&given)).map_or(0.0, |s| s.y.min(room.height()));
+                    self.draw_view(ui, t, &v, Rect::from_min_size(room.min, Vec2::new(room.width(), h)), Some(&given));
+                    y += h;
+                }
+                let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(crect.left() + l, y), pos2(crect.right() - r, bottom))));
                 c.set_min_size(c.available_size());
                 self.space_list(&mut c, t);
                 // The footer view (Night Chat's self panel) under the rows.
@@ -132,7 +147,17 @@ impl App {
     pub(crate) fn space_list(&mut self, ui: &mut egui::Ui, t: &Th) {
         let dm = crate::ui::theme::density::m();
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
+        use crate::ui::layout::Component as Cp;
+        // `header: none`: no title row, filter, tabs or recommended messages (the layout's `top` view replaces them), so
+        // nothing may stay filtered out of sight. `sections: flat`: one list, favourites in it.
+        let bare = self.layout.variant(Cp::SpaceList, "header") == "none";
+        let flat = self.layout.variant(Cp::SpaceList, "sections") == "flat";
+        if bare {
+            self.filter = Filter::None;
+            self.list_tab = ListTab::All;
+        }
         let mut filter_rect = Rect::NOTHING;
+        if !bare {
         ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let title = match (&self.team_sel, self.tab) {
                 (Some(id), _) => self.teams.iter().find(|x| &x.id == id).map(|x| x.name.clone()).unwrap_or_default(),
@@ -163,6 +188,7 @@ impl App {
                 else if let Some((f, _)) = a.parse::<usize>().ok().and_then(|i| FILTERS.get(i)) { self.filter = *f; }
             }
         }
+        }
         if self.tab == Tab::Teams && self.team_sel.is_none() {
             ui.add_space(8.0);
             for tm in self.teams.clone() {
@@ -171,6 +197,7 @@ impl App {
             }
             return;
         }
+        if !bare {
         ui.add_space(dm.list_title_gap);
         ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -179,6 +206,7 @@ impl App {
             }
         });
         ui.add_space(3.0);
+        }
         // The scroll bar with arrow buttons (a 16 pt rounded track with a chevron at each end, as on the message list); the rows
         // leave its width free. Night Chat: a thin bar that shows while the list is hovered, in the 8 pt right of the rows.
         let night = crate::ui::look::get().flat_list;
@@ -189,7 +217,7 @@ impl App {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             ui.add_space(dm.list_scroll_top);
             // "Recommended messages" entry at the top of the list: mint disc with a blue bolt (Settings > Customize the interface can hide it).
-            if self.ui_shown(&super::customize::LIST, "recommended") {
+            if !bare && self.ui_shown(&super::customize::LIST, "recommended") {
                 let (full, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), dm.recommended_h), Sense::hover());
                 let r = Rect::from_min_max(full.min + Vec2::new(12.0, 0.0), full.max - Vec2::new(4.0, 0.0));
                 let resp = ui.interact(r, ui.id().with("recommended"), Sense::click());
@@ -203,6 +231,11 @@ impl App {
             }
             if self.skeleton_rows(ui, t) { return; }
             let list = self.visible_idx();
+            if flat {
+                if super::new_message::is_open(ui.ctx()) { self.new_message_row(ui, t); }
+                for &i in &list { self.space_row_at(ui, t, i) }
+                return;
+            }
             let (fav, other): (Vec<usize>, Vec<usize>) = list.into_iter().partition(|&i| self.spaces[i].favorite);
             if !fav.is_empty() && self.section(ui, t, "fav", "Favorites", true) { ui.add_space(3.0); for &i in &fav { self.space_row_at(ui, t, i) } }
             if !other.is_empty() && (fav.is_empty() || self.section(ui, t, "other", "Other", false)) {

@@ -3,8 +3,8 @@
   "id": "night-chat",
   "name": "Night Chat",
   "surfaces": { "main": {
-    "dock": "top", "id": "header", "size": { "pref": "{metrics.header_h}" },
-    "child": { "slot": "header" },
+    "dock": "top", "id": "header", "size": { "pref": 32 },
+    "child": { "slot": "header", "variants": { "bar": "title" } },
     "rest": {
       "dock": "left", "id": "server-bar", "size": { "pref": 72 },
       "child": { "slot": "rail", "variants": { "source": "teams_and_spaces", "labels": "never" } },
@@ -12,11 +12,17 @@
         "messaging": { "split": "row", "id": "main-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
             "when": { "not": { "key": "ui.list_hidden" } },
-            "node": { "card": "list", "child": { "slot": "space_list", "variants": { "style": "flat" }, "slots": { "footer": "self_panel", "row": "dm_row" } } } },
-          { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation", "variants": { "header": "pills", "messages": "cozy", "composer": "box" } } } } ] },
+            "node": { "card": "list", "child": { "slot": "space_list",
+              "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "no_teams" },
+              "slots": { "top": "list_top", "footer": "self_panel", "row": "dm_row" } } } },
+          { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation",
+            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line" },
+            "slots": { "header": "chat_header", "composer_tools": "composer_tools" } } } } ] },
         "contacts": { "split": "row", "id": "contacts-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
-            "node": { "card": "list", "child": { "slot": "space_list", "variants": { "style": "flat" }, "slots": { "footer": "self_panel", "row": "dm_row" } } } },
+            "node": { "card": "list", "child": { "slot": "space_list",
+              "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "no_teams" },
+              "slots": { "top": "list_top", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 420 }, "node": { "card": "content", "child": { "view": "contacts" } } },
           { "size": { "min": 264, "pref": 264, "max": 264 }, "node": { "card": "content", "child": { "view": "active_now" } } } ] },
         "settings": { "split": "row", "id": "settings-split", "gap": 4, "items": [
@@ -36,6 +42,93 @@
   },
 
   "views": {
+    "list_top": { "column": [
+      { "stack": [
+          { "separator": "horizontal", "anchor": "bottom", "h": 1 },
+          { "row": [{ "text": "{t('Find or start a conversation')}", "font": 14, "weight": "semibold", "color": "text2", "hover_color": "text1", "grow": true }],
+            "h": 30, "pad": [11, 0], "radius": 8, "fill": "search", "hover_fill": "hover", "stroke": [1, "sep"],
+            "action": "search.open", "tooltip": "{t('Search')} (Ctrl+F)" } ],
+        "h": 49, "pad": [8, 0], "when": "list.team == ''" },
+      { "stack": [
+          { "separator": "horizontal", "anchor": "bottom", "h": 1 },
+          { "row": [
+              { "text": "{list.team}", "font": 16, "weight": "semibold", "grow": true },
+              { "icon": "arrow-down-regular", "size": 16, "color": "text1" } ],
+            "pad": [16, 0, 16, 0] } ],
+        "h": 49, "when": "list.team != ''" },
+      { "spacer": {}, "h": 8 },
+      { "column": [
+          { "row": [
+              { "icon": "people-regular", "size": 20, "w": 32, "color": "{list.page == 'contacts' ? 'text1' : 'text2'}", "hover_color": "text1" },
+              { "spacer": {}, "w": 12 },
+              { "text": "{t('Contacts')}", "font": 16, "weight": "semibold", "color": "{list.page == 'contacts' ? 'text1' : 'text2'}", "hover_color": "text1", "grow": true } ],
+            "h": 42, "pad": [8, 0], "radius": 8, "fill": "{list.page == 'contacts' ? 'selected' : 'transparent'}",
+            "hover_fill": "{list.page == 'contacts' ? 'selected' : 'hover'}", "action": "nav.page", "args": { "page": "contacts" } },
+          { "row": [
+              { "icon": "handset-regular", "size": 20, "w": 32, "color": "text2", "hover_color": "text1" },
+              { "spacer": {}, "w": 12 },
+              { "text": "{t('Calling')}", "font": 16, "weight": "semibold", "color": "text2", "hover_color": "text1", "grow": true } ],
+            "h": 42, "pad": [8, 0], "radius": 8, "hover_fill": "hover", "action": "nav.page", "args": { "page": "calls" } },
+          { "row": [
+              { "icon": "calendar-month-regular", "size": 20, "w": 32, "color": "text2", "hover_color": "text1" },
+              { "spacer": {}, "w": 12 },
+              { "text": "{t('Meetings')}", "font": 16, "weight": "semibold", "color": "text2", "hover_color": "text1", "grow": true } ],
+            "h": 42, "pad": [8, 0], "radius": 8, "hover_fill": "hover", "action": "nav.page", "args": { "page": "meetings" } } ],
+        "gap": 2, "pad": [8, 0], "when": "list.team == ''" },
+      { "spacer": {}, "h": 16, "when": "list.team == ''" },
+      { "row": [
+          { "text": "{t('Direct messages')}", "font": 14, "weight": "semibold", "color": "text2", "grow": true },
+          { "stack": [{ "icon": "plus-bold", "size": 16, "color": "text2", "hover_color": "text1" }], "w": 16, "h": 16,
+            "action": "space.new", "tooltip": "{t('New message')}" } ],
+        "h": 24, "pad": [16, 0, 16, 4], "when": "list.team == ''" } ] },
+
+    "chat_header": { "stack": [
+      { "separator": "horizontal", "anchor": "bottom", "h": 1 },
+      { "row": [
+          { "icon": "{chat.direct ? 'mention-regular' : 'number-regular'}", "size": 20, "color": "text2" },
+          { "spacer": {}, "w": 9 },
+          { "row": [
+              { "text": "{chat.title}", "font": 16, "weight": "semibold", "color": "text1" },
+              { "separator": "vertical", "w": 17, "h": 24, "pad": [8, 0, 8, 0], "when": "chat.sub != ''" },
+              { "text": "{chat.sub}", "font": 14, "color": "{chat.sub_color}", "grow": true, "when": "chat.sub != ''" } ],
+            "grow": true },
+          { "spacer": {}, "w": 8 },
+          { "row": [
+              { "stack": [{ "icon": "handset-regular", "size": 20, "color": "{chat.meeting ? 'green' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32,
+                "action": "call.start_in", "args": { "space": "{chat.id}", "video": false }, "enabled": "not chat.closed and not chat.in_call",
+                "tooltip": "{chat.direct ? t('Audio call') : chat.meeting ? t('Meeting in progress') : t('Start a meeting in the space')}" },
+              { "stack": [{ "icon": "video-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32, "when": "chat.direct",
+                "action": "call.start_in", "args": { "space": "{chat.id}", "video": true }, "enabled": "not chat.closed and not chat.in_call",
+                "tooltip": "{t('Video call')}" },
+              { "stack": [{ "icon": "pin-list-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32,
+                "action": "space.pins", "args": { "space": "{chat.id}" }, "tooltip": "{t('View pinned messages')}" },
+              { "stack": [{ "icon": "people-regular", "size": 20, "color": "{chat.tab == 'people' ? 'text1' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32,
+                "action": "conv.tab", "args": { "tab": "people" }, "tooltip": "{chat.direct ? t('Profile') : t('People')}" },
+              { "stack": [{ "icon": "inbox-regular", "size": 20, "color": "{chat.tab == 'content' ? 'text1' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32,
+                "action": "conv.tab", "args": { "tab": "content" }, "tooltip": "{t('Content')}" },
+              { "stack": [{ "icon": "apps-regular", "size": 20, "color": "{chat.tab == 'apps' ? 'text1' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32,
+                "action": "conv.tab", "args": { "tab": "apps" }, "tooltip": "{t('Apps')}" },
+              { "stack": [{ "icon": "search-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32,
+                "action": "space.find", "args": { "space": "{chat.id}" }, "tooltip": "{t('Search in space')}" },
+              { "stack": [{ "icon": "settings-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32,
+                "action": "menu.space_settings", "args": { "space": "{chat.id}" }, "tooltip": "{t('Space settings')}" } ],
+            "gap": 8 } ],
+        "pad": [16, 8, 8, 9] } ],
+      "h": 49 },
+
+    "composer_tools": { "row": [
+      { "stack": [{ "icon": "mention-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32, "radius": 8, "hover_fill": "selected",
+        "action": "composer.tool", "args": { "tool": "mention" }, "tooltip": "{t('@Mentions')}" },
+      { "stack": [{ "icon": "gif-regular", "size": 20, "color": "{composer.gif_open ? 'text1' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32, "radius": 8,
+        "fill": "{composer.gif_open ? 'selected' : 'transparent'}", "hover_fill": "selected",
+        "action": "composer.tool", "args": { "tool": "gif" }, "tooltip": "{t('Add a gif')}" },
+      { "stack": [{ "icon": "emoji-happy-regular", "size": 20, "color": "{composer.emoji_open ? 'text1' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32, "radius": 8,
+        "fill": "{composer.emoji_open ? 'selected' : 'transparent'}", "hover_fill": "selected",
+        "action": "composer.tool", "args": { "tool": "emoji" }, "tooltip": "{t('Emoji and symbols')} (Ctrl+Shift+Space)" },
+      { "stack": [{ "icon": "more-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32, "radius": 8, "hover_fill": "selected",
+        "action": "composer.tool", "args": { "tool": "more" }, "tooltip": "{t('More')}" } ],
+      "gap": 8 },
+
     "self_panel": { "row": [
       { "stack": [
           { "avatar": "{@me.person}", "size": 32, "presence": true, "anchor": "left", "w": 32, "h": 32, "offset": [4, 0] },
@@ -57,14 +150,16 @@
 
     "dm_row": { "stack": [
       { "stack": [], "fill": "{row.selected or row.pressed ? 'selected' : row.hovered ? 'hover' : 'transparent'}", "radius": 8 },
-      { "avatar": "{row}", "size": 32, "presence": true, "anchor": "left", "w": 32, "h": 32, "offset": [8, 0] },
+      { "avatar": "{row}", "size": 32, "presence": true, "anchor": "left", "w": 32, "h": 32, "offset": [8, 0], "when": "not row.channel" },
+      { "icon": "number-regular", "size": 20, "anchor": "left", "w": 32, "h": 32, "offset": [8, 0], "when": "row.channel",
+        "color": "{row.selected or row.unread or row.hovered ? 'text1' : 'text2'}" },
       { "row": [
           { "stack": [
-              { "text": "{row.title}", "font": 16, "weight": "semibold", "when": "row.sub == ''",
+              { "text": "{row.title}", "font": 16, "weight": "semibold", "when": "row.sub == '' or row.channel",
                 "color": "{row.selected or row.unread or row.hovered ? 'text1' : 'text2'}" },
-              { "text": "{row.title}", "font": 16, "weight": "semibold", "when": "row.sub != ''", "offset": [0, -7],
+              { "text": "{row.title}", "font": 16, "weight": "semibold", "when": "row.sub != '' and not row.channel", "offset": [0, -7],
                 "color": "{row.selected or row.unread or row.hovered ? 'text1' : 'text2'}" },
-              { "text": "{row.sub}", "font": "caption", "when": "row.sub != ''", "offset": [0, 9], "color": "{row.sub_color}" } ],
+              { "text": "{row.sub}", "font": "caption", "when": "row.sub != '' and not row.channel", "offset": [0, 9], "color": "{row.sub_color}" } ],
             "grow": true },
           { "spacer": {}, "w": 6, "when": "row.draft" },
           { "icon": "draft-indicator-bold", "size": 14, "w": 14, "color": "text2", "when": "row.draft" },

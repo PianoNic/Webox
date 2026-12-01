@@ -30,7 +30,8 @@ impl App {
         crate::ui::theme::decor::card(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), false);
         let dm = self.conv_metrics(); // banner geometry
         let banner = Rect::from_min_size(full.min, Vec2::new(full.width(), dm.banner_h));
-        let pin_rect = if self.header_pills() { self.pills_header(ui, t, &space, person.as_ref(), banner, now) } else {
+        let pin_rect = if let Some(v) = self.header_view() { self.view_header(ui, t, &v, &space, person.as_ref(), banner, now) }
+            else if self.header_pills() { self.pills_header(ui, t, &space, person.as_ref(), banner, now) } else {
             self.chat_header(ui, t, &space, person.as_ref(), banner, now);
             self.space_tabs_row(ui, t, &space, banner, now)
         };
@@ -249,6 +250,8 @@ impl App {
         let mut m = *crate::ui::theme::density::m();
         if self.header_bar() { m.banner_h = 84.0; m.banner_title_y = 24.0; m.banner_actions_y = 24.0; m.banner_tabs_y = 50.0; }
         if self.header_pills() { m.banner_h = 49.0; }
+        // A header view is as high as its root says.
+        if let Some(h) = self.header_view().and_then(|v| self.layout.set.as_ref().and_then(|s| s.view(&v)).and_then(|n| n.h)) { m.banner_h = h; }
         m
     }
 
@@ -340,6 +343,29 @@ impl App {
         let gear_items = self.gear_entries(space);
         if let Some(a) = super::menu::webex_menu(ui.ctx(), &mut self.icons, t, "gear", gear_rect, super::menu::Side::Below, super::menu::Align::Right, true, &gear_items) { self.space_action(ui.ctx(), &a, space, now); }
         pin_rect
+    }
+
+    /// The layout's view in the `conversation` slot `header`, if any: it draws the header instead of the built-in one.
+    fn header_view(&self) -> Option<String> { self.layout.slot_view(crate::ui::layout::Component::Conversation, "header").map(str::to_string) }
+
+    /// The chat header drawn by the layout's view in the `conversation` slot `header`, in `bar`: the view gets the selected
+    /// space as `chat` and acts through the action bus. The space settings menu and the pinned messages open where its
+    /// buttons were clicked. Returns the pinned-messages popover's anchor.
+    fn view_header(&mut self, ui: &mut egui::Ui, t: &Th, view: &str, space: &Space, person: Option<&Person>, bar: Rect, now: f64) -> Rect {
+        use crate::ui::view::bind::V;
+        use std::borrow::Cow;
+        let line = person.map(|p| self.person_line(p, super::chrome::now_ms()));
+        let (sub, sub_col) = header_subline(t, line, space, &self.teams, t.text2);
+        let in_call = self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none());
+        let given = crate::ui::view::Given { key: "chat-header", avatar: None, vals: vec![
+            V::Str(Cow::Borrowed(&space.id)), V::Str(Cow::Borrowed(&space.title)), V::Bool(space.direct), V::Str(Cow::Owned(sub)), V::Color(sub_col),
+            V::Bool(space.favorite), V::Bool(space.closed), V::Bool(space.meeting), V::Bool(in_call),
+            V::Str(Cow::Borrowed(crate::app::bus::conv_tab_id(self.conv_tab))), V::Num(space.participants.len() as f64)] };
+        self.draw_view(ui, t, view, bar, Some(&given));
+        let at = |k: &str| ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::new(k))).unwrap_or(Rect::from_min_size(pos2(bar.right() - 40.0, bar.top() + 8.0), Vec2::splat(32.0)));
+        let gear_items = self.gear_entries(space);
+        if let Some(a) = super::menu::webex_menu(ui.ctx(), &mut self.icons, t, "gear", at(crate::app::bus::GEAR_ANCHOR), super::menu::Side::Below, super::menu::Align::Right, true, &gear_items) { self.space_action(ui.ctx(), &a, space, now); }
+        at(crate::app::bus::PINS_ANCHOR)
     }
 }
 

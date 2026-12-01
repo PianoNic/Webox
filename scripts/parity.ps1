@@ -93,6 +93,7 @@ $Scenes = [ordered]@{
     'night_chat_menu'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'status' }
     'night_chat_settings'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'appearance' }
     'night_chat_contacts'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TAB = 'contacts' }
+    'night_chat_team'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TEAM = '0' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

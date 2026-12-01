@@ -179,7 +179,8 @@ impl App {
         let body = body.trim_matches('\n');
         let sys = emoji_text::ensure_font(ui.ctx());
         // The message's rich text (object.content) is drawn; fall back to the plain text when there is none / it fails.
-        let rich = if same && !m.html.trim().is_empty() { html::html_job_thumb(&m.html, c, &self.me.id, wrap, sys, thumb.is_some()) } else { None };
+        let line = self.reply_lines();
+        let rich = if same && !m.html.trim().is_empty() { html::html_job_opts(&m.html, c, &self.me.id, wrap, sys, thumb.is_some(), line) } else { None };
         // WEBOX_DUMP_MSG=<text>: the raw HTML of each message containing <text>, once, on stderr (rendering bug reports).
         static DUMP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
         if let Some(q) = DUMP.get_or_init(|| std::env::var("WEBOX_DUMP_MSG").ok()) {
@@ -187,8 +188,12 @@ impl App {
             if m.html.contains(q.as_str()) && !SEEN.lock().unwrap().contains(&m.id) { SEEN.lock().unwrap().push(m.id.clone()); eprintln!("DUMP {} {:?}", m.id, m.html); }
         }
         let mut thumb_at = None;
+        let mut reply_line = false;
         let (galley, links, emojis, quotes, jump) = if let Some(p) = rich {
             thumb_at = p.thumb_at;
+            let skipped = p.reply_skipped.then(|| reply_ref_cached(&m.html)).flatten();
+            reply_line = skipped.is_some();
+            let p = html::Parsed { reply_quote: p.reply_quote.or(skipped), ..p };
             // Quoted rows (wrapped ones too) are shifted right by their nesting depth after layout, so lay out that much narrower.
             let mut job = p.job;
             text::mark_spans(&mut job, &m.current, c);
@@ -220,7 +225,7 @@ impl App {
         if let Some(g) = &galley { if attach { h += CAPTION_GAP; } h += g.size().y; }
         if !m.reactions.is_empty() { h += 2.0 + REACT_H; } // 2 pt spacer + reactions row
         let thumb = thumb.zip(thumb_at).map(|(a, i)| (a.clone(), i));
-        Content { text: galley, links, emojis, quotes, jump, thumb, files, file_atts, videos, history, tag, h, copy_body: body_html(m).into() }
+        Content { text: galley, links, emojis, quotes, jump, thumb, files, file_atts, videos, history, tag, h, reply_line, copy_body: body_html(m).into() }
     }
 
     /// The picture a reply quotes, when its quote names a shared file ("Shared a file: <name>") and the quoted message (found like
@@ -251,7 +256,7 @@ impl App {
             m.reactions.is_empty().hash(&mut h);
         }
         thumb.map(|a| &a.key).hash(&mut h);
-        (wrap.to_bits(), c.body, c.white, c.accent, c.head, c.danger, crate::ui::theme::density::get(), self.cozy_messages()).hash(&mut h); // density: the attachment gap; cozy: the line height
+        (wrap.to_bits(), c.body, c.white, c.accent, c.head, c.danger, crate::ui::theme::density::get(), self.cozy_messages(), self.reply_lines()).hash(&mut h); // density: the attachment gap; cozy: the line height
         (&self.me.id, &self.me.name, emoji_text::ensure_font(&ctx), super::super::widgets::msg_scale().to_bits(), ctx.pixels_per_point().to_bits()).hash(&mut h);
         // after egui rebuilt its font atlas the kept galleys point at the old glyph places: lay the text out again
         super::super::widgets::font_gen().hash(&mut h);
@@ -291,9 +296,11 @@ impl App {
         // The header line's height is that of the name's galley; the galleys themselves are laid out only for rows on screen.
         let hdr_h = if !head { 0.0 } else if cozy { COZY_LINE } else { header_height(ui, &who) };
         let (top_pad, bottom_pad, gap) = if cozy { (COZY_PAD + if head { COZY_GROUP_GAP } else { 0.0 }, COZY_PAD, if head { COZY_GROUP_GAP } else { 0.0 }) } else { (top_pad(), bottom_pad(), 0.0) };
-        let content_h = ct.h + if head { hdr_h + if cozy { 0.0 } else { header_to_body() } } else { 0.0 };
+        // `replies: line`: the quote as one line above the header.
+        let reply_h = if head && cozy && ct.reply_line { COZY_LINE } else { 0.0 };
+        let content_h = ct.h + reply_h + if head { hdr_h + if cozy { 0.0 } else { header_to_body() } } else { 0.0 };
         let row_h = top_pad + content_h + bottom_pad;
-        let row_h = if cozy && head { row_h.max(gap + COZY_HEAD_MIN) } else { row_h };
+        let row_h = if cozy && head { row_h.max(gap + reply_h + COZY_HEAD_MIN) } else { row_h };
         let (row, _) = ui.allocate_exact_size(Vec2::new(width, row_h), Sense::hover());
         { let top0 = ui.ctx().data(|d| d.get_temp::<f32>(Id::new("msg-top0"))).unwrap_or(0.0); ui.ctx().data_mut(|d| { d.get_temp_mut_or_insert_with(Id::new("msg-rowpos"), std::collections::HashMap::<String, f32>::new).insert(m.id.clone(), row.top() - top0); }); }
         record_row(ui.ctx(), &m.id, row);
@@ -346,7 +353,7 @@ impl App {
             }
             // Avatar: own messages carry the blue chat bubble in a ring, others the profile picture.
             if head {
-                let (av, ar) = if cozy { (COZY_AVATAR, Rect::from_min_size(origin + Vec2::new(indent + COZY_AVATAR_X, gap + COZY_PAD), Vec2::splat(COZY_AVATAR))) }
+                let (av, ar) = if cozy { (COZY_AVATAR, Rect::from_min_size(origin + Vec2::new(indent + COZY_AVATAR_X, gap + COZY_PAD + reply_h), Vec2::splat(COZY_AVATAR))) }
                     else { (AVATAR, Rect::from_min_size(origin + Vec2::new(indent + GRID_X + AVATAR_LEFT, avatar_top()), Vec2::splat(AVATAR))) };
                 if m.mine && cozy {
                     // Cozy rows show my own picture too.
@@ -369,6 +376,11 @@ impl App {
             }
             let tx = origin.x + box_left + RADIUS;
             let mut y = row.top() + top_pad;
+            if let (true, Some(q)) = (reply_h > 0.0, ct.jump.clone()) {
+                let r = Rect::from_min_size(pos2(tx, y), Vec2::new((origin.x + width - SB_W - COZY_RIGHT - tx).max(0.0), reply_h));
+                self.reply_line(ui, t, c, m, &q, r, origin.x + indent + COZY_AVATAR_X + COZY_AVATAR / 2.0, y + reply_h + COZY_PAD, seq);
+                y += reply_h;
+            }
             if let Some((name, time, edited)) = hdr {
                 let mut x = tx;
                 // Cozy: each part centred on the 22 pt line, 4 apart, the name in the primary text.
@@ -513,6 +525,38 @@ impl App {
 
     /// Whether the layout asks for cozy message rows (`conversation` variant `messages: cozy`, Night Chat).
     pub(crate) fn cozy_messages(&self) -> bool { self.layout.variant(crate::ui::layout::Component::Conversation, "messages") == "cozy" }
+
+    /// Whether a reply's quote shows as one line above the message (`conversation` variant `replies: line`, with cozy rows).
+    pub(crate) fn reply_lines(&self) -> bool { self.cozy_messages() && self.layout.variant(crate::ui::layout::Component::Conversation, "replies") == "line" }
+
+    /// The reply line above a cozy message (`replies: line`) in `r` (one 22 pt line): a spine from the avatar's top curving
+    /// to the text column, the quoted author's 16 pt picture and name, and what they wrote (or the summary of what they
+    /// shared), cut to the line. A click goes to the quoted message.
+    #[allow(clippy::too_many_arguments)]
+    fn reply_line(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, m: &Message, q: &QuoteRef, r: Rect, spine_x: f32, avatar_top: f32, seq: u32) {
+        let p = ui.painter().clone();
+        let cy = r.center().y;
+        let spine = Stroke::new(2.0_f32, crate::alpha(t.text2, 0.45));
+        let k = 6.0;
+        let pts: Vec<egui::Pos2> = std::iter::once(pos2(spine_x, avatar_top - 4.0))
+            .chain((0..=8).map(|i| { let a = std::f32::consts::FRAC_PI_2 * i as f32 / 8.0; pos2(spine_x + k - k * a.cos(), cy + k - k * a.sin()) }))
+            .chain(std::iter::once(pos2(r.left() - 4.0, cy))).collect();
+        p.add(egui::Shape::line(pts, spine));
+        let mut x = r.left();
+        let person = self.people.iter().find(|x| x.name == q.author).cloned();
+        let photo = person.as_ref().and_then(|p| self.photo_for(ui.ctx(), &p.id, &p.email));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x, cy - 8.0), Vec2::splat(16.0))));
+        avatar_photo(&mut child, &mut self.icons, t, &q.author, 16.0, false, None, None, photo);
+        x += 16.0 + 4.0;
+        let name_font = FontId::new(14.0, egui::FontFamily::Name("semibold".into()));
+        let name = super::super::chrome::fit_text(&p, x, cy, &q.author, name_font, t.text1, (r.right() - x).max(0.0));
+        x = name.right() + 4.0;
+        let what = match &q.shared { Some(s) if q.text.is_empty() => s.label(), _ => q.text.clone() };
+        if x < r.right() { super::super::chrome::fit_text(&p, x, cy, &what, FontId::proportional(14.0), c.head, r.right() - x); }
+        let resp = ui.interact(Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.right(), r.bottom())), Id::new(("reply-line", &m.id, seq)), Sense::click());
+        if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+        if resp.clicked() { ui.ctx().data_mut(|d| d.insert_temp(Id::new("msg-jump"), (m.id.clone(), q.clone()))); }
+    }
 
     /// "(edited)" / the header's "Edited" of message `m` at `r`: while a plugin listens to `message.edit_tag_clicked` it
     /// is a button (e.g. the plugin's edit history dialog). `salt`: the row's sequence number and which of the two it is.

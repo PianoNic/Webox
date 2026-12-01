@@ -390,7 +390,7 @@ impl App {
         self.quote_banner(ui, t, crect, &id); // "Quote message" waiting to be sent
 
         // Send pill (bar.rs).
-        let now_send = self.composer_send_buttons(ui, t, pr, light, &mut st, &id, &ctx, edit, now);
+        let now_send = self.composer_send_buttons(ui, t, pr, light, &mut st, &id, &ctx, edit);
         if !hints.is_empty() {
             egui::Area::new(egui::Id::new("hints")).fixed_pos(crect.left_top() + Vec2::new(18.0, -30.0)).show(&ctx, |ui| {
                 egui::Frame::default().fill(t.card).corner_radius(6.0).inner_margin(6).show(ui, |ui| ui.label(RichText::new(hints.join("     ")).size(12.5).color(t.text2)));

@@ -63,7 +63,7 @@ pub(crate) struct Spec {
 
 const SPECS: [Spec; 11] = [
     Spec { id: "header", version: 1, need: Need::Required, min: [560.0, 32.0], reads: &["call.active", "unread.count"],
-        emits: &["nav.back", "nav.forward", "search.open", "space.new"], slots: &["actions"], variants: &[],
+        emits: &["nav.back", "nav.forward", "search.open", "space.new"], slots: &["actions"], variants: &[("bar", &["full", "title"])],
         parts: &["search", "avatar", "device_button"] },
     Spec { id: "rail", version: 1, need: Need::RequiredReachable, min: [48.0, 300.0], reads: &["nav.page", "ui.rail_wide", "unread.count"],
         emits: &["nav.page", "ui.rail_wide", "settings.open"], slots: &["items", "more_menu"],
@@ -71,10 +71,12 @@ const SPECS: [Spec; 11] = [
         parts: &["item", "item.badge"] },
     Spec { id: "space_list", version: 1, need: Need::RequiredReachable, min: [220.0, 200.0], reads: &["space.selected", "unread.count"],
         emits: &["space.open", "space.favorite", "space.new", "list.tab"], slots: &["top", "row.trailing", "footer", "row"],
-        variants: &[("row", &["two_line", "one_line"]), ("style", &["card", "flat"])], parts: &["row", "row.avatar", "row.unread"] },
+        variants: &[("row", &["two_line", "one_line"]), ("style", &["card", "flat"]), ("header", &["title", "none"]), ("sections", &["favorites", "flat"]), ("home", &["all", "no_teams"])],
+        parts: &["row", "row.avatar", "row.unread"] },
     Spec { id: "conversation", version: 1, need: Need::Required, min: [420.0, 300.0],
         reads: &["space.selected", "space.selected.direct", "space.selected.closed", "call.active"],
-        emits: &["space.favorite", "call.start", "call.hang_up"], slots: &[], variants: &[("header", &["banner", "bar", "pills"]), ("messages", &["flat", "cozy"]), ("composer", &["bar", "box"])],
+        emits: &["space.favorite", "call.start", "call.hang_up"], slots: &["header", "composer_tools"],
+        variants: &[("header", &["banner", "bar", "pills"]), ("messages", &["flat", "cozy"]), ("composer", &["bar", "box"]), ("receipts", &["row", "none"]), ("send", &["buttons", "enter"]), ("replies", &["quote", "line"])],
         parts: &["chat_header", "space_tabs", "message_list", "composer"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
         slots: &[], variants: &[], parts: &["row"] },
@@ -429,9 +431,10 @@ pub(crate) fn load(json: &str) -> Result<(Layout, Compiled), Vec<Error>> {
     walk(&l.main, "", &mut |n, _| if let Node::Slot { component, slots, .. } = n { for (s, view) in slots { in_slots.push((view.clone(), *component, s.clone())) } });
     if data.is_some() || views.is_some() {
         let granted: Vec<String> = data.and_then(|d| d.get("scopes")).and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
+        // A view in a component's slot gets the values that slot hands it (`row` for a list row, `chat` for the header, ...).
         let vars = |name: &str| -> Vec<(String, crate::ui::view::bind::VarDef)> {
-            in_slots.iter().find(|x| x.0 == name && x.1 == Component::SpaceList && x.2 == "row")
-                .map(|_| vec![("row".to_string(), crate::ui::view::bind::VarDef::Host(&crate::ui::view::ROW_FIELDS))]).unwrap_or_default()
+            in_slots.iter().filter(|x| x.0 == name).find_map(|x| crate::ui::view::slot_fields(x.1, &x.2))
+                .map(|(var, fields)| vec![(var.to_string(), crate::ui::view::bind::VarDef::Host(fields))]).unwrap_or_default()
         };
         let set = crate::ui::view::compile_set(data, views, &granted, &vars)
             .map_err(|e| e.into_iter().map(|e| Error { path: e.path, msg: e.msg }).collect::<Vec<_>>())?;
