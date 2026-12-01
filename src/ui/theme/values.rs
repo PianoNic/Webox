@@ -176,6 +176,19 @@ registry! {
     /// Night Chat's "Active now" cards.
     NightCard = "night.card.background" => Def::Rgb(0x242429),
     NightCardHover = "night.card.background:hovered" => Def::Rgb(0x28282D),
+    /// The title bar's back and forward buttons (header `lead` views) when there is nowhere to go.
+    HeaderNavDisabled = "header.nav.disabled" => Def::Alpha(0x97979F, 0.35),
+    /// The `pills` reactions under a message: fill, border and hover; mine take the accent.
+    ReactionBg = "message_list.reaction.background" => Def::LightDark(0xEBEBED, 0x232327),
+    ReactionBgHover = "message_list.reaction.background:hovered" => Def::LightDark(0xE0E0E3, 0x2A2A2F),
+    ReactionBorder = "message_list.reaction.border" => Def::Alpha(0x97979F, 0.12),
+    /// Popouts of the layout variants (the header's `profile: card`, the conversation's `pickers: tabs`): their surface, the
+    /// cards and tiles inside them and their hover.
+    Popout = "popout.background" => Def::LightDark(0xFFFFFF, 0x1E1E22),
+    PopoutCard = "popout.card.background" => Def::LightDark(0xF2F3F5, 0x27272C),
+    PopoutCardHover = "popout.card.background:hovered" => Def::LightDark(0xE6E7EA, 0x303036),
+    /// The profile card's banner when there is no cover picture.
+    ProfileCardBanner = "profile_card.banner" => Def::LightDark(0xC9CBD1, 0x3B3C44),
 }
 
 impl Th {

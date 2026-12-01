@@ -244,6 +244,8 @@ impl App {
             StateKey::UiListHidden => StateVal::Bool(self.list_hidden),
             StateKey::UnreadCount => StateVal::Num(self.spaces.iter().filter(|s| s.unread).count() as f64),
             StateKey::CallMuted => StateVal::Bool(self.call.muted),
+            StateKey::NavCanBack => StateVal::Bool(self.hpos > 0),
+            StateKey::NavCanForward => StateVal::Bool(self.hpos + 1 < self.history.len()),
         }
     }
 
@@ -262,17 +264,18 @@ impl App {
 /// The state keys (docs/plugins.md, "State keys").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[allow(dead_code)]
-pub(crate) enum StateKey { NavPage, SpaceSelected, SpaceSelectedDirect, SpaceSelectedClosed, CallActive, UiRailWide, UiListHidden, UnreadCount, CallMuted }
+pub(crate) enum StateKey { NavPage, SpaceSelected, SpaceSelectedDirect, SpaceSelectedClosed, CallActive, UiRailWide, UiListHidden, UnreadCount, CallMuted, NavCanBack, NavCanForward }
 
 #[allow(dead_code)]
 impl StateKey {
-    pub(crate) const ALL: [StateKey; 9] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
-        StateKey::CallActive, StateKey::UiRailWide, StateKey::UiListHidden, StateKey::UnreadCount, StateKey::CallMuted];
+    pub(crate) const ALL: [StateKey; 11] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
+        StateKey::CallActive, StateKey::UiRailWide, StateKey::UiListHidden, StateKey::UnreadCount, StateKey::CallMuted, StateKey::NavCanBack, StateKey::NavCanForward];
     pub(crate) fn id(self) -> &'static str {
         match self {
             StateKey::NavPage => "nav.page", StateKey::SpaceSelected => "space.selected", StateKey::SpaceSelectedDirect => "space.selected.direct",
             StateKey::SpaceSelectedClosed => "space.selected.closed", StateKey::CallActive => "call.active", StateKey::UiRailWide => "ui.rail_wide",
             StateKey::UiListHidden => "ui.list_hidden", StateKey::UnreadCount => "unread.count", StateKey::CallMuted => "call.muted",
+            StateKey::NavCanBack => "nav.can_back", StateKey::NavCanForward => "nav.can_forward",
         }
     }
     pub(crate) fn parse(s: &str) -> Option<StateKey> { Self::ALL.into_iter().find(|k| k.id() == s) }

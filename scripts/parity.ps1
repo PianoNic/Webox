@@ -94,6 +94,11 @@ $Scenes = [ordered]@{
     'night_chat_settings'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'appearance' }
     'night_chat_contacts'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TAB = 'contacts' }
     'night_chat_team'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TEAM = '0' }
+    'night_chat_reactions'  = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '1186,400'; WEBOX_SHOT_WHEEL = '40-59:75' }
+    'night_chat_emoji'      = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'emoji' }
+    'night_chat_gif'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = '1' }
+    'night_chat_gif_extras' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'home-favs'; WEBOX_SHOT_GIF_EXTRAS = '1' }
+    'night_chat_gif_search' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'search' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

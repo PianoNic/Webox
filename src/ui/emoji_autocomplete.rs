@@ -78,6 +78,18 @@ fn build(data: &str, names: &str, exists: &dyn Fn(&str) -> bool) -> Vec<Item> {
     v
 }
 
+/// The shortcode of an emoji (without colons), e.g. "face_with_tears_of_joy" for 😂.
+pub(crate) fn shortcode(ch: &str) -> Option<&'static str> {
+    // Compared without variation selectors and skin tones (a toned emoji has its base's code).
+    let base = |s: &str| s.chars().filter(|c| *c != '\u{fe0f}' && !('\u{1F3FB}'..='\u{1F3FF}').contains(c)).collect::<String>();
+    thread_local! { static LAST: std::cell::RefCell<(String, Option<&'static str>)> = const { std::cell::RefCell::new((String::new(), None)) }; }
+    if let Some(hit) = LAST.with(|l| { let l = l.borrow(); (l.0 == ch).then_some(l.1) }) { return hit } // asked every frame for the hovered one
+    let b = base(ch);
+    let code = table().iter().find(|i| base(&i.ch) == b).map(|i| i.code.as_str());
+    LAST.with(|l| *l.borrow_mut() = (ch.to_string(), code));
+    code
+}
+
 /// Suggestions for `query` (the text after the colon): shortcode prefix first, then word prefix, contains, then the German
 /// name / keywords. Each emoji once. At most `MAX_RESULTS`.
 pub(crate) fn search(query: &str) -> Vec<&'static Item> { search_in(table(), query) }

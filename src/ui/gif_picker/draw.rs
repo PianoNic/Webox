@@ -28,7 +28,7 @@ impl App {
         if !st.open { put(st); return }
 
         // The plugin's popup: the switch is read every frame, so turning the plugin off (or on) closes the open popup.
-        let ext_on = self.gif_extras_on();
+        let ext_on = self.gif_ext_shown();
         if st.ext != ext_on { st.open = false; st.ext = false; put(st); return }
         if st.ext {
             put(st);

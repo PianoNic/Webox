@@ -5,6 +5,7 @@ use crate::ui::widgets::tr;
 impl App {
     /// Reaction chips (emoji | count, then who reacted when a plugin asks for it) with 4 pt spacing, then the add-reaction pill.
     pub(super) fn reactions_row(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, at: egui::Pos2, m: &Message) {
+        if self.reaction_pills() { return self.reaction_pills_row(ui, t, c, at, m); }
         let mut x = at.x;
         let avatars = self.plugins.reaction_avatars(); // None (no plugin): the chips look as they always did
         for (ri, r) in m.reactions.clone().into_iter().enumerate() {
@@ -43,6 +44,54 @@ impl App {
         if resp.hovered() { ui.painter().rect_filled(pill, REACT_H / 2.0, c.chip_hover); }
         ui.painter().rect_stroke(pill.shrink(0.5), REACT_H / 2.0, Stroke::new(1.0_f32, c.chip_border), StrokeKind::Inside);
         self.icons.paint(ui, "reactions_12", Rect::from_center_size(pill.center(), Vec2::splat(12.0)), c.body);
+        if resp.on_hover_text(tr("Add reaction")).clicked() { self.open_reaction_picker(&ui.ctx().clone(), &m.id, pill); }
+    }
+
+    /// The `pills` reactions (Night Chat): one 24 pt pill per reaction, radius 8, a subtle fill and 1 pt border (accent-tinted
+    /// when I reacted), holding the emoji, the count and the reactor's 16 pt picture when exactly one person reacted (or the
+    /// WhoReacted plugin's avatars while it is on); then a round "add reaction" pill. A click toggles my reaction, hovering
+    /// shows who reacted (the reactors popover).
+    fn reaction_pills_row(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, at: egui::Pos2, m: &Message) {
+        use crate::ui::theme::values::C;
+        const ONE: crate::extras::plugins::ReactionAvatars = crate::extras::plugins::ReactionAvatars { max: 1, size: 16.0, hide_self: false };
+        let mut x = at.x;
+        let plugin = self.plugins.reaction_avatars();
+        for (ri, r) in m.reactions.clone().into_iter().enumerate() {
+            let sq = cur_seq(ui.ctx());
+            let Some(glyph) = chip_emoji(&r.name) else { continue };
+            let mine = r.mine.is_some();
+            let ink = if mine { t.link } else { c.body };
+            let count = ui.painter().layout_no_wrap(r.count.to_string(), F::Secondary.semibold(), ink);
+            let cfg = plugin.or_else(|| (r.count == 1 && !r.users.is_empty()).then_some(ONE));
+            let who = self.chip_layout(ui, c, &r, cfg); // who_reacted.rs
+            let cw = count.size().x;
+            let rect = Rect::from_min_size(pos2(x, at.y), Vec2::new(8.0 + 16.0 + 6.0 + cw + who.as_ref().map_or(0.0, |w| w.width + 2.0) + 8.0, PILL_H));
+            let resp = ui.interact(rect, Id::new(("react-pill", &m.id, &r.name, ri, sq)), Sense::click());
+            let (fill, edge) = if mine { (alpha(t.accent, if resp.hovered() { 0.24 } else { 0.16 }), alpha(t.accent, 0.7)) }
+                else if resp.hovered() { (t.c(C::ReactionBgHover), alpha(t.text2, 0.4)) } else { (t.c(C::ReactionBg), t.c(C::ReactionBorder)) };
+            ui.painter().rect_filled(rect, 8.0, fill);
+            ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0_f32, edge), StrokeKind::Inside);
+            let er = Rect::from_center_size(pos2(rect.left() + 8.0 + 8.0, rect.center().y), Vec2::splat(16.0));
+            if !self.icons.emoji(ui, &glyph, er) { ui.painter().text(er.center(), Align2::CENTER_CENTER, &glyph, F::Body.font(), c.body); }
+            let cx = rect.left() + 8.0 + 16.0 + 6.0;
+            ui.painter().galley(pos2(cx, rect.center().y - count.size().y / 2.0), count, ink);
+            if let Some(w) = &who { self.chip_avatars_draw(ui, t, c, m, &r, ri, w, cx + cw + 2.0, rect.center().y); }
+            if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+            let resp = if r.users.is_empty() { resp.on_hover_text(crate::i18n::tr("ReactionsContentList", if mine { "Remove reaction" } else { "Add reaction" }).as_ref()) } else { resp };
+            if resp.clicked() {
+                if !mine { crate::ui::theme::fx::reacted(rect); } // adding one: a design plugin's ripple
+                self.toggle_reaction(&m.id, &r.name);
+            }
+            self.reactors_hover(&ui.ctx().clone(), m, &r, rect, &resp);
+            x = rect.right() + 4.0;
+        }
+        // The round "add reaction" pill: opens the emoji picker for this message.
+        let pill = Rect::from_min_size(pos2(x, at.y), Vec2::new(32.0, PILL_H));
+        let resp = ui.interact(pill, Id::new(("react-add", &m.id, cur_seq(ui.ctx()))), Sense::click());
+        ui.painter().rect_filled(pill, PILL_H / 2.0, if resp.hovered() { t.c(C::ReactionBgHover) } else { t.c(C::ReactionBg) });
+        ui.painter().rect_stroke(pill, PILL_H / 2.0, Stroke::new(1.0_f32, t.c(C::ReactionBorder)), StrokeKind::Inside);
+        self.icons.paint(ui, "emoji-happy-regular", Rect::from_center_size(pill.center(), Vec2::splat(16.0)), if resp.hovered() { t.text1 } else { t.text2 });
+        if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
         if resp.on_hover_text(tr("Add reaction")).clicked() { self.open_reaction_picker(&ui.ctx().clone(), &m.id, pill); }
     }
 

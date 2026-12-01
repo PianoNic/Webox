@@ -36,6 +36,8 @@ pub(super) enum View { #[default] Home, Trending, Search, Favorites }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Tile { Favs, Trending, Cat(usize) }
 pub(super) fn home_tiles(ncats: usize) -> Vec<Tile> { let mut v = vec![Tile::Favs, Tile::Trending]; v.extend((0..ncats).map(Tile::Cat)); v }
+/// The tiles without the favourites (the tabbed popout while the plugin is off).
+fn home_tiles_of(ncats: usize, favs: bool) -> Vec<Tile> { let mut v = home_tiles(ncats); if !favs { v.retain(|t| *t != Tile::Favs) } v }
 
 #[derive(Default)]
 pub(super) struct State {
@@ -74,14 +76,25 @@ impl Plugin {
     /// Draws the popup in `rect` (the core picker's), or in its own smaller place when `compact`.
     pub(super) fn picker_draw(&mut self, app: &mut App, ui: &mut egui::Ui, t: &Th, rect: Rect, anchor: Rect, space: &str, compact: bool) -> PopupOut {
         let ctx = ui.ctx().clone();
-        let geo = layout::geo(if compact { layout::compact_rect(ctx.screen_rect(), anchor) } else { rect }, compact);
+        // `tabs`: the layout's tabbed popout (its own size and the theme's colours); `full`: the plugin is on (stickers,
+        // favourites, stars), else the popout is only the layout's presentation.
+        let (tabs, full) = (app.pickers_tabbed(), app.gif_extras_on());
+        let geo = if tabs { layout::geo_tabs(layout::tabs_rect(ctx.screen_rect(), anchor)) }
+            else { layout::geo(if compact { layout::compact_rect(ctx.screen_rect(), anchor) } else { rect }, compact) };
         let rect = geo.rect;
         let now = ctx.input(|i| i.time);
-        let dark = t.text1 == hex(0xF7F7F7);
-        let pal = pal(dark);
+        let dark = if tabs { !t.light } else { t.text1 == hex(0xF7F7F7) };
+        let mut pal = pal(dark);
+        if tabs {
+            use crate::ui::theme::values::C;
+            pal.bg = t.c(C::Popout); pal.text = t.text1; pal.text2 = t.text2; pal.focus = t.accent; pal.tile = t.c(C::PopoutCard);
+            pal.edge = t.sep; pal.border = t.sep; pal.link = t.link; pal.cancel = t.text2;
+        }
+        let (radius, search_h) = if tabs { (8.0, layout::TABS_SEARCH_H) } else { (6.0, 28.0) };
         let mut out = PopupOut::default();
-        // The favourites (loaded on first use) for the stars and the home tile.
-        self.favs(app);
+        // The favourites (loaded on first use) for the stars and the home tile; not touched while the plugin is off.
+        if full { self.favs(app); }
+        if !full && self.picker.tab == Tab::Stickers { self.picker.tab = Tab::Gifs; }
 
         // Answers of the worker threads.
         let mut events = vec![];
@@ -153,9 +166,10 @@ impl Plugin {
             ui.set_clip_rect(geo.clip());
             let (_, _) = ui.allocate_exact_size(rect.size(), Sense::click());
             let p = ui.painter().clone();
-            let edge = alpha(pal.text, 0.15);
-            p.rect_filled(rect, 6.0, pal.bg);
-            p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
+            let edge = if tabs { pal.border } else { alpha(pal.text, 0.15) };
+            if tabs { p.add(egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if dark { 110 } else { 40 }) }.as_shape(rect, radius)); }
+            p.rect_filled(rect, radius, pal.bg);
+            p.rect_stroke(rect, radius, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
             // Compact: a caret under the popup pointing at the GIF button.
             if let Some([a, b, tip]) = geo.caret(anchor) {
                 p.add(egui::Shape::convex_polygon(vec![pos2(a.x, a.y - 0.5), pos2(b.x, b.y - 0.5), tip], pal.bg, Stroke::NONE));
@@ -165,12 +179,14 @@ impl Plugin {
             // Tabs: GIFs | Stickers | Emojis (28 pt pills, the selected one filled). Labels are Webox's own (not in the pack).
             let mut x = rect.left() + PAD;
             for (tab, label) in [(Tab::Gifs, crate::trq!("GIFs")), (Tab::Stickers, crate::trq!("Stickers")), (Tab::Emojis, crate::trq!("Emojis"))] {
+                if tab == Tab::Stickers && !full { continue } // stickers come with the plugin
                 let on = st.tab == tab;
                 let font = if on { F::Secondary.semibold() } else { F::Secondary.font() };
                 let tw = p.layout_no_wrap(label.to_string(), font.clone(), pal.text).size().x;
                 let tr = Rect::from_min_size(pos2(x, rect.top() + 9.0), Vec2::new(tw + 24.0, 28.0));
                 let resp = ui.interact(tr, egui::Id::new(("gif-tab", tab_idx(tab), tab == Tab::Emojis)), Sense::click());
-                if on { p.rect_filled(tr, 14.0, alpha(pal.text, 0.14)); } else if resp.hovered() { p.rect_filled(tr, 14.0, alpha(pal.text, 0.07)); }
+                let pr = if tabs { 8.0 } else { 14.0 };
+                if on { p.rect_filled(tr, pr, if tabs { t.selected } else { alpha(pal.text, 0.14) }); } else if resp.hovered() { p.rect_filled(tr, pr, if tabs { t.hover } else { alpha(pal.text, 0.07) }); }
                 p.text(tr.center(), egui::Align2::CENTER_CENTER, &label, font, if on { pal.text } else { pal.text2 });
                 if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
                 if resp.clicked() { new_tab = Some(tab); }
@@ -180,11 +196,17 @@ impl Plugin {
             if !giphy_tab { return; } // the Emojis tab is drawn by the embedded emoji picker (below)
 
             // Search pill: 1 px giphyFocusBorder (blue-30 while focused or hovered); a back arrow replaces the magnifier outside the home screen.
-            let sr = Rect::from_min_size(rect.min + Vec2::new(PAD, HEAD_H), Vec2::new(rect.width() - 2.0 * PAD, 28.0));
+            let sr = Rect::from_min_size(rect.min + Vec2::new(PAD, HEAD_H), Vec2::new(rect.width() - 2.0 * PAD, search_h));
             let search_id = egui::Id::new("gif-search-extras");
             let focused = ui.memory(|m| m.has_focus(search_id));
             let hovered = ui.rect_contains_pointer(sr);
-            p.rect_stroke(sr, 14.0, Stroke::new(1.0_f32, if focused || hovered { pal.focus } else if geo.compact { pal.border } else { pal.edge }), egui::StrokeKind::Inside);
+            if tabs {
+                // The tabbed popout: a filled field, the accent border while focused.
+                p.rect_filled(sr, 8.0, pal.tile);
+                if focused { p.rect_stroke(sr, 8.0, Stroke::new(1.0_f32, pal.focus), egui::StrokeKind::Inside); }
+            } else {
+                p.rect_stroke(sr, 14.0, Stroke::new(1.0_f32, if focused || hovered { pal.focus } else if geo.compact { pal.border } else { pal.edge }), egui::StrokeKind::Inside);
+            }
             if st.view == View::Home {
                 app.icons.paint(ui, "search-regular", Rect::from_center_size(sr.left_center() + Vec2::new(18.0, 0.0), Vec2::splat(15.0)), pal.text2);
             } else {
@@ -214,7 +236,7 @@ impl Plugin {
             if st.view == View::Home {
                 // Home screen: tiles (looping thumbnail darkened behind a bold centred label).
                 let cats: &[Category] = st.cats.as_deref().unwrap_or(&[]);
-                let tl = home_tiles(cats.len());
+                let tl = home_tiles_of(cats.len(), full);
                 let mut gui = ui.new_child(egui::UiBuilder::new().max_rect(grid));
                 gui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
                 crate::ui::widgets::vscroll().id_salt(("gif-home-scroll", sticker)).auto_shrink([false; 2]).show_viewport(&mut gui, |ui, vp| {
@@ -233,10 +255,14 @@ impl Plugin {
                         };
                         if let Some((id, url)) = &thumb { want(&mut st.thumbs, tx.as_ref(), id, url); }
                         let resp = ui.interact(r, egui::Id::new(("gif-home-tile", i, sticker)), Sense::click());
-                        ui.painter().rect_filled(r, 6.0, if *tile == Tile::Favs && thumb.is_none() { hex(0x2A6A80) } else { pal.tile });
+                        // The tabbed popout: radius 8, the Favorites tile under an accent tint instead of the darkening.
+                        let accent_tile = tabs && *tile == Tile::Favs;
+                        ui.painter().rect_filled(r, radius, if *tile == Tile::Favs && thumb.is_none() { if tabs { t.accent } else { hex(0x2A6A80) } } else { pal.tile });
                         if let Some((id, _)) = &thumb {
                             if let Some((tid, sz)) = st.thumbs.tex(&ctx, id, now) {
-                                egui::Image::from_texture((tid, r.size())).uv(cover_uv(sz, r)).tint(Color32::from_gray(if resp.hovered() { 120 } else { 95 })).corner_radius(6.0).paint_at(ui, r);
+                                let shade = if accent_tile { 255 } else if resp.hovered() { 120 } else { 95 };
+                                egui::Image::from_texture((tid, r.size())).uv(cover_uv(sz, r)).tint(Color32::from_gray(shade)).corner_radius(radius).paint_at(ui, r);
+                                if accent_tile { ui.painter().rect_filled(r, radius, alpha(t.accent, if resp.hovered() { 0.6 } else { 0.72 })); }
                             }
                         }
                         // Label: bold, centred, white on the darkened picture (a soft shadow keeps it readable on light pictures).
@@ -247,7 +273,7 @@ impl Plugin {
                         if let Some(ic) = icon { app.icons.paint(ui, ic, Rect::from_center_size(pos2(x0 + 8.0, r.center().y), Vec2::splat(16.0)), Color32::WHITE); }
                         ui.painter().text(pos2(x0 + iw + 0.8, r.center().y + 0.8), egui::Align2::LEFT_CENTER, &label, font.clone(), Color32::from_black_alpha(140));
                         ui.painter().text(pos2(x0 + iw, r.center().y), egui::Align2::LEFT_CENTER, &label, font, Color32::WHITE);
-                        if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); ui.painter().rect_stroke(r, 6.0, Stroke::new(2.0_f32, pal.focus), egui::StrokeKind::Inside); }
+                        if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); ui.painter().rect_stroke(r, radius, Stroke::new(2.0_f32, pal.focus), egui::StrokeKind::Inside); }
                         if resp.clicked() { open_tile = Some(*tile); }
                     }
                 });
@@ -290,15 +316,15 @@ impl Plugin {
                         want(&mut st.thumbs, tx.as_ref(), &g.id, &g.thumb_url);
                         if rel.bottom() < vp.top() || rel.top() > vp.bottom() { continue }
                         let resp = ui.interact(r, egui::Id::new(("gif-tile-extras", &g.id)), Sense::click());
-                        ui.painter().rect_filled(r, 6.0, pal.tile);
+                        ui.painter().rect_filled(r, radius, pal.tile);
                         if let Some((tid, _)) = st.thumbs.tex(&ctx, &g.id, now) {
-                            egui::Image::from_texture((tid, r.size())).corner_radius(6.0).paint_at(ui, r);
+                            egui::Image::from_texture((tid, r.size())).corner_radius(radius).paint_at(ui, r);
                         }
                         if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
-                        if resp.hovered() || st.sel == Some(i) { ui.painter().rect_stroke(r, 6.0, Stroke::new(2.0_f32, pal.focus), egui::StrokeKind::Inside); }
+                        if resp.hovered() || st.sel == Some(i) { ui.painter().rect_stroke(r, radius, Stroke::new(2.0_f32, pal.focus), egui::StrokeKind::Inside); }
                         // Favourite star: shown while the tile is hovered (and always on saved ones), filled when saved. Drawn after the tile so it wins the click.
                         let is_fav = favs.contains(&g.id, sticker);
-                        if resp.hovered() || is_fav || ui.rect_contains_pointer(r) {
+                        if full && (resp.hovered() || is_fav || ui.rect_contains_pointer(r)) {
                             let sr = Rect::from_min_size(pos2(r.right() - 28.0, r.top() + 4.0), Vec2::splat(24.0));
                             let sresp = ui.interact(sr, egui::Id::new(("gif-star", &g.id)), Sense::click());
                             ui.painter().circle_filled(sr.center(), 12.0, Color32::from_black_alpha(if sresp.hovered() { 190 } else { 140 }));
