@@ -54,7 +54,7 @@ fn wake(views: &Shared, key: &str) {
 pub(super) fn set(c: &Ctx, a: &Value) -> Value {
     let Some(id) = a.get("id").and_then(Value::as_str).filter(|i| valid_id(i)) else { return json!({ "error": "id: 1 to 64 letters, digits, '.', '_' or '-'" }) };
     let Some(tree) = a.get("tree") else { return json!({ "error": "tree missing" }) };
-    let node = match compile(tree, "tree", Allow { events: true }) {
+    let node = match compile(tree, "tree", Allow { events: true, ..Default::default() }) {
         Ok(n) => n,
         Err(errs) => return json!({ "error": errs.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("; ") }),
     };

@@ -16,7 +16,7 @@ pub(crate) fn parse(v: &Value) -> Result<Layout, Vec<Error>> {
     let s = |k: &str| o.and_then(|o| o.get(k)).and_then(Value::as_str).unwrap_or_default().to_string();
     let (id, name) = (s("id"), s("name"));
     if id.is_empty() { p.err("id", "missing".into()); }
-    if let Some(o) = o { p.known(o, "", &["schema", "id", "name", "surfaces", "panels", "data", "reach"]); }
+    if let Some(o) = o { p.known(o, "", &["schema", "id", "name", "surfaces", "panels", "data", "views", "reach"]); }
     let main = match o.and_then(|o| o.get("surfaces")).and_then(|s| s.get("main")) {
         Some(m) => p.node(m, "surfaces.main"),
         None => { p.err("surfaces.main", "missing".into()); None }
@@ -113,11 +113,11 @@ impl P {
         }
         if let Some(v) = o.get("view") {
             self.known(o, path, &["view"]);
-            // A plugin's view: "<plugin key>/<view id>".
-            match v.as_str().and_then(|s| s.split_once('/')) {
-                Some((k, id)) if !k.is_empty() && !id.is_empty() => return Some(Node::View(v.as_str().unwrap_or_default().to_string())),
-                _ => { self.err(&format!("{path}.view"), "expected \"<plugin key>/<view id>\"".into()); return None }
-            }
+            // One of the layout's own views by name, or a plugin's view: "<plugin key>/<view id>".
+            let s = v.as_str().unwrap_or_default();
+            let ok = match s.split_once('/') { Some((k, id)) => !k.is_empty() && !id.is_empty(), None => !s.is_empty() };
+            if !ok { self.err(&format!("{path}.view"), "expected a view name or \"<plugin key>/<view id>\"".into()); return None }
+            return Some(Node::View(s.to_string()));
         }
         if let Some(side) = o.get("dock") {
             self.known(o, path, &["dock", "id", "size", "child", "rest"]);

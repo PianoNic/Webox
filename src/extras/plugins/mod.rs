@@ -199,8 +199,9 @@ pub struct Plugins {
     pub hub: crate::extras::data::Hub,
     /// The plugins' declarative views (`ui.view.set`, plugins/ui_views.rs).
     pub views: ui_views::Shared,
-    /// The plugin views drawn in the last frame (for `ui.view.shown`).
+    /// The plugin views drawn in the last frame and in this one (for `ui.view.shown`).
     shown: HashSet<(String, String)>,
+    drawn: HashSet<(String, String)>,
     /// Bumped whenever a plugin is loaded, unloaded, switched or its settings change: what the plugins answer for the theme
     /// (palette, accents, decorations) is resolved again only then (`App::apply_theme`).
     pub(crate) generation: u64,
@@ -492,7 +493,7 @@ impl Plugins {
         let mut p = Plugins { dirs, list: vec![], out: Default::default(), install_root, data: Arc::new(Mutex::new(read_json(&data_file))),
             state_file: config.join("plugins.json"), data_file, settings_store: ps::Store::new(config), recent: Default::default(), seen: Default::default(),
             kept: Default::default(), fired: Default::default(), view: Default::default(), fed: false, confirms: Default::default(),
-            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), shown: HashSet::new(), generation: 0 };
+            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), shown: HashSet::new(), drawn: HashSet::new(), generation: 0 };
         store::clean(&p.install_root);
         p.rescan();
         p
@@ -778,9 +779,13 @@ impl Plugins {
         l.event("ui.action", &serde_json::json!({ "view": view, "id": id }).to_string());
     }
 
-    /// The plugin views drawn this frame, (key, id): `ui.view.shown` goes to the plugins whose views appeared or went.
-    pub fn views_shown(&mut self, now: HashSet<(String, String)>) {
-        if now == self.shown { return; }
+    /// The plugin view `id` of `key` was drawn this frame.
+    pub fn view_drawn(&mut self, key: &str, id: &str) { if !self.drawn.iter().any(|x| x.0 == key && x.1 == id) { self.drawn.insert((key.to_string(), id.to_string())); } }
+
+    /// The frame's views are drawn: `ui.view.shown` goes to the plugins whose views appeared or went.
+    pub fn views_frame_end(&mut self) {
+        if self.drawn == self.shown { self.drawn.clear(); return; }
+        let now = std::mem::take(&mut self.drawn);
         for (k, v, on) in self.shown.difference(&now).map(|x| (x, false)).chain(now.difference(&self.shown).map(|x| (x, true))).map(|((k, v), on)| (k, v, on)) {
             if let Some(l) = self.list.iter().filter(|e| e.enabled && &e.key == k).find_map(|e| e.loaded.as_ref()) {
                 l.event("ui.view.shown", &serde_json::json!({ "id": v, "visible": on }).to_string());

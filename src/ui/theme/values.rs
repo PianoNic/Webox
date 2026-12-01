@@ -146,6 +146,8 @@ registry! {
     /// The loading spinner's track and its moving part.
     SpinnerTrack = "spinner.track" => Def::Rgb(0x8F8F8F),
     SpinnerCursor = "spinner.cursor" => Def::Rgb(0x64B4FA),
+    /// The thumb of the thin scroll bar (Night Chat's side lists, views' lists with `"scrollbar": "thin"`).
+    ScrollThinHandle = "scroll.thin.handle" => Def::Rgb(0x5F606A),
 }
 
 impl Th {

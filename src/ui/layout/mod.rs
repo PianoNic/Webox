@@ -247,6 +247,8 @@ pub(crate) struct Compiled {
     pub lens: Vec<String>,
     /// The views it places, by name.
     pub views: Vec<String>,
+    /// Its own views and data (`views`, `data`), compiled once.
+    pub set: Option<std::sync::Arc<crate::ui::view::Set>>,
 }
 
 /// A visible leaf of a solve: a component in its rect, or a card's rect (painted before what it holds).
@@ -260,7 +262,7 @@ pub(crate) enum Placed {
 }
 
 pub(crate) fn compile(l: &Layout) -> Compiled {
-    let mut c = Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![] };
+    let mut c = Compiled { nodes: vec![], keys: vec![], lens: vec![], views: vec![], set: None };
     c.add(&l.main);
     c
 }
@@ -410,6 +412,19 @@ pub(crate) fn load(json: &str) -> Result<(Layout, Compiled), Vec<Error>> {
     let v: Value = serde_json::from_str(json).map_err(|e| vec![Error { path: format!("line {} column {}", e.line(), e.column()), msg: e.to_string() }])?;
     let l = parse(&v)?;
     validate(&l)?;
-    let c = compile(&l);
+    let mut c = compile(&l);
+    // The layout's own views and data (ui/view/). Built-in layouts get the sensitive scopes they declare; theme packages
+    // get what the user granted on install.
+    let (data, views) = (v.get("data"), v.get("views"));
+    if data.is_some() || views.is_some() {
+        let granted: Vec<String> = data.and_then(|d| d.get("scopes")).and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
+        let set = crate::ui::view::compile_set(data, views, &granted, &|_| vec![])
+            .map_err(|e| e.into_iter().map(|e| Error { path: e.path, msg: e.msg }).collect::<Vec<_>>())?;
+        let missing: Vec<Error> = c.views.iter().filter(|n| !n.contains('/') && set.view(n).is_none()).map(|n| Error { path: "surfaces.main".into(), msg: format!("no view \"{n}\" in views") }).collect();
+        if !missing.is_empty() { return Err(missing) }
+        c.set = Some(std::sync::Arc::new(set));
+    } else if let Some(n) = c.views.iter().find(|n| !n.contains('/')) {
+        return Err(vec![Error { path: "surfaces.main".into(), msg: format!("no view \"{n}\" in views") }]);
+    }
     Ok((l, c))
 }
