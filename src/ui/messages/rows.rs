@@ -367,7 +367,9 @@ impl App {
                     // drawn at 19.8 pt so the bubble itself is ~16 pt.
                     self.icons.paint(ui, "chat-filled", Rect::from_center_size(ar.center() + Vec2::new(0.0, 0.3), Vec2::splat(19.8)), c.bubble);
                 } else {
-                    let st = self.people.iter().find(|q| q.email == m.email).map(|q| q.status.clone());
+                    // Chat-app themes (presence "dots": WebCord, Discord) show presence in lists and profiles, not on message avatars.
+                    // ponytail: keyed on the dots style; a separate theme value when a theme wants dots in lists and in the chat.
+                    let st = if crate::ui::look::get().presence_dots { None } else { self.people.iter().find(|q| q.email == m.email).map(|q| q.status.clone()) };
                     let (pid, pem) = self.people.iter().find(|q| q.email == m.email || q.name == m.author).map(|q| (q.id.clone(), q.email.clone())).unwrap_or((String::new(), m.email.clone()));
                     let ph = self.photo_for(ui.ctx(), &pid, &pem);
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(ar));
