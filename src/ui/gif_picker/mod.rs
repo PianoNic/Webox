@@ -1,6 +1,6 @@
 //! The GIF picker popup of the composer (Giphy is called directly): a search row ("Search GIFs" with the magnifier
 //! button, the cancel-search button while there is text), below it a 3-column masonry grid of the trending GIFs
-//! (`fixed_width_downsampled`, animated, decoded lazily for the visible tiles only) that turns into search results while typing
+//! (`fixed_width`, animated at full frame rate, decoded lazily for the visible tiles only) that turns into search results while typing
 //! (300 ms debounce), infinite scroll by offset paging, keyboard navigation, and a footer with the "POWERED BY GIPHY" logo and
 //! the "View terms" link. No tabs, no categories, no favourites, no stars: those live in the built-in plugin
 //! "GIF-Extras" (`src/extras/gif_extras/`), reached only through the hook in `ext.rs`.

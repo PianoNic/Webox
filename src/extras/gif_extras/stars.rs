@@ -5,7 +5,7 @@ use crate::extras::giphy::Gif;
 use crate::*;
 
 /// The picker's `Gif` for a GIF that was shared from Giphy (the favourites store keeps these): id and CDN address from the share, the
-/// title is the file name without ".gif", the thumbnail is the CDN's 200 px still next to the media file (`200w_d.gif`, the name the
+/// title is the file name without ".gif", the thumbnail is the CDN's 200 px rendition next to the media file (`200w.gif`, the name the
 /// picker's own thumbnails have), sizes from the attachment. `None` for every other image.
 pub(crate) fn giphy_to_gif(a: &cloud::Attachment) -> Option<Gif> {
     let g = a.giphy.as_ref().filter(|g| !g.id.is_empty() && g.url.starts_with("https://"))?;
@@ -14,7 +14,7 @@ pub(crate) fn giphy_to_gif(a: &cloud::Attachment) -> Option<Gif> {
     let t = g.title.trim();
     let title = if t.len() > 4 && t[t.len() - 4..].eq_ignore_ascii_case(".gif") { &t[..t.len() - 4] } else { t };
     let (w, h) = (a.width.max(1), a.height.max(1));
-    Some(Gif { id: g.id.clone(), title: title.to_string(), thumb_url: format!("{dir}/200w_d.gif"), thumb_w: 200, thumb_h: (200 * h / w).max(1), media_url: g.url.clone(), media_w: w, media_h: h })
+    Some(Gif { id: g.id.clone(), title: title.to_string(), thumb_url: format!("{dir}/200w.gif"), thumb_w: 200, thumb_h: (200 * h / w).max(1), media_url: g.url.clone(), media_w: w, media_h: h })
 }
 
 fn tip(fav: bool) -> std::borrow::Cow<'static, str> { if fav { crate::tr!("AppPickerGridViewDelegate", "Remove from favorites") } else { crate::trq!("Add to favorites") } }
