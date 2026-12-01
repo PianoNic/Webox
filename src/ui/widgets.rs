@@ -513,6 +513,13 @@ pub(crate) fn tr(s: &str) -> &str {
 
 pub(crate) fn toggle<'a>(on: &'a mut bool, t: &'a Th) -> impl egui::Widget + 'a {
     move |ui: &mut egui::Ui| {
+        if crate::ui::settings::pill::on() { // the settings pages' pill look (settings_page variant controls: pill)
+            let (r, mut resp) = ui.allocate_exact_size(Vec2::new(40.0, 24.0), Sense::click());
+            if resp.clicked() { *on = !*on; resp.mark_changed(); }
+            let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
+            crate::ui::settings::pill::switch(ui, None, t, r, k, true);
+            return resp;
+        }
         let (r, mut resp) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::click());
         if resp.clicked() { *on = !*on; resp.mark_changed(); }
         let k = ui.ctx().animate_bool(resp.id, *on);

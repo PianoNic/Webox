@@ -119,7 +119,21 @@ pub(crate) enum Def {
     Tok(TokenId),
     /// 0xRRGGBB at an opacity (0 to 1), the same in every theme.
     Alpha(u32, f32),
+    /// A colour role of the active theme (a theme package's `roles`), so a component follows the theme's palette.
+    Role(fn(&Th) -> Color32),
 }
+
+// Role defaults of the settings layer (`settings_page` variants `frame: overlay`, `controls: pill`).
+fn r_card(t: &Th) -> Color32 { t.card }
+fn r_conv(t: &Th) -> Color32 { t.conv }
+fn r_selected(t: &Th) -> Color32 { t.selected }
+fn r_hover(t: &Th) -> Color32 { t.hover }
+fn r_text2(t: &Th) -> Color32 { t.text2 }
+fn r_sep(t: &Th) -> Color32 { t.sep }
+fn r_green(t: &Th) -> Color32 { t.green }
+fn r_accent(t: &Th) -> Color32 { t.accent }
+fn r_search(t: &Th) -> Color32 { t.search }
+fn r_pill(t: &Th) -> Color32 { t.pill }
 
 registry! {
     /// Colours of single components that are not a Momentum token.
@@ -189,6 +203,34 @@ registry! {
     PopoutCardHover = "popout.card.background:hovered" => Def::LightDark(0xE6E7EA, 0x303036),
     /// The profile card's banner when there is no cover picture.
     ProfileCardBanner = "profile_card.banner" => Def::LightDark(0xC9CBD1, 0x3B3C44),
+    /// The settings layer (`settings_page` variant `frame: overlay`): the sidebar region and the content region.
+    SettingsSidebar = "settings.sidebar.background" => Def::Role(r_card),
+    SettingsContent = "settings.content.background" => Def::Role(r_conv),
+    /// Its navigation rows (selected, hovered) and the category headers over them.
+    SettingsNavSelected = "settings.nav.row.background:selected" => Def::Role(r_selected),
+    SettingsNavHover = "settings.nav.row.background:hovered" => Def::Role(r_hover),
+    SettingsHeader = "settings.header.text" => Def::Role(r_text2),
+    /// Dividers between navigation groups and between page sections.
+    SettingsDivider = "settings.divider" => Def::Role(r_sep),
+    /// The search field and the text fields of the pages.
+    SettingsInput = "settings.input.background" => Def::Role(r_search),
+    /// The pill controls (`settings_page` variant `controls: pill`): the switch on and off, its knob.
+    SettingsToggleOn = "settings.toggle.on" => Def::Role(r_green),
+    SettingsToggleOff = "settings.toggle.off" => Def::Role(r_text2),
+    SettingsToggleKnob = "settings.toggle.knob" => Def::Rgb(0xFFFFFF),
+    /// A radio option's card, hovered and selected, and the selected option's ring.
+    SettingsRadio = "settings.radio.background" => Def::Role(r_card),
+    SettingsRadioHover = "settings.radio.background:hovered" => Def::Role(r_hover),
+    SettingsRadioSelected = "settings.radio.background:selected" => Def::Role(r_selected),
+    SettingsRadioRing = "settings.radio.ring" => Def::Role(r_accent),
+    /// The slider's track, its filled part and its grabber.
+    SettingsSliderTrack = "settings.slider.track" => Def::Role(r_selected),
+    SettingsSliderFill = "settings.slider.fill" => Def::Role(r_accent),
+    SettingsSliderGrabber = "settings.slider.grabber" => Def::Rgb(0xFFFFFF),
+    /// Secondary buttons, and the primary (accent filled) button.
+    SettingsButton = "settings.button.secondary.background" => Def::Role(r_pill),
+    SettingsButtonHover = "settings.button.secondary.background:hovered" => Def::Role(r_selected),
+    SettingsPrimary = "settings.button.primary.background" => Def::Role(r_accent),
 }
 
 impl Th {
@@ -202,6 +244,7 @@ impl Th {
             Def::LightDark(l, d) => crate::hex(if self.light { l } else { d }),
             Def::Alpha(v, a) => crate::alpha(crate::hex(v), a),
             Def::Tok(id) => self.at(id),
+            Def::Role(f) => f(self),
         }
     }
 }

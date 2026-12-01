@@ -52,6 +52,27 @@ pub(crate) const NAV: [(Page, &str, &str, u8); 27] = [
     (Page::Themes, "Themes", "colour-palette-regular", 0),
 ];
 
+/// A row of the grouped navigation (`settings_nav` variant `style: groups`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Row {
+    /// A page; its sub-pages follow it while it is open.
+    Page(Page),
+    /// Opens the profile editor (the profile menu's "Edit profile").
+    EditProfile,
+}
+
+/// The grouped navigation: (English category header, rows). Every top-level page of [`NAV`] is in exactly one group.
+pub(crate) const GROUPS: [(&str, &[Row]); 3] = [
+    ("User Settings", &[Row::EditProfile, Row::Page(Page::General), Row::Page(Page::Privacy)]),
+    ("App Settings", &[Row::Page(Page::Appearance), Row::Page(Page::Accessibility), Row::Page(Page::Audio), Row::Page(Page::Video),
+        Row::Page(Page::Share), Row::Page(Page::Notifications), Row::Page(Page::Shortcuts), Row::Page(Page::Messaging),
+        Row::Page(Page::Meetings), Row::Page(Page::Calling), Row::Page(Page::Devices), Row::Page(Page::Accessories)]),
+    ("{{APP_NAME}}", &[Row::Page(Page::Customize), Row::Page(Page::Themes), Row::Page(Page::Plugins), Row::Page(Page::Development)]),
+];
+
+/// The sub-pages of `p` in display order.
+pub(crate) fn children(p: Page) -> impl Iterator<Item = Page> { NAV.into_iter().map(|n| n.0).filter(move |c| parent(*c) == Some(p)) }
+
 /// The page title in the active language.
 pub(crate) fn title(p: Page) -> &'static str { NAV.iter().find(|n| n.0 == p).map_or("", |n| crate::ui::widgets::tr(n.1)) }
 pub(crate) fn parent(p: Page) -> Option<Page> {
@@ -197,5 +218,15 @@ mod tests {
         }
         assert_eq!(by_name("sidebar"), Some(Page::Customize));
         assert_eq!(by_name("customize"), Some(Page::Customize));
+    }
+
+    #[test]
+    fn the_grouped_navigation_has_every_top_level_page_once() {
+        let rows: Vec<Page> = GROUPS.iter().flat_map(|g| g.1.iter()).filter_map(|r| match r { Row::Page(p) => Some(*p), Row::EditProfile => None }).collect();
+        for (p, t, _, d) in NAV {
+            let n = rows.iter().filter(|x| **x == p).count();
+            assert_eq!(n, usize::from(d == 0), "{t}");
+        }
+        assert_eq!(children(Page::Notifications).collect::<Vec<_>>(), [Page::NotifMessages, Page::NotifCalls, Page::NotifMeetings]);
     }
 }
