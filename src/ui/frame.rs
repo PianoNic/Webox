@@ -111,9 +111,7 @@ impl eframe::App for App {
         crate::assets::photos::GIFS_ONLY_FOCUSED.store(self.settings["gifs_pause_unfocused"].as_bool().unwrap_or(true), std::sync::atomic::Ordering::Relaxed);
         // Darstellungsdichte (ui/theme/density.rs): read every frame, so a change applies at once
         if self.frames == 1 && self.shot.is_some() { if let Ok(v) = std::env::var("WEBOX_SHOT_DENSITY") { self.settings["density"] = json!(v); }
-            if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); }
-            // WEBOX_SHOT_NIGHT=1 renders the built-in Night Chat theme package (not saved).
-            if std::env::var("WEBOX_SHOT_NIGHT").is_ok() { self.settings[crate::ui::settings::themes_page::ACTIVE] = json!(crate::extras::themes::NIGHT_CHAT); } }
+            if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); } }
         // A theme package may bring its density (Night Chat: compact); otherwise the person's choice.
         match self.themes.active_pkg().and_then(|p| p.density) { Some(d) => crate::ui::theme::density::set(d), None => crate::ui::theme::density::set_from(&self.settings) }
         crate::ui::widgets::note_font_atlas(ctx);

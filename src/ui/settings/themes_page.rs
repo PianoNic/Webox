@@ -32,6 +32,8 @@ impl App {
         let watch = self.shot.is_none().then_some(ctx);
         let dev_id = dev.and_then(|d| self.themes.set_dev(Some(d), watch));
         let want = if env.is_some() { dev_id } else { self.settings[ACTIVE].as_str().map(String::from) };
+        // WEBOX_SHOT_NIGHT=1 renders the built-in Night Chat theme package (screenshot runs only, not saved).
+        let want = if self.shot.is_some() && std::env::var_os("WEBOX_SHOT_NIGHT").is_some() { Some(crate::extras::themes::NIGHT_CHAT.to_string()) } else { want };
         if let Some(id) = want { self.use_theme(Some(id), ctx.input(|i| i.time)); }
     }
 
