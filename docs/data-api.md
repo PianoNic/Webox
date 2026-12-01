@@ -1,8 +1,9 @@
 # Data API for themes and plugins (design)
 
-Status: **D0 (the store) and D3 (plugin access) are implemented** (`src/extras/data/`, plugin reference in
-[plugins.md, "Data API"](plugins.md#reference), generated field list in [data-model.json](data-model.json)); the theme
-side (D1, D2, D4–D7) is design. See [Implementation notes](#implementation-notes-d0--d3) at the end for what the code adds
+Status: **D0 (the store), D3 (plugin access) and the core of D2 (bindings for themes) are implemented**
+(`src/extras/data/`, `src/ui/view/`, plugin reference in [plugins.md, "Data API" and "Views"](plugins.md#reference),
+generated field list in [data-model.json](data-model.json)); D1 and D4–D7 are design. See
+[Implementation notes](#implementation-notes-d0--d3) and [D2](#implementation-notes-d2) at the end for what the code adds
 to or decides beyond this design. This document extends [theming-engine.md](theming-engine.md): it
 defines the data a theme or a plugin can read, how a data-only layout binds to it, the actions it can trigger, and the
 permissions around both. The first theme built on it is "Night Chat", a server-bar layout (section 9).
@@ -1141,3 +1142,36 @@ What `src/extras/data/` adds to or decides beyond the design above. All addition
 - **Plugin permissions.** As section 4 says, no scope refuses a plugin; each read is recorded by scope per plugin
   (`Hub::scopes_used`). Showing it on Settings > Plugins is a follow-up in `src/ui/`.
 - **Contract 1.7** marks plugins that need the `data.*` names; there is no table change.
+
+## Implementation notes (D2)
+
+What `src/ui/view/` (`bind.rs`, `data.rs`, the data widgets in `mod.rs` / `draw.rs`) implements of section 3, and where it
+differs. The reference for theme authors is [plugins.md, "Views"](plugins.md#reference).
+
+- **Where:** a layout file (`webox-ui-layout/1`) gains `"data"` (`scopes`, `actions`, `params`, `sources`) and `"views"`
+  (name → widget tree). A view is placed by a leaf `{"view": "<name>"}`. Everything compiles with the layout; an error
+  anywhere refuses the layout with its JSON path.
+- **Sources** are the data API's queries (`query.rs`, text or JSON form), so plugins and themes share one language.
+  `$params` are the layout's params and the bus state keys. A source runs again only when the store's revision or a param
+  changed, never per frame; between runs it holds `(kind, id)` pairs, not copies. The incremental per-entity update of
+  §3.4 is not built: a full run over at most the source limit is cheap enough at the store's change rate (10 per second at
+  most for subscriptions), and it keeps the code small. The store is switched on while the active layout has sources.
+- **Expressions** (`bind.rs`): paths from a variable (`p.presence.state`, `@me.person.name`), `$params`, literals, `not` /
+  `and` / `or`, comparisons, `c ? a : b`, `t('…')`, `count(source)`, `len(x)`, and the formatters `upper`, `lower`,
+  `date`, `datetime`, `rel`, `presence`, `status_line`, `default(x)`. Texts are format strings (`"{p.name} — {count(x)}"`).
+  A colour, an icon or a fill may be `{c ? 'a' : 'b'}` whose leaves are checked at compile time. `plural`, `trunc`,
+  `initials`, `duration` / `until` and time ticks are not built yet (`rel` and `status_line` are evaluated when drawn).
+- **Widgets:** `list` (virtualised with fixed `row_h`, `empty`, optional thin scroll bar), `repeat` (up to 64 items down a
+  column; items that do not fit whole are left out), `switch`, `avatar` (a person or space, presence badge from the
+  window's own presence, pictures from its caches, so a theme never sees a URL), `input` (writes a param), and on any node
+  `when`, `enabled` and `"set": {"<param>": value}`. A source over several collections takes one `item` template per kind
+  (`"item": {"person": ..., "space": ...}`). `grid`, `bind` and reusable `templates` are not built (lists and `@me` cover
+  Night Chat).
+- **Scopes:** every path and every field a source reads is checked against `data.scopes`; an undeclared scope is a compile
+  error. A sensitive scope (6.1, the "grant" rows) that is declared but not granted reads as absent, and a source that
+  needs one is empty (`denied` renders as `empty`). Built-in layouts are granted what they declare; theme packages get the
+  user's grants from the install sheet (D4).
+- **Actions:** a theme names bus actions with `"action"` / `"args"` (args may be `{expressions}`, read at the click). Only
+  the theme catalogue is allowed (`bus::theme_tier`): navigation and window state are free, `space.favorite*` need
+  `write.spaces`, `call.mute` / `call.video` / `call.hang_up` need `write.calls`, declared in `data.actions`. Actions run
+  only from a click in that frame, with `Origin::Theme` and the built-in guards.

@@ -249,6 +249,9 @@ impl Hub {
         }
     }
 
+    /// Reads the store (the window's theme views, while they are drawn).
+    pub fn read<R>(&self, f: impl FnOnce(&store::Store) -> R) -> R { f(&lock(&self.0.st).store) }
+
     /// The `data.changed` payloads to deliver now (after the frame's work, outside the store's lock).
     pub fn take_events(&self) -> Vec<(String, String)> { std::mem::take(&mut lock(&self.0.st).events) }
 

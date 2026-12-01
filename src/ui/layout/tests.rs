@@ -174,5 +174,5 @@ fn plugin_views_are_leaves_placed_like_components() {
     c.solve(Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 600.0)), &default_env(&c, "messaging", false), &mut out);
     assert!(out.contains(&Placed::View(0, Rect::from_min_max(pos2(800.0, 40.0), pos2(1000.0, 600.0)))));
     let Err(errs) = load(&json.replace("my-plugin/status", "no-slash")) else { panic!("refused") };
-    assert!(errs.iter().any(|e| e.path.ends_with("child.view") && e.msg.contains("<plugin key>/<view id>")), "{errs:?}");
+    assert!(errs.iter().any(|e| e.msg.contains("no view \"no-slash\" in views")), "{errs:?}");
 }

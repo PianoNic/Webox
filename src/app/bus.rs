@@ -81,6 +81,17 @@ impl Act {
     }
 }
 
+/// The actions a theme's widgets may use (docs/data-api.md §5.2): the id, and the write tier it needs (None = free:
+/// navigation and the window's own state). Anything else, such as leaving a space, stays with the built-in UI and its
+/// confirmations.
+pub(crate) fn theme_tier(id: &str) -> Option<(&'static str, Option<&'static str>)> {
+    const FREE: [&str; 15] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
+        "shortcuts.toggle", "space.new", "contacts.open", "space.open", "list.tab", "ui.rail_wide", "panel.toggle", "space.copy_info"];
+    const WRITE: [(&str, &str); 5] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
+        ("call.mute", "write.calls"), ("call.video", "write.calls")];
+    FREE.iter().find(|x| **x == id).map(|x| (*x, None)).or_else(|| WRITE.iter().find(|x| x.0 == id).map(|x| (x.0, Some(x.1))))
+}
+
 #[allow(dead_code)] // state() and state_bits() serve the layout engine (theming phase 4) and theme bindings
 impl App {
     fn call_active(&self) -> bool { self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none()) }
