@@ -5,7 +5,8 @@ impl App {
     pub(crate) fn gif_picker_toggle(&mut self, ctx: &egui::Context) {
         let mut st = take();
         st.open = !st.open;
-        let ext = st.open && self.gif_ext_shown();
+        let ext = st.open && self.gif_extras_on();
+        st.emoji_tab = false;
         st.ext = ext;
         if st.open {
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("emoji-open"), false)); // one popup at a time
@@ -22,12 +23,29 @@ impl App {
         if !self.pickers_tabbed() { if emoji { self.emoji_picker_toggle(ctx) } else { self.gif_picker_toggle(ctx) } return }
         let tab = if emoji { 2 } else { 0 };
         if gif_picker_open() {
-            let shown = self.gif_ext_tab();
-            if shown == Some(tab) || (!emoji && shown == Some(1)) { self.gif_picker_toggle(ctx) } else { self.gif_ext_show_tab(ctx, tab); }
+            let shown = self.picker_tab();
+            if shown == Some(tab) || (!emoji && shown == Some(1)) { self.gif_picker_toggle(ctx) } else { self.picker_show_tab(ctx, tab); }
             return;
         }
         self.gif_picker_toggle(ctx);
-        if emoji { self.gif_ext_show_tab(ctx, tab); }
+        if emoji { self.picker_show_tab(ctx, tab); }
+    }
+
+    /// The tab the open GIF popup shows (0 GIFs, 1 Stickers, 2 Emojis): the plugin's popup, or the standard one in the tabbed
+    /// popout; None while it is closed.
+    pub(crate) fn picker_tab(&self) -> Option<u8> {
+        let (open, ext, emoji) = ST.with(|s| s.try_borrow().map_or((false, false, false), |s| (s.open, s.ext, s.emoji_tab)));
+        if !open { None } else if ext { self.gif_ext_tab() } else { Some(if emoji { 2 } else { 0 }) }
+    }
+
+    /// Switches the open popup to tab `tab` (0 GIFs, 2 Emojis).
+    fn picker_show_tab(&mut self, ctx: &egui::Context, tab: u8) {
+        if ST.with(|s| s.borrow().ext) { self.gif_ext_show_tab(ctx, tab); return }
+        let mut st = take();
+        st.emoji_tab = tab == 2;
+        st.focus = !st.emoji_tab;
+        put(st);
+        if tab == 2 { self.emoji_picker_reset(ctx); }
     }
 
     /// An emoji picked in the plugin popup's "Emojis" tab (the composer inserts it at the caret).

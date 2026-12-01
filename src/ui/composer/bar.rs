@@ -120,7 +120,7 @@ impl App {
             use crate::ui::view::bind::V;
             let has_text = self.drafts.get(id).is_some_and(|d| !d.trim().is_empty());
             let given = crate::ui::view::Given { key: "composer-tools", avatar: None, vals: vec![
-                V::Bool(super::super::gif_picker::gif_picker_open() && self.gif_ext_tab() != Some(2)), V::Bool(self.emoji_picker_open(ctx) || self.gif_ext_tab() == Some(2)), V::Bool(has_text)] };
+                V::Bool(super::super::gif_picker::gif_picker_open() && self.picker_tab() != Some(2)), V::Bool((self.emoji_picker_open(ctx) && !super::super::messages::react_picker_active(ctx)) || self.picker_tab() == Some(2)), V::Bool(has_text)] };
             let w = self.view_size(ui, t, &v, Vec2::new(crect.width() / 2.0, b_size), Some(&given)).map_or(0.0, |s| s.x);
             let r = Rect::from_min_max(pos2(right - w, line_y - b_size / 2.0), pos2(right, line_y + b_size / 2.0));
             self.draw_view(ui, t, &v, r, Some(&given));

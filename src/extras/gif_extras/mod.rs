@@ -9,9 +9,8 @@
 //!   original file the same way, and the picker's "Favorites" sends it again as an image attachment. The image viewer's star
 //!   works for every uploaded picture too; the chat's star chip stays on GIFs.
 //!
-//! A layout with the conversation variant `pickers: tabs` (WebCord) uses this popup's presentation as its one popout for GIFs
-//! and emojis also while the plugin is off: then without the Stickers tab, the Favorites tile and the stars, and the favourites
-//! are not read.
+//! With the conversation variant `pickers: tabs` (WebCord) the popup takes that layout's tabbed-popout look (size, colours,
+//! two-column tiles); the emoji button opens it on its Emojis tab.
 //!
 //! While it is off none of this runs: the picker is the standard GIF picker (src/ui/gif_picker), no star appears,
 //! and the favourites (`favs.rs`, giphy_favorites.json, and the kept uploaded GIFs in gif-favorites/) are neither read nor written -

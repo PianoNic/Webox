@@ -14,7 +14,55 @@ const HAND: &str = "\u{270B}";
 
 enum R { Head(usize, String), Cells(Vec<usize>) }
 
+/// The tabbed popout's frame in `ui`: shadow, surface (`popout.background`), border, and the tab pills (label, selected)
+/// at its top. Returns the index of a clicked pill.
+pub(crate) fn popout_frame(ui: &mut egui::Ui, t: &Th, rect: Rect, tabs: &[(String, bool)]) -> Option<usize> {
+    let p = ui.painter().clone();
+    p.add(egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if t.light { 40 } else { 110 }) }.as_shape(rect, 8.0));
+    p.rect_filled(rect, 8.0, t.c(C::Popout));
+    p.rect_stroke(rect, 8.0, Stroke::new(1.0_f32, t.sep), egui::StrokeKind::Inside);
+    let mut x = rect.left() + 12.0;
+    let mut hit = None;
+    for (i, (label, on)) in tabs.iter().enumerate() {
+        let font = if *on { F::Secondary.semibold() } else { F::Secondary.font() };
+        let tw = p.layout_no_wrap(label.clone(), font.clone(), t.text1).size().x;
+        let tr = Rect::from_min_size(pos2(x, rect.top() + 9.0), Vec2::new(tw + 24.0, 28.0));
+        let resp = ui.interact(tr, egui::Id::new(("popout-tab", i)), Sense::click());
+        if *on { p.rect_filled(tr, 8.0, t.selected); } else if resp.hovered() { p.rect_filled(tr, 8.0, t.hover); }
+        p.text(tr.center(), egui::Align2::CENTER_CENTER, label, font, if *on { t.text1 } else { t.text2 });
+        if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+        if resp.clicked() { hit = Some(i); }
+        x += tr.width() + 4.0;
+    }
+    p.hline((rect.left() + 1.0)..=(rect.right() - 1.0), rect.top() + crate::ui::gif_picker::TABS_HEAD - 4.0, Stroke::new(1.0_f32, t.sep));
+    hit
+}
+
 impl App {
+    /// The emoji picker alone in the tabbed popout (reacting to a message with `pickers: tabs`): its Emojis tab only, above
+    /// `anchor`; Esc, a click elsewhere or a pick closes it.
+    pub(super) fn emoji_popout(&mut self, ui: &mut egui::Ui, anchor: Rect, on_pick: &mut dyn FnMut(&str)) {
+        let ctx = ui.ctx().clone();
+        let open_id = egui::Id::new("emoji-open");
+        if !ctx.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) { return; }
+        let t = self.applied.unwrap_or_else(crate::dark);
+        let rect = crate::ui::gif_picker::tabs_rect(ctx.screen_rect(), anchor);
+        egui::Area::new(egui::Id::new("emoji-popout")).fixed_pos(rect.min).order(egui::Order::Foreground).interactable(true).show(&ctx, |ui| {
+            ui.set_clip_rect(rect.expand(24.0));
+            let _ = ui.allocate_exact_size(rect.size(), Sense::click());
+            popout_frame(ui, &t, rect, &[(crate::trq!("Emojis").into_owned(), true)]);
+        });
+        let mut got: Option<String> = None;
+        self.emoji_picker_rail(ui, Rect::from_min_max(pos2(rect.left(), rect.top() + crate::ui::gif_picker::TABS_HEAD - 6.0), rect.max), &mut |e| got = Some(e.to_string()));
+        let mut close = ctx.input(|i| i.key_pressed(Key::Escape)) || got.is_some();
+        if let Some(pos) = ctx.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None }) {
+            let tones = Rect::from_min_size(pos2(rect.right() - 60.0, rect.top()), Vec2::new(60.0, 300.0)); // the skin-tone chooser may hang out
+            if !rect.contains(pos) && !anchor.contains(pos) && !tones.contains(pos) { close = true; }
+        }
+        if let Some(e) = got { on_pick(&e); }
+        if close { ctx.data_mut(|d| d.insert_temp(open_id, false)); }
+    }
+
     /// Draws the tab in `rect` (inside the popout, which owns Esc and outside clicks); `on_pick` gets the chosen emoji.
     pub(super) fn emoji_picker_rail(&mut self, ui: &mut egui::Ui, rect: Rect, on_pick: &mut dyn FnMut(&str)) {
         let ctx = ui.ctx().clone();
@@ -74,6 +122,8 @@ impl App {
         let mut hovered: Option<usize> = None;
         let mut toggle: Option<usize> = None;
 
+        // Above the popout's frame, also after a click on the frame's tab row brought that one forward.
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("emoji-rail")));
         egui::Area::new(egui::Id::new("emoji-rail")).fixed_pos(rect.min).order(egui::Order::Foreground).interactable(true).show(&ctx, |ui| {
             ui.set_clip_rect(rect);
             let _ = ui.allocate_exact_size(rect.size(), Sense::click());
@@ -190,7 +240,7 @@ impl App {
                 let e = &all[ei];
                 let ch = toned(&e.ch, tone).unwrap_or_else(|| e.ch.clone());
                 let _ = self.icons.emoji(ui, &ch, Rect::from_center_size(pos2(foot.left() + 16.0 + 14.0, foot.center().y), Vec2::splat(28.0)));
-                let label = crate::ui::emoji_autocomplete::shortcode(&e.ch).map_or_else(|| e.name.clone(), |c| format!(":{c}:"));
+                let label = crate::ui::emoji_autocomplete::shortcode(&e.ch).map(|c| format!(":{c}:")).unwrap_or_default(); // e.name is the German CLDR name: not shown
                 crate::ui::chrome::fit_text(&p, foot.left() + 56.0, foot.center().y, &label, F::Body.semibold(), t.text1, foot.width() - 72.0);
             }
         });

@@ -3,6 +3,18 @@ use super::*;
 fn g(w: u32, h: u32) -> Gif { Gif { thumb_w: w, thumb_h: h, ..Default::default() } }
 
 #[test]
+fn tabbed_popout_sits_above_the_button_or_beside_it() {
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(1200.0, 720.0));
+    // The composer's button: above it, its right side 48 pt past the button.
+    let r = tabs_rect(screen, Rect::from_min_size(pos2(1070.0, 664.0), Vec2::splat(32.0)));
+    assert_eq!((r.right(), r.bottom(), r.size()), (1150.0, 650.0, Vec2::new(TABS_W, TABS_H)));
+    // A react button high in the list: to its left, inside the window, not over it.
+    let a = Rect::from_min_size(pos2(1000.0, 200.0), Vec2::splat(24.0));
+    let r = tabs_rect(screen, a);
+    assert!(r.right() <= a.left() && r.top() >= 8.0 && r.bottom() <= 712.0, "{r:?}");
+}
+
+#[test]
 fn masonry_fills_the_shortest_of_three_columns() {
     let (r, total) = masonry(&[g(200, 200), g(200, 100), g(200, 150), g(200, 100), g(200, 100)], 100.0, 3);
     assert_eq!(r[0].min, pos2(0.0, 0.0));
