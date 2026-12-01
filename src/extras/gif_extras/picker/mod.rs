@@ -36,8 +36,6 @@ pub(super) enum View { #[default] Home, Trending, Search, Favorites }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Tile { Favs, Trending, Cat(usize) }
 pub(super) fn home_tiles(ncats: usize) -> Vec<Tile> { let mut v = vec![Tile::Favs, Tile::Trending]; v.extend((0..ncats).map(Tile::Cat)); v }
-/// The tiles without the favourites (the tabbed popout while the plugin is off).
-fn home_tiles_of(ncats: usize, favs: bool) -> Vec<Tile> { let mut v = home_tiles(ncats); if !favs { v.retain(|t| *t != Tile::Favs) } v }
 
 #[derive(Default)]
 pub(super) struct State {
@@ -76,9 +74,8 @@ impl Plugin {
     /// Draws the popup in `rect` (the core picker's), or in its own smaller place when `compact`.
     pub(super) fn picker_draw(&mut self, app: &mut App, ui: &mut egui::Ui, t: &Th, rect: Rect, anchor: Rect, space: &str, compact: bool) -> PopupOut {
         let ctx = ui.ctx().clone();
-        // `tabs`: the layout's tabbed popout (its own size and the theme's colours); `full`: the plugin is on (stickers,
-        // favourites, stars), else the popout is only the layout's presentation.
-        let (tabs, full) = (app.pickers_tabbed(), app.gif_extras_on());
+        // `tabs`: the layout's tabbed popout (conversation variant `pickers: tabs`): its size and the theme's colours.
+        let tabs = app.pickers_tabbed();
         let geo = if tabs { layout::geo_tabs(layout::tabs_rect(ctx.screen_rect(), anchor)) }
             else { layout::geo(if compact { layout::compact_rect(ctx.screen_rect(), anchor) } else { rect }, compact) };
         let rect = geo.rect;
@@ -92,9 +89,8 @@ impl Plugin {
         }
         let (radius, search_h) = if tabs { (8.0, layout::TABS_SEARCH_H) } else { (6.0, 28.0) };
         let mut out = PopupOut::default();
-        // The favourites (loaded on first use) for the stars and the home tile; not touched while the plugin is off.
-        if full { self.favs(app); }
-        if !full && self.picker.tab == Tab::Stickers { self.picker.tab = Tab::Gifs; }
+        // The favourites (loaded on first use) for the stars and the home tile.
+        self.favs(app);
 
         // Answers of the worker threads.
         let mut events = vec![];
@@ -179,7 +175,6 @@ impl Plugin {
             // Tabs: GIFs | Stickers | Emojis (28 pt pills, the selected one filled). Labels are Webox's own (not in the pack).
             let mut x = rect.left() + PAD;
             for (tab, label) in [(Tab::Gifs, crate::trq!("GIFs")), (Tab::Stickers, crate::trq!("Stickers")), (Tab::Emojis, crate::trq!("Emojis"))] {
-                if tab == Tab::Stickers && !full { continue } // stickers come with the plugin
                 let on = st.tab == tab;
                 let font = if on { F::Secondary.semibold() } else { F::Secondary.font() };
                 let tw = p.layout_no_wrap(label.to_string(), font.clone(), pal.text).size().x;
@@ -236,7 +231,7 @@ impl Plugin {
             if st.view == View::Home {
                 // Home screen: tiles (looping thumbnail darkened behind a bold centred label).
                 let cats: &[Category] = st.cats.as_deref().unwrap_or(&[]);
-                let tl = home_tiles_of(cats.len(), full);
+                let tl = home_tiles(cats.len());
                 let mut gui = ui.new_child(egui::UiBuilder::new().max_rect(grid));
                 gui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
                 crate::ui::widgets::vscroll().id_salt(("gif-home-scroll", sticker)).auto_shrink([false; 2]).show_viewport(&mut gui, |ui, vp| {
@@ -324,7 +319,7 @@ impl Plugin {
                         if resp.hovered() || st.sel == Some(i) { ui.painter().rect_stroke(r, radius, Stroke::new(2.0_f32, pal.focus), egui::StrokeKind::Inside); }
                         // Favourite star: shown while the tile is hovered (and always on saved ones), filled when saved. Drawn after the tile so it wins the click.
                         let is_fav = favs.contains(&g.id, sticker);
-                        if full && (resp.hovered() || is_fav || ui.rect_contains_pointer(r)) {
+                        if resp.hovered() || is_fav || ui.rect_contains_pointer(r) {
                             let sr = Rect::from_min_size(pos2(r.right() - 28.0, r.top() + 4.0), Vec2::splat(24.0));
                             let sresp = ui.interact(sr, egui::Id::new(("gif-star", &g.id)), Sense::click());
                             ui.painter().circle_filled(sr.center(), 12.0, Color32::from_black_alpha(if sresp.hovered() { 190 } else { 140 }));

@@ -78,16 +78,12 @@ impl App {
     /// Whether the layout asks for one tabbed popout for GIFs, stickers and emojis (`conversation` variant `pickers: tabs`).
     pub(crate) fn pickers_tabbed(&self) -> bool { self.layout.variant(crate::ui::layout::Component::Conversation, "pickers") == "tabs" }
 
-    /// Whether the GIF button opens the extended popup: the plugin is on, or the layout wants the tabbed popout (which is the
-    /// extended popup's presentation; without the plugin it has no stickers, favourites or stars).
-    pub(crate) fn gif_ext_shown(&self) -> bool { self.gif_extras_on() || self.pickers_tabbed() }
-
-    pub(super) fn gif_ext_open(&mut self, ctx: &egui::Context) -> bool { let on = self.gif_ext_shown(); dispatch(on, |e| e.open(self, ctx)).is_some() }
-    pub(super) fn gif_ext_popup(&mut self, ui: &mut egui::Ui, t: &Th, rect: Rect, anchor: Rect, space: &str) -> Option<PopupOut> { let on = self.gif_ext_shown(); dispatch(on, |e| e.popup(self, ui, t, rect, anchor, space)) }
-    pub(super) fn gif_ext_show_tab(&mut self, ctx: &egui::Context, tab: u8) -> bool { let on = self.gif_ext_shown(); dispatch(on, |e| e.show_tab(self, ctx, tab)).unwrap_or(false) }
-    /// The tab the open extended popup shows (None: it is not open).
-    pub(crate) fn gif_ext_tab(&self) -> Option<u8> {
-        if !super::gif_picker_open() || !self.gif_ext_shown() { return None }
+    pub(super) fn gif_ext_open(&mut self, ctx: &egui::Context) -> bool { let on = self.gif_extras_on(); dispatch(on, |e| e.open(self, ctx)).is_some() }
+    pub(super) fn gif_ext_popup(&mut self, ui: &mut egui::Ui, t: &Th, rect: Rect, anchor: Rect, space: &str) -> Option<PopupOut> { let on = self.gif_extras_on(); dispatch(on, |e| e.popup(self, ui, t, rect, anchor, space)) }
+    pub(super) fn gif_ext_show_tab(&mut self, ctx: &egui::Context, tab: u8) -> bool { let on = self.gif_extras_on(); dispatch(on, |e| e.show_tab(self, ctx, tab)).unwrap_or(false) }
+    /// The tab the plugin's popup shows (0 GIFs, 1 Stickers, 2 Emojis).
+    pub(super) fn gif_ext_tab(&self) -> Option<u8> {
+        if !self.gif_extras_on() { return None }
         EXT.with(|r| r.borrow().as_ref().and_then(|r| r.ext.as_ref().map(|e| e.tab())))
     }
 

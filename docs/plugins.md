@@ -1325,9 +1325,10 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   `replies`: `quote`, `line` (with cozy rows, a reply's quote as one line above it). `reactions`: `chips` (round chips,
   emoji | count), `pills` (24 pt pills with radius 8, the emoji, the count and the reactor's picture when one person reacted,
   then a round "add reaction" button; colours `message_list.reaction.*`). `pickers`: `separate` (the emoji picker and the
-  GIF picker each in their own popup), `tabs` (one popout with the tabs GIFs, Stickers and Emojis that the GIF and emoji
-  buttons open on their tab: a start page of category tiles, two-column results, and the emojis with a category rail,
-  collapsible sections and the hovered emoji's shortcode; Stickers and Favorites only while the GIF Extras plugin is on;
+  GIF picker each in their own popup), `tabs` (one popout that the GIF and emoji buttons open on their tab: GIFs and
+  Emojis, the GIFs tab the standard picker's search and results in two columns; with the GIF Extras plugin on, that
+  plugin's popup in the same look, with Stickers and its start page of tiles. The Emojis tab has a category rail,
+  collapsible sections and the hovered emoji's shortcode; reacting to a message opens the popout with only that tab;
   colours `popout.*`).
 - Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below). Values: `conversation.width.min`,
   `icon_button.size`, `icon_button.icon`, `icon_button.gap`.

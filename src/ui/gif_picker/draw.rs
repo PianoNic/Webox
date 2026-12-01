@@ -20,6 +20,11 @@ impl App {
                         "empty" => { self.gif_show(&mut st, "xyzzy"); st.focus = false; }
                         "error" => { st.query = "cat".into(); st.gifs.clear(); st.error = Some(FetchError::Network); st.focus = false; }
                         "search" => { self.gif_show(&mut st, "wow"); st.focus = false; }
+                        // The tabbed popout's Emojis tab, with a few recents (not saved).
+                        "emoji" if self.pickers_tabbed() => {
+                            self.settings["emoji_recents"] = json!(["😂", "🔥", "👍", "❤️", "🎉", "👀", "🤔", "😭", "🙏", "✅", "😅", "🚀"]);
+                            st.emoji_tab = true; st.focus = false; self.emoji_picker_reset(&ctx);
+                        }
                         _ => { st.focus = false; }
                     }
                 }
@@ -28,7 +33,7 @@ impl App {
         if !st.open { put(st); return }
 
         // The plugin's popup: the switch is read every frame, so turning the plugin off (or on) closes the open popup.
-        let ext_on = self.gif_ext_shown();
+        let ext_on = self.gif_extras_on();
         if st.ext != ext_on { st.open = false; st.ext = false; put(st); return }
         if st.ext {
             put(st);
@@ -53,10 +58,7 @@ impl App {
             return;
         }
 
-        let dark = t.text1 == hex(0xF7F7F7);
-        let pal = pal(dark);
-
-        // Answers of the worker threads.
+        // Answers of the worker threads (both presentations).
         let mut events = vec![];
         if let Some(rx) = &st.rx { while let Ok(e) = rx.try_recv() { events.push(e) } }
         for e in events {
@@ -79,6 +81,10 @@ impl App {
             }
         }
         st.thumbs.budget();
+        // The layout's tabbed popout (tabbed.rs).
+        if self.pickers_tabbed() { return self.gif_tabbed(ui, t, anchor, space, st, now); }
+        let dark = t.text1 == hex(0xF7F7F7);
+        let pal = pal(dark);
 
         // Search-as-you-type (300 ms): any text = search results, an emptied field = back to trending.
         if let Some(q) = st.debounce.due(now) { let q = q.trim().to_string(); self.gif_show(&mut st, &q); }

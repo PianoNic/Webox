@@ -99,6 +99,7 @@ $Scenes = [ordered]@{
     'night_chat_gif'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = '1' }
     'night_chat_gif_extras' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'home-favs'; WEBOX_SHOT_GIF_EXTRAS = '1' }
     'night_chat_gif_search' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'search' }
+    'night_chat_react_picker' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '700,444'; WEBOX_SHOT_REACT_PICKER = '1' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample
