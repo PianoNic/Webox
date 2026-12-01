@@ -22,6 +22,23 @@ pub fn reconnect_after_close(code: u16, reason: &str) -> bool {
     !matches!((code, reason.to_ascii_lowercase().as_str()), (4000, "replaced") | (4001, _) | (1003, _))
 }
 
+/// Webox: reconnect on a confirmed miss (official reconnects on stuck sockets, never re-registers). The chat check
+/// (cloud/chat_watch.rs) asks the socket of session `gen` to reconnect, like the official "We seem to be connected, but stuck.
+/// Trying to reconnect..." path (FUN_186940353): no device-registration PUT, the same socket thread closes and reconnects, so
+/// two sockets never run side by side. Once the new one is online it catches up from `since` (the official
+/// StateCatchupAwaitingMercuryRestored), so nothing sent during the gap is lost.
+static RECONNECT: std::sync::Mutex<Option<(u64, i64)>> = std::sync::Mutex::new(None);
+pub(super) fn reconnect(gen: u64, since: i64) { if let Ok(mut r) = RECONNECT.lock() { *r = Some((gen, since)); } }
+fn take_reconnect(gen: u64) -> Option<i64> {
+    let mut r = RECONNECT.lock().ok()?;
+    match *r { Some((g, since)) if g == gen => { *r = None; Some(since) } _ => None }
+}
+/// Where the next socket catches up from once it is online: a requested reconnect's `since`, else the moment a socket that
+/// was up went down, else the earlier point (`prev`).
+fn catchup_from(forced: Option<i64>, was_online: bool, prev: Option<i64>, now_ms: i64) -> Option<i64> {
+    forced.or(if was_online { Some(now_ms) } else { prev })
+}
+
 /// The real-time socket: authorises, acknowledges every event, forwards key-service answers and activities, pings on a fixed
 /// schedule with a pong timeout and reconnects with back-off. Ends when the session that started it is replaced (sign-out,
 /// new sign-in) so two sockets of one device never fight each other (which the service answers with close 4000 "replaced").
@@ -51,8 +68,16 @@ pub(super) fn mercury(ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<Strin
                 let mut last_pong = Instant::now();
                 let mut ping: Option<(String, Instant)> = None;
                 let mut online = false;
+                let mut forced = None;
                 loop {
                     if !session_current(gen) { let _ = sock.close(None); let _ = sock.flush(); return }
+                    if let Some(since) = take_reconnect(gen) {
+                        dbg_conn("mercury: connected but stuck (chat events missed), reconnecting");
+                        let _ = sock.close(Some(tungstenite::protocol::CloseFrame { code: CloseCode::Normal, reason: "Stuck".into() }));
+                        let _ = sock.flush();
+                        forced = Some(since);
+                        break;
+                    }
                     match sock.read() {
                         Ok(M::Text(t)) => if handle(&t, &mut sock, &jobs, &kms, &out, &mut ping, &mut last_pong, &mut online, down_since) == Flow::Stop { return },
                         Ok(M::Binary(b)) => if let Ok(t) = std::str::from_utf8(&b) {
@@ -81,8 +106,8 @@ pub(super) fn mercury(ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<Strin
                         _ => {}
                     }
                 }
-                // This socket was up: the next one catches up from here.
-                if online { down_since = Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)); }
+                // This socket was up: the next one catches up from here (or from the requested point).
+                down_since = catchup_from(forced, online, down_since, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0));
             }
         }
         if let Some((code, reason)) = &close {
@@ -214,6 +239,31 @@ mod tests {
         for (got, wake) in &lat { assert!(*got < Duration::from_millis(50) && *wake < Duration::from_millis(50), "latency {lat:?}"); }
         assert!(jobs_rx.try_recv().is_err(), "nothing waits for the job loop");
         assert!(!sock.get_ref().0.is_empty(), "every event is acknowledged");
+    }
+
+    #[test]
+    fn a_reconnect_catches_up_from_its_since_once_the_new_socket_is_online() {
+        // Only the asking session's socket takes the request, once.
+        reconnect(7, 1_000);
+        assert_eq!(take_reconnect(6), None);
+        assert_eq!(take_reconnect(7), Some(1_000));
+        assert_eq!(take_reconnect(7), None);
+        // The requested point wins over the moment the stuck socket went down.
+        assert_eq!(catchup_from(Some(1_000), true, None, 9_000), Some(1_000));
+        assert_eq!(catchup_from(None, true, None, 9_000), Some(9_000));
+        assert_eq!(catchup_from(None, false, Some(5), 9_000), Some(5));
+        // The new socket: no catch-up before it is online, one from `since` when it is.
+        let (jobs, jobs_rx) = channel::<Job>();
+        let (kms, _k) = channel::<String>();
+        let (out, _o) = channel::<Resp>();
+        let mut sock = tungstenite::WebSocket::from_raw_socket(Fake(vec![]), tungstenite::protocol::Role::Client, None);
+        let (mut ping, mut pong, mut online) = (None, Instant::now(), false);
+        assert!(jobs_rx.try_recv().is_err());
+        let frame = json!({"id": "r", "type": "event", "data": {"eventType": "mercury.registration_status"}}).to_string();
+        assert!(handle(&frame, &mut sock, &jobs, &kms, &out, &mut ping, &mut pong, &mut online, Some(1_000)) == Flow::Go);
+        assert!(online);
+        assert!(matches!(jobs_rx.try_recv(), Ok(Job::Catchup(1_000))));
+        assert!(jobs_rx.try_recv().is_err(), "one catch-up");
     }
 
     #[test]
