@@ -26,8 +26,6 @@ pub(crate) enum Component {
     Header, Rail, SpaceList, Conversation, SettingsNav, SettingsPage, Page,
     /// Parts of the conversation composite (contract `conversation@1`).
     ChatHeader, SpaceTabs, MessageList, Composer,
-    /// Night Chat's views (ui/night_views.rs).
-    ContactsView, ActiveNow,
 }
 
 /// How much a layout must offer a component.
@@ -63,7 +61,7 @@ pub(crate) struct Spec {
     pub parts: &'static [&'static str],
 }
 
-const SPECS: [Spec; 13] = [
+const SPECS: [Spec; 11] = [
     Spec { id: "header", version: 1, need: Need::Required, min: [560.0, 32.0], reads: &["call.active", "unread.count"],
         emits: &["nav.back", "nav.forward", "search.open", "space.new"], slots: &["actions"], variants: &[],
         parts: &["search", "avatar", "device_button"] },
@@ -72,8 +70,8 @@ const SPECS: [Spec; 13] = [
         variants: &[("orientation", &["vertical"]), ("labels", &["when_wide", "never", "always"]), ("source", &["pages", "teams_and_spaces"])],
         parts: &["item", "item.badge"] },
     Spec { id: "space_list", version: 1, need: Need::RequiredReachable, min: [220.0, 200.0], reads: &["space.selected", "unread.count"],
-        emits: &["space.open", "space.favorite", "space.new", "list.tab"], slots: &["top", "row.trailing"],
-        variants: &[("row", &["two_line", "one_line"]), ("footer", &["none", "self_panel"])], parts: &["row", "row.avatar", "row.unread", "self_panel"] },
+        emits: &["space.open", "space.favorite", "space.new", "list.tab"], slots: &["top", "row.trailing", "footer", "row"],
+        variants: &[("row", &["two_line", "one_line"])], parts: &["row", "row.avatar", "row.unread"] },
     Spec { id: "conversation", version: 1, need: Need::Required, min: [420.0, 300.0],
         reads: &["space.selected", "space.selected.direct", "space.selected.closed", "call.active"],
         emits: &["space.favorite", "call.start", "call.hang_up"], slots: &[], variants: &[("header", &["banner", "bar"]), ("messages", &["flat", "cozy"])],
@@ -92,16 +90,12 @@ const SPECS: [Spec; 13] = [
         emits: &["space.open"], slots: &["hover_bar"], variants: &[], parts: &["row", "bubble", "jump_button"] },
     Spec { id: "composer", version: 1, need: Need::PartOf(Component::Conversation), min: [300.0, 60.0], reads: &["space.selected.closed"],
         emits: &["composer.command"], slots: &["toolbar"], variants: &[], parts: &["toolbar", "send", "popup"] },
-    Spec { id: "contacts_view", version: 1, need: Need::Optional, min: [420.0, 300.0], reads: &["nav.page"],
-        emits: &["space.new", "space.open"], slots: &[], variants: &[], parts: &["tab", "search", "row", "row.button"] },
-    Spec { id: "active_now", version: 1, need: Need::Optional, min: [240.0, 200.0], reads: &["call.active"],
-        emits: &["call.join"], slots: &[], variants: &[], parts: &["card", "join_button"] },
 ];
 
 impl Component {
-    pub(crate) const ALL: [Component; 13] = [Component::Header, Component::Rail, Component::SpaceList, Component::Conversation,
+    pub(crate) const ALL: [Component; 11] = [Component::Header, Component::Rail, Component::SpaceList, Component::Conversation,
         Component::SettingsNav, Component::SettingsPage, Component::Page, Component::ChatHeader, Component::SpaceTabs,
-        Component::MessageList, Component::Composer, Component::ContactsView, Component::ActiveNow];
+        Component::MessageList, Component::Composer];
     /// The component's contract.
     pub(crate) fn spec(self) -> &'static Spec { &SPECS[self as usize] }
     pub(crate) fn id(self) -> &'static str { self.spec().id }
@@ -142,8 +136,8 @@ pub(crate) enum Node {
     Switch { on: String, cases: Vec<(String, Node)>, default: Option<Box<Node>> },
     /// A surface card around a child.
     Card { style: String, child: Box<Node> },
-    /// A component.
-    Slot { component: Component, variants: Vec<(String, String)> },
+    /// A component, its variant choices and the views that fill its slots (slot, view name).
+    Slot { component: Component, variants: Vec<(String, String)>, slots: Vec<(String, String)> },
     /// A declarative view (ui/view/): a plugin's, by `<plugin key>/<view id>`.
     View(String),
 }
@@ -166,8 +160,11 @@ pub(crate) fn validate(l: &Layout) -> Result<(), Vec<Error>> {
     let mut found = vec![];
     let mut errs = vec![];
     walk(&l.main, "surfaces.main", &mut |n, path| {
-        if let Node::Slot { component, variants } = n {
+        if let Node::Slot { component, variants, slots } = n {
             found.push(*component);
+            for (k, _) in slots {
+                if !component.spec().slots.contains(&k.as_str()) { errs.push(Error { path: path.into(), msg: format!("{} has no slot \"{k}\" (contract {}@1)", component.id(), component.id()) }) }
+            }
             for (k, v) in variants {
                 match component.variants().iter().find(|(id, _)| id == k) {
                     None => errs.push(Error { path: path.into(), msg: format!("{} has no variant \"{k}\" (contract {}@1)", component.id(), component.id()) }),
@@ -232,8 +229,9 @@ enum CNode {
     Stack { axis: Axis, gap: f32, children: Vec<(CSize, bool, usize)> },
     Switch { on: usize, cases: Vec<(String, usize)>, default: Option<usize> },
     Card { child: usize },
-    /// A component and its variant choices (validated, so the values point into the contract's option lists).
-    Slot { component: Component, variants: Vec<(&'static str, &'static str)> },
+    /// A component and its variant choices (validated, so the values point into the contract's option lists), and the views
+    /// in its slots.
+    Slot { component: Component, variants: Vec<(&'static str, &'static str)>, slots: Vec<(String, String)> },
     /// A view, by its index in `Compiled::views`.
     View(u32),
 }
@@ -305,9 +303,9 @@ impl Compiled {
             }
             Node::Card { child, .. } => CNode::Card { child: self.add(child) },
             Node::View(name) => CNode::View(Self::intern(&mut self.views, name) as u32),
-            Node::Slot { component, variants } => CNode::Slot { component: *component, variants: variants.iter().filter_map(|(k, v)| {
+            Node::Slot { component, variants, slots } => CNode::Slot { component: *component, variants: variants.iter().filter_map(|(k, v)| {
                 component.variants().iter().find(|(id, _)| id == k).and_then(|(id, opts)| opts.iter().find(|o| *o == v).map(|o| (*id, *o)))
-            }).collect() },
+            }).collect(), slots: slots.clone() },
         };
         self.nodes[at] = c;
         at
@@ -317,6 +315,11 @@ impl Compiled {
     pub(crate) fn variant(&self, node: u32, c: Component, variant: &str) -> &'static str {
         let chosen = match self.nodes.get(node as usize) { Some(CNode::Slot { variants, .. }) => variants.iter().find(|(k, _)| *k == variant).map(|x| x.1), _ => None };
         chosen.or_else(|| c.variants().iter().find(|(k, _)| *k == variant).and_then(|(_, o)| o.first().copied())).unwrap_or("")
+    }
+
+    /// The view a placement put into `c`'s slot `slot`, if any.
+    pub(crate) fn slot_view(&self, node: u32, slot: &str) -> Option<&str> {
+        match self.nodes.get(node as usize) { Some(CNode::Slot { slots, .. }) => slots.iter().find(|s| s.0 == slot).map(|s| s.1.as_str()), _ => None }
     }
 
     /// The rects of the visible leaves in draw order, written into `out` (cleared first; its capacity is reused).
@@ -416,14 +419,21 @@ pub(crate) fn load(json: &str) -> Result<(Layout, Compiled), Vec<Error>> {
     // The layout's own views and data (ui/view/). Built-in layouts get the sensitive scopes they declare; theme packages
     // get what the user granted on install.
     let (data, views) = (v.get("data"), v.get("views"));
+    // Views in component slots: (view, component, slot); a list row's view gets the row's values (`row`).
+    let mut in_slots = vec![];
+    walk(&l.main, "", &mut |n, _| if let Node::Slot { component, slots, .. } = n { for (s, view) in slots { in_slots.push((view.clone(), *component, s.clone())) } });
     if data.is_some() || views.is_some() {
         let granted: Vec<String> = data.and_then(|d| d.get("scopes")).and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
-        let set = crate::ui::view::compile_set(data, views, &granted, &|_| vec![])
+        let vars = |name: &str| -> Vec<(String, crate::ui::view::bind::VarDef)> {
+            in_slots.iter().find(|x| x.0 == name && x.1 == Component::SpaceList && x.2 == "row")
+                .map(|_| vec![("row".to_string(), crate::ui::view::bind::VarDef::Host(&crate::ui::view::ROW_FIELDS))]).unwrap_or_default()
+        };
+        let set = crate::ui::view::compile_set(data, views, &granted, &vars)
             .map_err(|e| e.into_iter().map(|e| Error { path: e.path, msg: e.msg }).collect::<Vec<_>>())?;
-        let missing: Vec<Error> = c.views.iter().filter(|n| !n.contains('/') && set.view(n).is_none()).map(|n| Error { path: "surfaces.main".into(), msg: format!("no view \"{n}\" in views") }).collect();
+        let missing: Vec<Error> = c.views.iter().chain(in_slots.iter().map(|x| &x.0)).filter(|n| !n.contains('/') && set.view(n).is_none()).map(|n| Error { path: "surfaces.main".into(), msg: format!("no view \"{n}\" in views") }).collect();
         if !missing.is_empty() { return Err(missing) }
         c.set = Some(std::sync::Arc::new(set));
-    } else if let Some(n) = c.views.iter().find(|n| !n.contains('/')) {
+    } else if let Some(n) = c.views.iter().chain(in_slots.iter().map(|x| &x.0)).find(|n| !n.contains('/')) {
         return Err(vec![Error { path: "surfaces.main".into(), msg: format!("no view \"{n}\" in views") }]);
     }
     Ok((l, c))

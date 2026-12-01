@@ -55,11 +55,6 @@ pub(crate) mod size {
 pub(crate) const ONLINE: Color32 = rgb(0x45A366);
 pub(crate) const IDLE: Color32 = rgb(0xFFC04E);
 pub(crate) const DND: Color32 = rgb(0xDA3E44);
-/// The self panel's fill and its border (#97979f at 4 % over it).
-pub(crate) const PANEL_FILL: Color32 = rgb(0x202024);
-pub(crate) const BORDER_MUTED: Color32 = rgb(0x252529);
-/// A button's hover fill (#97979f at 16 %).
-pub(crate) fn button_hover() -> Color32 { crate::alpha(rgb(0x97979F), 0.16) }
 
 /// The thin scroll bar of the side lists for the scroll areas `ui` shows next: an 8 pt gutter with a 4 pt thumb (#5f606a,
 /// at least 40 long) and no track, shown only while the area is hovered or scrolled.

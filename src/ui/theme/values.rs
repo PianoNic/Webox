@@ -103,6 +103,8 @@ pub(crate) enum Def {
     /// A core token of the active theme.
     #[allow(dead_code)] // the first theme packages refer to core tokens
     Tok(TokenId),
+    /// 0xRRGGBB at an opacity (0 to 1), the same in every theme.
+    Alpha(u32, f32),
 }
 
 registry! {
@@ -148,6 +150,14 @@ registry! {
     SpinnerCursor = "spinner.cursor" => Def::Rgb(0x64B4FA),
     /// The thumb of the thin scroll bar (Night Chat's side lists, views' lists with `"scrollbar": "thin"`).
     ScrollThinHandle = "scroll.thin.handle" => Def::Rgb(0x5F606A),
+    /// Night Chat's self panel under the space list and the empty "Active now" card, and the panel's border.
+    NightPanel = "night.panel.background" => Def::Rgb(0x202024),
+    NightPanelBorder = "night.panel.border" => Def::Rgb(0x252529),
+    /// Night Chat's ghost buttons (self panel) on hover: #97979f at 16 %.
+    NightButtonHover = "night.button.background:hovered" => Def::Alpha(0x97979F, 0.16),
+    /// Night Chat's "Active now" cards.
+    NightCard = "night.card.background" => Def::Rgb(0x242429),
+    NightCardHover = "night.card.background:hovered" => Def::Rgb(0x28282D),
 }
 
 impl Th {
@@ -159,6 +169,7 @@ impl Th {
         match c.default_value() {
             Def::Rgb(v) => crate::hex(v),
             Def::LightDark(l, d) => crate::hex(if self.light { l } else { d }),
+            Def::Alpha(v, a) => crate::alpha(crate::hex(v), a),
             Def::Tok(id) => self.at(id),
         }
     }
@@ -171,7 +182,7 @@ impl C {
     pub(crate) fn fixed(self) -> Color32 {
         let v = COLORS.with(|a| a[self as usize].get());
         if v != 0 { return unpack(v); }
-        match self.default_value() { Def::Rgb(v) => crate::hex(v), _ => { debug_assert!(false, "{} depends on the theme", self.name()); Color32::MAGENTA } }
+        match self.default_value() { Def::Rgb(v) => crate::hex(v), Def::Alpha(v, a) => crate::alpha(crate::hex(v), a), _ => { debug_assert!(false, "{} depends on the theme", self.name()); Color32::MAGENTA } }
     }
 }
 

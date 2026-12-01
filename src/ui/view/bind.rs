@@ -16,7 +16,6 @@ use std::borrow::Cow;
 
 /// A variable an expression can name: an entity of the store, or values the host hands in (field names in order).
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // Host: the values a component hands the view in its slot (Night Chat's rows)
 pub(crate) enum VarDef { Entity(Kind), Host(&'static [&'static str]) }
 
 /// Whether a theme may read a scope.
@@ -64,7 +63,6 @@ pub(crate) enum E {
 
 /// A value while drawing.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)] // Color: a colour a component hands its slot's view (Night Chat's rows)
 pub(crate) enum V<'a> {
     Null, Bool(bool), Num(f64), Str(Cow<'a, str>), Ref(Kind, Cow<'a, str>), Color(Color32), List(usize),
     /// A variable the host provides (a component's row).

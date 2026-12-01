@@ -22,14 +22,14 @@ impl draw::Host for H<'_> {
     fn fire(&mut self, f: &Fire, rect: Rect) { self.fired.push((f.clone(), rect)) }
 }
 
-/// What a component hands a view it draws in one of its slots (a list row): values by the slot's field names, and the
-/// picture for `{"avatar": "{row}"}`.
-pub(crate) struct Given<'a> { pub vals: Vec<V<'a>>, pub avatar: Option<Pic<'a>> }
+/// What a component hands a view it draws in one of its slots (a list row): a key that keeps the egui ids of its rows apart,
+/// values by the slot's field names, and the picture for `{"avatar": "{row}"}`.
+pub(crate) struct Given<'a> { pub key: &'a str, pub vals: Vec<V<'a>>, pub avatar: Option<Pic<'a>> }
 /// A picture drawn as the built-in list draws it.
 pub(crate) struct Pic<'a> { pub name: &'a str, pub space: bool, pub bg: Option<Color32>, pub status: Option<&'a str>, pub photo: Option<egui::TextureId> }
 
-/// What a theme's click does once its arguments are known.
-enum Done { Act(Act), Set(u16, serde_json::Value) }
+/// What a theme's click does once its arguments are known: an action (and the clicked box, where a menu opens).
+enum Done { Act(Act, Rect), Set(u16, serde_json::Value) }
 
 /// The host of a theme's views.
 struct T<'a, 'g> {
@@ -46,11 +46,16 @@ struct T<'a, 'g> {
 
 impl T<'_, '_> {
     fn base(&self) -> usize { usize::from(self.given.is_some()) }
-    fn person(&self, id: &str) -> Option<Person> {
-        if id == self.app.me.id || id == format!("email:{}", self.app.me.email.to_lowercase()) { return Some(self.app.me.clone()) }
+    fn person(&self, id: &str) -> Option<Person> { self.app.person_by_id(id) }
+}
+
+impl App {
+    /// A person by the data model's id (`Person.id`, or `email:<address>`): me, the people list, then space members.
+    pub(crate) fn person_by_id(&self, id: &str) -> Option<Person> {
         let mail = id.strip_prefix("email:");
-        let hit = |p: &&Person| p.id == id || mail.is_some_and(|m| p.email.eq_ignore_ascii_case(m));
-        self.app.people.iter().find(hit).or_else(|| self.app.spaces.iter().flat_map(|s| s.participants.iter()).find(hit)).cloned()
+        let hit = |p: &&Person| (!p.id.is_empty() && p.id == id) || mail.is_some_and(|m| p.email.eq_ignore_ascii_case(m));
+        std::iter::once(&self.me).find(hit).or_else(|| self.people.iter().find(hit))
+            .or_else(|| self.spaces.iter().flat_map(|s| s.participants.iter()).find(hit)).cloned()
     }
 }
 
@@ -82,17 +87,17 @@ impl Env for T<'_, '_> {
 
 impl draw::Host for T<'_, '_> {
     fn icon(&mut self, ui: &egui::Ui, name: &'static str, r: Rect, c: Color32) { self.app.icons.paint(ui, name, r, c) }
-    fn fire(&mut self, f: &Fire, _rect: Rect) {
+    fn fire(&mut self, f: &Fire, rect: Rect) {
         // Arguments are read now: the item the click was on is still the list's variable.
         let val = |a: &Arg, me: &Self| match a { Arg::Lit(v) => v.clone(), Arg::E(e) => match super::bind::eval(e, me) {
             V::Null | V::Host(_) | V::Color(_) => serde_json::Value::Null, V::Bool(b) => b.into(), V::Num(n) => n.into(), V::List(n) => n.into(),
             V::Str(s) | V::Ref(_, s) => s.into_owned().into() } };
         match f {
-            Fire::Host(a) => self.done.push(Done::Act(a.clone())),
+            Fire::Host(a) => self.done.push(Done::Act(a.clone(), rect)),
             Fire::Bound { id, args } => {
                 let args: serde_json::Map<String, serde_json::Value> = args.iter().map(|(k, a)| (k.clone(), val(a, self))).collect();
                 match Act::parse(id, &serde_json::Value::Object(args)) {
-                    Some(a) => self.done.push(Done::Act(a)),
+                    Some(a) => self.done.push(Done::Act(a, rect)),
                     None => self.app.plugin_log.push(format!("theme action {id}: missing arguments")),
                 }
             }
@@ -151,16 +156,21 @@ impl App {
         let Some(node) = set.view(name) else { return false };
         let hub = self.plugins.hub.clone();
         let mut rt = std::mem::take(&mut self.layout.rt);
+        let salt = egui::Id::new(("view", name, given.map_or("", |g| g.key)));
         let done = hub.read(|store| {
             rt.refresh(&set.data, store, crate::ui::chrome::now_ms());
             let mut h = T { app: self, t, store, rt: &mut rt, given, items: vec![], done: vec![], params: Default::default() };
-            draw::show(ui, t, rect, node, egui::Id::new(("view", name)), &mut h);
+            draw::show(ui, t, rect, node, salt, &mut h);
             h.done
         });
         for d in done {
             match d {
-                // Only from a click in this frame (the gesture rule of docs/data-api.md §5.2), through the same guards.
-                Done::Act(a) => { let _ = self.dispatch(a, Origin::Theme, ui.ctx()); }
+                // Only from a click in this frame (the gesture rule of docs/data-api.md §5.2), through the same guards; a
+                // menu opens at the clicked box.
+                Done::Act(a, at) => {
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("view-anchor"), at));
+                    let _ = self.dispatch(a, Origin::Theme, ui.ctx());
+                }
                 Done::Set(i, v) => rt.set_param(i as usize, v),
             }
         }
@@ -190,7 +200,7 @@ impl App {
             else if near(r.left(), a.left()) && r.right() < a.right() - 0.5 { if !center { side(egui::SidePanel::left(id)).show(ctx, |ui| body(ui)); } }
             else if near(r.top(), a.top()) && r.bottom() < a.bottom() - 0.5 { if !center { bar(egui::TopBottomPanel::top(id)).show(ctx, |ui| body(ui)); } }
             else if near(r.bottom(), a.bottom()) && r.top() > a.top() + 0.5 { if !center { bar(egui::TopBottomPanel::bottom(id)).show(ctx, |ui| body(ui)); } }
-            else if center { egui::CentralPanel::default().frame(frame).show(ctx, |ui| body(ui)); }
+            else if center && near(r.left(), a.left()) && near(r.right(), a.right()) { egui::CentralPanel::default().frame(frame).show(ctx, |ui| body(ui)); }
         }
     }
 }
