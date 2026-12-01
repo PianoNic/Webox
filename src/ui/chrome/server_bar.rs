@@ -1,7 +1,8 @@
 //! The server bar: the rail variant `source: teams_and_spaces` (docs/data-api.md §9, Night Chat). Instead of the pages it
 //! shows a home button (Messaging), the teams as coloured icons (a team works like a folder: picking it filters the space
-//! list to its spaces), the favourite spaces outside teams, and "Create a space"; the other pages and Settings sit at the
-//! bottom so every page stays reachable. Every click goes through the action bus or the same calls as the page rail.
+//! list to its spaces) and "Create a space", like the reference app's server list: no direct chats or favourites (they are
+//! in the space list) and no page buttons (Contacts, Calling and Meetings top the space list, Settings is in the self panel).
+//! Every click goes through the action bus or the same calls as the page rail.
 //!
 //! Look: 40 pt icons on a 48 pt pitch, 4 pt from the top and 8 from the bottom, all of them one fixed rounded square (radius
 //! 12); a 32 x 1 separator under the home button with the 8 pt gap on both sides; a pill on the bar's left edge, 4 pt visible
@@ -14,7 +15,7 @@ const GAP: f32 = PITCH - ICON;
 const RADIUS: f32 = 12.0;
 
 /// What one server-bar item shows.
-enum Face<'a> { Glyph(&'static str), Initials(&'a str, Color32), Space(&'a Space) }
+enum Face<'a> { Glyph(&'static str), Initials(&'a str, Color32) }
 
 impl App {
     pub(crate) fn server_bar(&mut self, ctx: &egui::Context, t: &Th, width: f32, right: bool) {
@@ -22,21 +23,10 @@ impl App {
             .show_separator_line(false).frame(egui::Frame::NONE).show(ctx, |ui| {
             let area = ui.max_rect();
             let cx = area.center().x;
-            // Bottom group first (it must always fit): Meetings, Calling, Contacts, Settings.
-            let bottom: [(Tab, &str, &str); 4] = [(Tab::Meetings, "calendar-month-filled", "Meetings"), (Tab::Calling, "handset-filled", "Calling"),
-                (Tab::Contacts, "contacts-filled", "Contacts"), (Tab::Settings, "settings-regular", "Settings")];
-            let mut by = area.bottom() - GAP - ICON / 2.0;
-            for (tab, icon, label) in bottom.iter().rev() {
-                let sel = self.tab == *tab;
-                if self.bar_item(ui, t, pos2(cx, by), Face::Glyph(icon), sel, false, tr(label), ("sb-page", *label)).clicked() { self.act(Act::Tab(*tab), ctx) }
-                by -= PITCH;
-            }
-            let limit = by - PITCH / 2.0;
+            let limit = area.bottom() - GAP;
             let mut y = area.top() + 4.0 + ICON / 2.0;
             // Home: Messaging without a team.
-            // Home is selected on Messaging unless the open space has its own item below (a favourite outside teams).
-            let open_fav = self.selected.as_deref().is_some_and(|id| self.spaces.iter().any(|s| s.id == id && s.favorite && s.team.is_empty()));
-            let home = self.tab == Tab::Messaging && self.team_sel.is_none() && !open_fav;
+            let home = self.team_sel.is_none();
             let unread_dm = self.spaces.iter().any(|s| s.unread && s.team.is_empty());
             if self.bar_item(ui, t, pos2(cx, y), Face::Glyph("chat-filled"), home, unread_dm, tr("Messaging"), ("sb-home", "")).clicked() {
                 self.act(Act::Tab(Tab::Messaging), ctx);
@@ -44,7 +34,7 @@ impl App {
             y += ICON / 2.0 + GAP;
             ui.painter().rect_filled(Rect::from_min_size(pos2(cx - 16.0, y), Vec2::new(32.0, 1.0)), 1.0, t.sep);
             y += 1.0 + GAP + ICON / 2.0;
-            // Teams, then favourite spaces outside teams; what does not fit above the bottom group is left out.
+            // Teams; what does not fit is left out.
             let teams: Vec<(String, String, Color32)> = self.teams.iter()
                 .map(|tm| (tm.id.clone(), tm.name.clone(), tm.color.map_or(t.avatar, |(r, g, b)| Color32::from_rgb(r, g, b)))).collect();
             for (id, name, colour) in &teams {
@@ -53,15 +43,6 @@ impl App {
                 let unread = self.spaces.iter().any(|s| s.unread && &s.team == id);
                 if self.bar_item(ui, t, pos2(cx, y), Face::Initials(name, *colour), sel, unread, name.clone(), ("sb-team", id.as_str())).clicked() {
                     self.open_team(id);
-                }
-                y += PITCH;
-            }
-            let favs: Vec<Space> = self.spaces.iter().filter(|s| s.favorite && s.team.is_empty() && !s.hidden).cloned().collect();
-            for s in &favs {
-                if y + ICON / 2.0 > limit { break }
-                let sel = self.selected.as_deref() == Some(s.id.as_str()) && self.team_sel.is_none() && self.tab == Tab::Messaging;
-                if self.bar_item(ui, t, pos2(cx, y), Face::Space(s), sel, s.unread, s.title.clone(), ("sb-space", s.id.as_str())).clicked() {
-                    self.act(Act::SpaceOpen(s.id.clone()), ctx);
                 }
                 y += PITCH;
             }
@@ -96,16 +77,6 @@ impl App {
             Face::Initials(name, colour) => {
                 p.rect_filled(r, RADIUS, colour);
                 p.text(c, egui::Align2::CENTER_CENTER, name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase(), F::Body.semibold(), Color32::WHITE);
-            }
-            Face::Space(s) => {
-                let photo = self.direct_person(s).and_then(|pp| self.photo_for(ui.ctx(), &pp.id, &pp.email));
-                match photo {
-                    Some(tex) => { egui::Image::new((tex, r.size())).corner_radius(RADIUS).paint_at(ui, r); }
-                    None => {
-                        p.rect_filled(r, RADIUS, t.avatar);
-                        p.text(c, egui::Align2::CENTER_CENTER, crate::ui::widgets::initials(&s.title, !s.direct), F::Body.semibold(), t.avatar_text);
-                    }
-                }
             }
         }
         if hot { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
