@@ -188,3 +188,48 @@ fn lint_cli_exit_codes() {
     assert_eq!(lint_cli(Some(d.join("missing.json").to_str().unwrap())), 2);
     assert_eq!(lint_cli(None), 2);
 }
+
+const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4z"/></svg>"##;
+
+#[test]
+fn icon_overrides_are_checked_and_a_bad_one_keeps_the_built_in_icon() {
+    let d = tmp("icons");
+    std::fs::create_dir_all(d.join("icons")).unwrap();
+    let put = |f: &str, s: &str| std::fs::write(d.join("icons").join(f), s).unwrap();
+    put("good.svg", SVG);
+    put("remote.svg", r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24"><use xlink:href="https://example.com/a.svg#x"/></svg>"##);
+    put("css.svg", r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect fill="url(https://example.com/p)" width="9" height="9"/></svg>"##);
+    put("script.svg", r##"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"##);
+    put("empty.svg", r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>"##);
+    put("broken.svg", "<svg");
+    put("big.svg", &format!("<svg xmlns=\"http://www.w3.org/2000/svg\"><!-- {} --></svg>", "x".repeat(crate::icons::SVG_MAX)));
+    put("icon.png", "not an svg");
+    write_dir(&d, &manifest("dev.example.icons", json!({ "icons": {
+        "chat-filled": "icons/good.svg", "settings-regular": "icons/remote.svg", "search-regular": "icons/css.svg",
+        "plus-regular": "icons/script.svg", "more-regular": "icons/empty.svg", "edit-regular": "icons/broken.svg",
+        "video-regular": "icons/big.svg", "handset-regular": "icons/icon.png", "link-regular": "../outside.svg",
+        "archive-regular": "icons/missing.svg", "no-such-icon-name": "icons/good.svg", "alert-regular": 3 } })));
+    let (p, f) = package::load(&Source::Dir(d));
+    let p = p.expect("bad icons are warnings, the package still applies");
+    assert_eq!(p.icons.iter().map(|i| i.0.as_str()).collect::<Vec<_>>(), ["chat-filled"]);
+    assert!(f.iter().all(|x| !x.error), "{f:?}");
+    for k in ["settings-regular", "search-regular", "plus-regular", "more-regular", "edit-regular", "video-regular", "handset-regular",
+        "link-regular", "archive-regular", "no-such-icon-name", "alert-regular"] {
+        assert!(f.iter().any(|x| x.path == format!("icons.{k}")), "{k}: {f:?}");
+    }
+    // Not an object: an error like every other section.
+    let d = tmp("icons-bad");
+    write_dir(&d, &manifest("dev.example.icons", json!({ "icons": ["x"] })));
+    assert!(package::load(&Source::Dir(d)).1.iter().any(|x| x.error && x.path == "icons"));
+}
+
+#[test]
+fn bundled_fonts_cover_regular_semibold_and_bold() {
+    let d = tmp("fonts3");
+    std::fs::create_dir_all(d.join("fonts")).unwrap();
+    for f in ["selawk.ttf", "selawksb.ttf"] { std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts").join(f), d.join("fonts").join(f)).unwrap(); }
+    write_dir(&d, &manifest("dev.example.fonts", json!({ "fonts": { "body": "fonts/selawk.ttf", "semibold": "fonts/selawksb.ttf", "bold": "fonts/selawksb.ttf" } })));
+    let (p, f) = package::load(&Source::Dir(d));
+    assert!(f.is_empty(), "{f:?}");
+    assert!(p.unwrap().fonts.iter().all(Option::is_some));
+}

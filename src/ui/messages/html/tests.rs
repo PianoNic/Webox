@@ -40,9 +40,9 @@ fn mentions_use_the_mention_colours() {
 fn nested_formatting() {
     let p = parse("<b>a <i>b</i></b> <u>u</u> <s>s</s> <code>c</code>");
     assert_eq!(p.job.text, "a b u s c");
-    assert!(fmt_of(&p, "a").font_id.family == egui::FontFamily::Name("semibold".into()));
+    assert!(fmt_of(&p, "a").font_id.family == egui::FontFamily::Name("bold".into()));
     let b = fmt_of(&p, "b");
-    assert!(b.italics && b.font_id.family == egui::FontFamily::Name("semibold".into()));
+    assert!(b.italics && b.font_id.family == egui::FontFamily::Name("bold".into()));
     assert!(fmt_of(&p, "u").underline.width > 0.0);
     assert!(fmt_of(&p, "s").strikethrough.width > 0.0);
     assert!(fmt_of(&p, "c").font_id.family == egui::FontFamily::Monospace);
@@ -100,7 +100,7 @@ fn headings_use_qts_scales_and_emoji_grow_with_them() {
         let f = fmt_of(&p, "Titel");
         assert!((f.font_id.size - BODY * k).abs() < 1e-3, "{tag}");
         // h1..h5 are bold, h6 keeps the normal weight.
-        assert_eq!(f.font_id.family == egui::FontFamily::Name("semibold".into()), tag != "h6", "{tag} weight");
+        assert_eq!(f.font_id.family == egui::FontFamily::Name("bold".into()), tag != "h6", "{tag} weight");
         assert_eq!(p.job.text.lines().count(), 2);
         assert!((fmt_of(&p, "text").font_id.size - BODY).abs() < 1e-3);
     }
@@ -130,7 +130,7 @@ fn many_unterminated_tags_stay_text() {
     assert_eq!(parse(&s).job.text, s);
     // Quotes hide a `>` from the `<` before them, not from a later one.
     assert_eq!(parse("a < \" <b>b</b>").job.text, "a < \" b");
-    assert_eq!(fmt_of(&parse("a < \" <b>bold</b>"), "bold").font_id.family, egui::FontFamily::Name("semibold".into()));
+    assert_eq!(fmt_of(&parse("a < \" <b>bold</b>"), "bold").font_id.family, egui::FontFamily::Name("bold".into()));
 }
 
 #[test]
@@ -147,11 +147,11 @@ fn deep_nesting_is_capped() {
     assert_eq!(p.job.text.lines().count(), 100);
     // Formatting below the cap still works.
     let b = parse(&format!("{}<b>fett</b>", "<span>".repeat(10)));
-    assert_eq!(fmt_of(&b, "fett").font_id.family, egui::FontFamily::Name("semibold".into()));
+    assert_eq!(fmt_of(&b, "fett").font_id.family, egui::FontFamily::Name("bold".into()));
     // Closes of the ignored opens beyond the cap don't end the outer element early: 40 nested <b> stay bold to the last close.
     let b = parse(&format!("{}x{}tail{}after", "<b>".repeat(40), "</b>".repeat(39), "</b>"));
-    assert_eq!(fmt_of(&b, "tail").font_id.family, egui::FontFamily::Name("semibold".into()));
-    assert_ne!(fmt_of(&b, "after").font_id.family, egui::FontFamily::Name("semibold".into()));
+    assert_eq!(fmt_of(&b, "tail").font_id.family, egui::FontFamily::Name("bold".into()));
+    assert_ne!(fmt_of(&b, "after").font_id.family, egui::FontFamily::Name("bold".into()));
     let b = parse(&format!("<i>{}{}x{}still{}</i>out", "<span>".repeat(MAX_DEPTH), "<i>".repeat(10), "</i>".repeat(10), "</span>".repeat(MAX_DEPTH)));
     assert!(fmt_of(&b, "still").italics, "the outer <i> is still open");
     assert!(!fmt_of(&b, "out").italics);

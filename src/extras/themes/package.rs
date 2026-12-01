@@ -1,6 +1,6 @@
 //! A theme package (docs/plugins.md, "Themes"): a folder or zip with the manifest `webox-ui.json`, an optional layout
-//! (`webox-ui-layout/1`, checked by the layout validator), core-token and value overrides per mode, and optional bundled fonts
-//! and images. Data only: nothing in it runs. [`load`] checks everything and returns the package only when there is no
+//! (`webox-ui-layout/1`, checked by the layout validator), core-token and value overrides per mode, optional bundled fonts,
+//! images and icon overrides (SVG). Data only: nothing in it runs. [`load`] checks everything and returns the package only when there is no
 //! error; every finding names its file and JSON path, so `webox --lint-ui` and the Themes page show the same list.
 use crate::extras::plugin_repo::index::valid_pkg;
 use crate::ui::theme::values::{self, Value};
@@ -56,9 +56,11 @@ pub struct Package {
     /// The layout file's JSON, validated (compiled again when the theme is applied).
     pub layout: Option<String>,
     pub dark: Mode, pub light: Mode,
-    /// Regular and semibold font files.
-    pub fonts: [Option<Vec<u8>>; 2],
+    /// Regular, semibold and bold font files.
+    pub fonts: [Option<Vec<u8>>; 3],
     pub images: Vec<(String, Image)>,
+    /// Webox icon name -> a bundled SVG drawn in its place (checked by `icons::check_svg`; a bad one is left out with a warning).
+    pub icons: Vec<(String, Vec<u8>)>,
 }
 
 impl Package {
@@ -145,7 +147,7 @@ fn manifest(l: &mut L) -> Option<Package> {
         Err(e) => { l.err(MANIFEST, &crate::trq!("line {{0}} column {{1}}", e.line(), e.column()), e.to_string()); return None }
     };
     let Some(o) = v.as_object() else { l.err(MANIFEST, "", crate::trq!("expected an object")); return None };
-    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "dark", "light", "fonts", "images"]);
+    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "dark", "light", "fonts", "images", "icons"]);
     match o.get("schema").and_then(J::as_str) {
         Some(SCHEMA) => {}
         s => l.err(MANIFEST, "schema", crate::trq!("expected \"{{0}}\", found {{1}}", SCHEMA, s.unwrap_or("nothing"))),
@@ -191,13 +193,13 @@ fn manifest(l: &mut L) -> Option<Package> {
             None => l.err(MANIFEST, k, crate::trq!("expected an object")),
         }
     }
-    let mut fonts = [None, None];
+    let mut fonts = [None, None, None];
     if let Some(f) = o.get("fonts") {
         match f.as_object() {
             None => l.err(MANIFEST, "fonts", crate::trq!("expected an object")),
             Some(f) => {
-                l.known(f, "fonts", &["body", "semibold"]);
-                for (i, k) in ["body", "semibold"].into_iter().enumerate() {
+                l.known(f, "fonts", &["body", "semibold", "bold"]);
+                for (i, k) in ["body", "semibold", "bold"].into_iter().enumerate() {
                     let Some(v) = f.get(k) else { continue };
                     let p = join("fonts", k);
                     match v.as_str() {
@@ -230,5 +232,22 @@ fn manifest(l: &mut L) -> Option<Package> {
             },
         }
     }
-    Some(Package { id, name, version, description: s("description"), authors, layout, dark, light, fonts, images })
+    // Icons: name -> bundled SVG. Any problem with one icon is a warning and the built-in icon stays.
+    let mut icons = vec![];
+    if let Some(f) = o.get("icons") {
+        match f.as_object() {
+            None => l.err(MANIFEST, "icons", crate::trq!("expected an object")),
+            Some(f) => for (k, v) in f {
+                let p = join("icons", k);
+                let Some(rel) = v.as_str() else { l.warn(MANIFEST, &p, crate::trq!("expected a file name; the built-in icon stays")); continue };
+                if !crate::icons::known(k) { l.warn(MANIFEST, &p, crate::trq!("unknown icon name; it is ignored")); continue }
+                if rel.contains("://") || !rel.to_ascii_lowercase().ends_with(".svg") { l.warn(MANIFEST, &p, crate::trq!("expected a bundled .svg file; the built-in icon stays")); continue }
+                match l.src.read(rel, IMAGE_MAX).and_then(|b| crate::icons::check_svg(&b).map(|_| b)) {
+                    Ok(b) => icons.push((k.clone(), b)),
+                    Err(e) => l.warn(MANIFEST, &p, format!("{rel}: {e}; {}", crate::trq!("the built-in icon stays"))),
+                }
+            },
+        }
+    }
+    Some(Package { id, name, version, description: s("description"), authors, layout, dark, light, fonts, images, icons })
 }

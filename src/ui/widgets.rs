@@ -455,6 +455,8 @@ mod overlay_tests {
 }
 
 pub(crate) fn semibold(size: f32) -> FontId { FontId::new(size, egui::FontFamily::Name("semibold".into())) }
+/// Bold markup (`<b>`, `**`): the semibold chain unless a theme package bundles a bold font (main.rs `set_fonts_with`).
+pub(crate) fn bold(size: f32) -> FontId { FontId::new(size, egui::FontFamily::Name("bold".into())) }
 
 /// A flat vertical gradient quad (the window's own background gradient).
 pub(crate) fn vquad(p: &egui::Painter, r: Rect, top: Color32, bottom: Color32) {
