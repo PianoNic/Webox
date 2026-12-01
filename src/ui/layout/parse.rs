@@ -95,7 +95,7 @@ impl P {
     fn node(&mut self, v: &Value, path: &str) -> Option<Node> {
         let o = self.obj(v, path)?;
         if let Some(c) = o.get("slot") {
-            self.known(o, path, &["slot", "variants", "grow", "size"]);
+            self.known(o, path, &["slot", "variants", "slots", "grow", "size"]);
             let Some(component) = c.as_str().and_then(Component::parse) else {
                 self.err(&format!("{path}.slot"), format!("unknown component {c} (known: {})", Component::ALL.map(|c| c.id()).join(", ")));
                 return None;
@@ -109,7 +109,16 @@ impl P {
                     None => self.err(&format!("{path}.variants"), "expected an object".into()),
                 }
             }
-            return Some(Node::Slot { component, variants });
+            let mut slots = vec![];
+            if let Some(vs) = o.get("slots") {
+                match vs.as_object() {
+                    Some(m) => for (k, v) in m {
+                        match v.as_str().filter(|s| !s.is_empty()) { Some(s) => slots.push((k.clone(), s.to_string())), None => self.err(&format!("{path}.slots.{k}"), "expected a view name".into()) }
+                    },
+                    None => self.err(&format!("{path}.slots"), "expected an object".into()),
+                }
+            }
+            return Some(Node::Slot { component, variants, slots });
         }
         if let Some(v) = o.get("view") {
             self.known(o, path, &["view"]);

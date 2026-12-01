@@ -17,6 +17,7 @@ use eframe::egui::{Color32, CornerRadius, Vec2};
 use serde_json::{Map, Value};
 
 mod app;
+pub(crate) use app::{Given, Pic};
 pub(crate) mod bind;
 pub(crate) mod data;
 pub(crate) mod draw;
@@ -35,6 +36,8 @@ const MAX_LEN: f32 = 4096.0;
 const MAX_EVENT: usize = 64;
 /// Most items a `repeat` draws.
 pub(crate) const REPEAT_MAX: usize = 64;
+/// The values `space_list` hands the view in its `row` slot, as `row.<field>` (docs/plugins.md, "Views").
+pub(crate) const ROW_FIELDS: [&str; 10] = ["id", "title", "sub", "sub_color", "selected", "unread", "hovered", "pressed", "draft", "menu"];
 
 /// A finding with the JSON path it is about (`tree.row[1].font`).
 #[derive(Clone, PartialEq, Eq, Debug)]

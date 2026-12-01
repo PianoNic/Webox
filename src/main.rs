@@ -118,6 +118,18 @@ enum Act {
     CallHangUp, CallMute, CallVideo,
     /// Opens or closes a panel of the layout (`panel.toggle`).
     PanelToggle(app::bus::Panel),
+    /// Opens the built-in status menu (`menu.status`).
+    MenuStatus,
+    /// Opens a space's row menu at the widget that asked (`menu.space`).
+    SpaceMenu(String),
+    /// Opens a person's profile card (`profile.open`).
+    ProfileOpen(String),
+    /// Opens the 1:1 conversation with a person, else their profile card (`space.open_direct`).
+    OpenDirect(String),
+    /// Joins the meeting running in a space (`call.join`).
+    CallJoin(String),
+    /// Opens Settings at a page (`settings.open` with `page`).
+    SettingsAt(ui::settings::nav::Page),
 }
 
 struct App {

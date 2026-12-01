@@ -12,15 +12,154 @@
         "messaging": { "split": "row", "id": "main-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
             "when": { "not": { "key": "ui.list_hidden" } },
-            "node": { "card": "list", "child": { "slot": "space_list", "variants": { "footer": "self_panel" } } } },
+            "node": { "card": "list", "child": { "slot": "space_list", "slots": { "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation", "variants": { "header": "bar", "messages": "cozy" } } } } ] },
         "contacts": { "split": "row", "id": "contacts-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
-            "node": { "card": "list", "child": { "slot": "space_list", "variants": { "footer": "self_panel" } } } },
-          { "size": { "min": 420 }, "node": { "card": "content", "child": { "slot": "contacts_view" } } },
-          { "size": { "min": 264, "pref": 264, "max": 264 }, "node": { "card": "content", "child": { "slot": "active_now" } } } ] },
+            "node": { "card": "list", "child": { "slot": "space_list", "slots": { "footer": "self_panel", "row": "dm_row" } } } },
+          { "size": { "min": 420 }, "node": { "card": "content", "child": { "view": "contacts" } } },
+          { "size": { "min": 264, "pref": 264, "max": 264 }, "node": { "card": "content", "child": { "view": "active_now" } } } ] },
         "settings": { "split": "row", "id": "settings-split", "gap": 4, "items": [
           { "size": { "pref": "{settings.nav_width}" }, "node": { "card": "list", "child": { "slot": "settings_nav" } } },
           { "node": { "card": "content", "child": { "slot": "settings_page" } } } ] },
-        "*": { "slot": "page" } } } } } }
+        "*": { "slot": "page" } } } } } },
+
+  "data": {
+    "scopes": ["app", "me.basic", "people.basic", "people.presence", "people.email", "spaces.list", "calls.state"],
+    "actions": ["write.calls"],
+    "params": { "tab": "online", "q": "" },
+    "sources": {
+      "people": "contacts where (($tab == 'online' and presence.online) or $tab == 'all' or ($tab == 'pending' and direct.unread and direct.kind == 'direct')) and (name ~ $q or email ~ $q) sort name",
+      "pending": "spaces where kind == 'direct' and unread and (hidden or not hidden)",
+      "busy": "contacts where presence.in_call; spaces where meeting.active"
+    }
+  },
+
+  "views": {
+    "self_panel": { "row": [
+      { "stack": [
+          { "avatar": "{@me.person}", "size": 32, "presence": true, "anchor": "left", "w": 32, "h": 32, "offset": [4, 0] },
+          { "stack": [
+              { "text": "{@me.person.name}", "font": 16, "weight": "semibold", "color": "text1", "offset": [0, -8] },
+              { "text": "{@me.person | status_line}", "font": "caption", "weight": "semibold", "color": "text2", "offset": [0, 10] } ],
+            "pad": [44, 0, 4, 0] } ],
+        "grow": true, "h": 42, "hover_fill": "night.button.background:hovered", "radius": 4, "action": "menu.status", "tooltip": "{t('Set a status')}" },
+      { "stack": [{ "icon": "{$call.muted ? 'microphone-muted-regular' : 'microphone-regular'}", "size": 20, "color": "{$call.active ? 'text1' : 'text2'}" }],
+        "w": 32, "h": 32, "hover_fill": "night.button.background:hovered", "fade": 0.2, "radius": 8,
+        "action": "call.mute", "enabled": "$call.active", "tooltip": "{t('Mute')}" },
+      { "stack": [{ "icon": "headset-regular", "size": 20, "color": "text1" }],
+        "w": 32, "h": 32, "hover_fill": "night.button.background:hovered", "fade": 0.2, "radius": 8,
+        "action": "settings.open", "args": { "page": "audio" }, "tooltip": "{t('Audio')}" },
+      { "stack": [{ "icon": "settings-regular", "size": 20, "color": "text1" }],
+        "w": 32, "h": 32, "hover_fill": "night.button.background:hovered", "fade": 0.2, "radius": 8,
+        "action": "settings.open", "tooltip": "{t('Settings')}" } ],
+      "gap": 8, "pad": 9, "fill": "night.panel.background", "stroke": [1, "night.panel.border"], "radius": 8 },
+
+    "dm_row": { "stack": [
+      { "stack": [], "fill": "{row.selected or row.pressed ? 'selected' : row.hovered ? 'hover' : 'transparent'}", "radius": 8 },
+      { "avatar": "{row}", "size": 32, "presence": true, "anchor": "left", "w": 32, "h": 32, "offset": [8, 0] },
+      { "row": [
+          { "stack": [
+              { "text": "{row.title}", "font": 16, "weight": "semibold", "when": "row.sub == ''",
+                "color": "{row.selected or row.unread or row.hovered ? 'text1' : 'text2'}" },
+              { "text": "{row.title}", "font": 16, "weight": "semibold", "when": "row.sub != ''", "offset": [0, -7],
+                "color": "{row.selected or row.unread or row.hovered ? 'text1' : 'text2'}" },
+              { "text": "{row.sub}", "font": "caption", "when": "row.sub != ''", "offset": [0, 9], "color": "{row.sub_color}" } ],
+            "grow": true },
+          { "spacer": {}, "w": 6, "when": "row.draft" },
+          { "icon": "draft-indicator-bold", "size": 14, "w": 14, "color": "text2", "when": "row.draft" },
+          { "spacer": {}, "w": 40, "when": "row.hovered or row.selected" },
+          { "spacer": {}, "w": 8, "when": "not (row.hovered or row.selected)" } ],
+        "pad": [52, 0, 0, 0] },
+      { "stack": [], "when": "row.unread", "anchor": "left", "w": 4, "h": 8, "offset": [-9, 0], "fill": "text1", "radius": [0, 4, 4, 0] },
+      { "stack": [{ "icon": "more-regular", "size": 16, "color": "text2", "hover_color": "text1" }],
+        "when": "(row.hovered or row.selected) and row.menu", "anchor": "right", "w": 24, "h": 24, "offset": [-8, 0],
+        "hover_fill": "hover", "radius": 4, "action": "menu.space", "args": { "space": "{row.id}" } } ] },
+
+    "contacts": { "column": [
+      { "row": [
+          { "icon": "people-regular", "size": 20, "color": "text2" },
+          { "spacer": {}, "w": 10 },
+          { "text": "{t('Contacts')}", "font": "subtitle", "weight": "semibold" },
+          { "spacer": {}, "w": 16 },
+          { "separator": "vertical", "h": 24 },
+          { "spacer": {}, "w": 16 },
+          { "stack": [{ "text": "{t('Online')}", "font": "title", "weight": "semibold" }], "h": 32, "pad": [12, 0], "radius": 8,
+            "fill": "{$tab == 'online' ? 'selected' : 'transparent'}", "hover_fill": "{$tab == 'online' ? 'selected' : 'hover'}", "set": { "tab": "online" } },
+          { "spacer": {}, "w": 8 },
+          { "stack": [{ "text": "{t('All')}", "font": "title", "weight": "semibold" }], "h": 32, "pad": [12, 0], "radius": 8,
+            "fill": "{$tab == 'all' ? 'selected' : 'transparent'}", "hover_fill": "{$tab == 'all' ? 'selected' : 'hover'}", "set": { "tab": "all" } },
+          { "spacer": {}, "w": 8 },
+          { "stack": [{ "text": "{t('Pending')}{count(pending) > 0 ? ' ' : ''}{count(pending) > 0 ? count(pending) : ''}", "font": "title", "weight": "semibold" }],
+            "h": 32, "pad": [12, 0], "radius": 8,
+            "fill": "{$tab == 'pending' ? 'selected' : 'transparent'}", "hover_fill": "{$tab == 'pending' ? 'selected' : 'hover'}", "set": { "tab": "pending" } },
+          { "spacer": {} },
+          { "stack": [{ "icon": "plus-regular", "size": 16, "color": "white" }], "w": 28, "h": 28, "circle": true,
+            "fill": "accent", "hover_fill": "link", "action": "space.new", "tooltip": "{t('New message')}" } ],
+        "h": 48, "pad": [20, 0, 20, 0] },
+      { "separator": "horizontal", "h": 0 },
+      { "spacer": {}, "h": 16 },
+      { "row": [
+          { "row": [
+              { "input": "$q", "hint": "{t('Search')}", "font": "body", "grow": true, "h": 20 },
+              { "icon": "search-regular", "size": 16, "color": "text2" } ],
+            "grow": true, "h": 36, "pad": [12, 8, 12, 8], "gap": 16, "fill": "search", "radius": 8 } ],
+        "h": 36, "pad": [20, 0, 20, 0] },
+      { "text": "{($tab == 'all' ? t('All contacts') : $tab == 'pending' ? t('Pending') : t('Online')) | upper} — {count(people)}",
+        "font": "caption", "weight": "semibold", "color": "text2", "h": 38, "pad": [30, 0, 0, 0], "offset": [0, 5] },
+      { "list": "people", "as": "p", "row_h": 62, "grow": true, "pad": [20, 0, 20, 0], "scrollbar": "thin",
+        "empty": { "stack": [{ "text": "{t('Nobody here yet')}", "color": "text2", "halign": "center", "anchor": "top", "h": 120 }] },
+        "item": { "stack": [
+            { "stack": [], "h": 58, "hover_fill": "hover", "radius": 8 },
+            { "separator": "horizontal", "anchor": "top", "h": 0, "pad": [10, 0] },
+            { "row": [
+                { "avatar": "{p}", "size": 32, "presence": true },
+                { "spacer": {}, "w": 12 },
+                { "stack": [
+                    { "text": "{p.name}", "weight": "semibold", "offset": [0, -9] },
+                    { "text": "{p | status_line}", "font": "secondary", "color": "text2", "offset": [0, 10] } ], "grow": true },
+                { "spacer": {}, "w": 10 },
+                { "stack": [{ "icon": "chat-regular", "size": 18, "color": "text2", "hover_color": "text1" }], "w": 36, "h": 36, "circle": true,
+                  "fill": "search", "hover_fill": "selected", "action": "space.open_direct", "args": { "person": "{p.id}" }, "tooltip": "{t('Message')}" },
+                { "spacer": {}, "w": 8 },
+                { "stack": [{ "icon": "more-regular", "size": 18, "color": "text2", "hover_color": "text1" }], "w": 36, "h": 36, "circle": true,
+                  "fill": "search", "hover_fill": "selected", "action": "profile.open", "args": { "person": "{p.id}" }, "tooltip": "{t('More')}" } ],
+              "pad": [10, 0, 10, 0] } ],
+          "action": "profile.open", "args": { "person": "{p.id}" } } } ] },
+
+    "active_now": { "stack": [
+      { "separator": "vertical", "anchor": "left", "offset": [0.5, 0] },
+      { "column": [
+          { "text": "{t('Active now')}", "font": "banner", "weight": "semibold", "h": 24 },
+          { "spacer": {}, "h": 9 },
+          { "repeat": "busy", "as": "a", "gap": 12, "grow": true,
+            "empty": { "column": [ { "column": [
+                { "text": "{t(\"It's quiet for now...\")}", "font": 16, "weight": "semibold", "halign": "center", "h": 22 },
+                { "spacer": {}, "h": 4 },
+                { "text": "{t('When someone is in a call or meeting, it shows here.')}", "font": 14, "color": "text2", "wrap": true, "halign": "center" } ],
+              "pad": 16, "fill": "night.panel.background", "radius": 8 } ] },
+            "item": {
+              "person": { "row": [
+                  { "avatar": "{a}", "size": 32, "presence": true },
+                  { "spacer": {}, "w": 12 },
+                  { "stack": [
+                      { "text": "{a.name}", "font": 16, "weight": "semibold", "offset": [0, -9] },
+                      { "text": "{a.presence.state == 'call' ? t('In a call') : a.presence.state == 'presenting' ? t('Presenting') : t('In a meeting')}",
+                        "font": 14, "color": "text2", "offset": [0, 10] } ], "grow": true } ],
+                "h": 68, "pad": [15, 16, 14, 16], "fill": "night.card.background", "hover_fill": "night.card.background:hovered",
+                "stroke": [1, "sep"], "radius": 16, "action": "profile.open", "args": { "person": "{a.id}" } },
+              "space": { "row": [
+                  { "avatar": "{a}", "size": 32 },
+                  { "spacer": {}, "w": 12 },
+                  { "stack": [
+                      { "text": "{a.title}", "font": 16, "weight": "semibold", "offset": [0, -9] },
+                      { "text": "{t('Meeting in progress')}", "font": 14, "color": "text2", "offset": [0, 10] } ], "grow": true },
+                  { "spacer": {}, "w": 12 },
+                  { "stack": [{ "text": "{t('Join')}", "font": "secondary", "weight": "semibold", "color": "white", "halign": "center" }],
+                    "w": 56, "h": 32, "radius": 8, "fill": "chat_header.call_button.background", "hover_fill": "chat_header.call_button.background:hovered",
+                    "action": "call.join", "args": { "space": "{a.id}" } } ],
+                "h": 68, "pad": [15, 16, 14, 16], "fill": "night.card.background", "hover_fill": "night.card.background:hovered",
+                "stroke": [1, "sep"], "radius": 16 } } } ],
+        "pad": [16, 14, 16, 0] } ] }
+  }
 }
