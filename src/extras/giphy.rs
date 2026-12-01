@@ -1,7 +1,7 @@
 //! Giphy client for the composer's GIF picker (Giphy is called directly, not via Webex).
 //!
 //! Host `https://api.giphy.com/v1/gifs/`, query key `api_key`, trending on open with `offset 0, limit 30`,
-//! renditions `fixed_width_downsampled` (grid thumbnails), `downsized_medium` (preview / the file that is shared) and
+//! renditions `fixed_width` (grid thumbnails at full frame rate; `fixed_width_downsampled` plays at a few fps and looked jerky), `downsized_medium` (preview / the file that is shared) and
 //! `original_still`. No `rating` is sent, so Giphy returns results of every rating (no content filter).
 //!
 //! API key: not in the source tree. `build.rs` embeds it from `secrets.toml` (`giphy_api_key`, see `crate::cloud::secrets`),
@@ -14,8 +14,8 @@ pub const API_BASE: &str = "https://api.giphy.com/v1/gifs/";
 /// Stickers (same key): `/v1/stickers/trending` and `/v1/stickers/search`. A shared sticker is sent exactly like a GIF.
 pub const STICKER_BASE: &str = "https://api.giphy.com/v1/stickers/";
 pub const PAGE_LIMIT: u32 = 30;
-/// Cap for one downloaded thumbnail.
-pub const THUMB_MAX_BYTES: u64 = 2 * 1024 * 1024;
+/// Cap for one downloaded thumbnail (`fixed_width` GIFs are mostly 0.3-3 MB).
+pub const THUMB_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// Search is sent this long after the last keystroke.
 pub const DEBOUNCE_SECS: f64 = 0.3;
 pub const TERMS_URL: &str = "https://support.giphy.com/hc/en-us/articles/360020027752-GIPHY-User-Terms-of-Service";
@@ -34,7 +34,7 @@ impl Kind {
     pub fn is_sticker(&self) -> bool { matches!(self, Kind::StickerTrending | Kind::StickerSearch(_)) }
 }
 
-/// One result: the grid thumbnail (`fixed_width_downsampled`) and the file that is shared (`downsized_medium`).
+/// One result: the grid thumbnail (`fixed_width`) and the file that is shared (`downsized_medium`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Gif { pub id: String, pub title: String, pub thumb_url: String, pub thumb_w: u32, pub thumb_h: u32, pub media_url: String, pub media_w: u32, pub media_h: u32 }
 
@@ -63,7 +63,7 @@ pub fn parse_categories(body: &str) -> Result<Vec<Category>, FetchError> {
     for d in data {
         let Some(name) = d["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) else { continue };
         let im = &d["gif"]["images"];
-        let thumb = ["fixed_width_downsampled", "fixed_width", "fixed_height_downsampled", "original"].iter().find_map(|k| im[*k]["url"].as_str());
+        let thumb = ["fixed_width", "fixed_width_downsampled", "fixed_height_downsampled", "original"].iter().find_map(|k| im[*k]["url"].as_str());
         let Some(thumb) = thumb else { continue };
         out.push(Category { name: name.to_string(), query: name.to_string(), thumb_url: thumb.to_string() });
     }
@@ -112,7 +112,7 @@ pub fn parse_page(body: &str) -> Result<Page, FetchError> {
     let mut gifs = vec![];
     for d in data {
         let im = &d["images"];
-        let thumb = if im["fixed_width_downsampled"]["url"].is_string() { &im["fixed_width_downsampled"] } else { &im["fixed_width"] };
+        let thumb = if im["fixed_width"]["url"].is_string() { &im["fixed_width"] } else { &im["fixed_width_downsampled"] };
         let media = if im["downsized_medium"]["url"].is_string() { &im["downsized_medium"] } else { &im["original"] };
         let (Some(tu), Some(mu)) = (thumb["url"].as_str(), media["url"].as_str()) else { continue };
         let (tw, th) = (num(&thumb["width"]), num(&thumb["height"]));
@@ -129,6 +129,16 @@ pub fn media_host_ok(url: &str) -> bool {
     let Ok(u) = url::Url::parse(url) else { return false };
     if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() || u.port().is_some() { return false }
     matches!(u.host(), Some(url::Host::Domain(h)) if h == "giphy.com" || h.strip_suffix(".giphy.com").is_some_and(|p| !p.is_empty()))
+}
+
+/// A Giphy thumbnail saved before the switch to `fixed_width` (`…/200w_d.gif`, a few fps) pointed at the full-frame-rate
+/// `…/200w.gif` next to it (query kept); any other address unchanged.
+pub fn smooth_thumb(url: &str) -> String {
+    let (base, q) = url.split_once('?').map_or((url, None), |(b, q)| (b, Some(q)));
+    match base.strip_suffix("/200w_d.gif") {
+        Some(dir) if media_host_ok(url) => format!("{dir}/200w.gif{}", q.map_or(String::new(), |q| format!("?{q}"))),
+        _ => url.to_string(),
+    }
 }
 
 fn agent() -> &'static ureq::Agent {
@@ -151,20 +161,29 @@ pub fn fetch_page(tx: Sender<Event>, ticket: u64, kind: Kind, offset: u32) {
     });
 }
 
-/// Downloads one thumbnail (<= 2 MB, giphy CDN, https only); `bytes` is `None` on any failure.
+/// Downloads one thumbnail (<= 8 MB, giphy CDN, https only); `bytes` is `None` on any failure. A full-frame-rate `…/200w.gif`
+/// that fails (too big, missing) falls back to the few-fps `…/200w_d.gif` next to it.
 pub fn fetch_thumb(tx: Sender<Event>, id: String, url: String) {
     std::thread::spawn(move || {
-        let bytes = (|| {
-            if !media_host_ok(&url) { return None }
-            let r = agent().get(&url).call().ok()?;
+        let get = |url: &str| -> Option<Vec<u8>> {
+            if !media_host_ok(url) { return None }
+            let r = agent().get(url).call().ok()?;
             // The agent follows redirects: the bytes must still come from Giphy's CDN over TLS.
             if !media_host_ok(r.get_url()) { return None }
             let mut b = vec![];
             std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), THUMB_MAX_BYTES + 1), &mut b).ok()?;
             (!b.is_empty() && b.len() as u64 <= THUMB_MAX_BYTES).then_some(b)
-        })();
+        };
+        let bytes = get(&url).or_else(|| downsampled_thumb(&url).and_then(|u| get(&u)));
         let _ = tx.send(Event::Thumb { id, bytes });
     });
+}
+
+/// The few-fps `…/200w_d.gif` next to a Giphy `…/200w.gif` (query kept); `None` for any other address.
+fn downsampled_thumb(url: &str) -> Option<String> {
+    let (base, q) = url.split_once('?').map_or((url, None), |(b, q)| (b, Some(q)));
+    let dir = base.strip_suffix("/200w.gif").filter(|_| media_host_ok(url))?;
+    Some(format!("{dir}/200w_d.gif{}", q.map_or(String::new(), |q| format!("?{q}"))))
 }
 
 /// Search-as-you-type delay: `set` records the newest text, `due` hands it out once `DEBOUNCE_SECS` passed without a change.
@@ -231,7 +250,8 @@ mod tests {
       {"type":"gif","id":"xT9IgzoKnwFNmISR8I","title":"Excited Happy GIF by Pudgy Penguins","images":{
          "original_still":{"url":"https://media2.giphy.com/media/xT9IgzoKnwFNmISR8I/giphy_s.gif","width":"480","height":"270"},
          "downsized_medium":{"url":"https://media2.giphy.com/media/xT9IgzoKnwFNmISR8I/giphy.gif?cid=1","width":"480","height":"270","size":"900000"},
-         "fixed_width_downsampled":{"url":"https://media2.giphy.com/media/xT9IgzoKnwFNmISR8I/200w_d.gif","width":"200","height":"113","size":"30000"}}},
+         "fixed_width_downsampled":{"url":"https://media2.giphy.com/media/xT9IgzoKnwFNmISR8I/200w_d.gif","width":"200","height":"113","size":"30000"},
+         "fixed_width":{"url":"https://media2.giphy.com/media/xT9IgzoKnwFNmISR8I/200w.gif?cid=1","width":"200","height":"113","size":"300000"}}},
       {"type":"gif","id":"abc","title":"  ","images":{
          "original":{"url":"https://media0.giphy.com/media/abc/giphy.gif","width":"300","height":"300"},
          "fixed_width":{"url":"https://media0.giphy.com/media/abc/200w.gif","width":200,"height":200}}},
@@ -245,8 +265,8 @@ mod tests {
         assert_eq!(p.gifs.len(), 2, "entry without renditions is skipped");
         let g = &p.gifs[0];
         assert_eq!((g.thumb_w, g.thumb_h, g.media_w, g.media_h), (200, 113, 480, 270));
-        assert!(g.thumb_url.ends_with("200w_d.gif") && g.media_url.contains("giphy.gif") && g.title.starts_with("Excited"));
-        // Fallbacks: fixed_width / original when the downsampled renditions are missing; numeric width/height accepted.
+        assert!(g.thumb_url.contains("/200w.gif") && g.media_url.contains("giphy.gif") && g.title.starts_with("Excited"));
+        // fixed_width (full frame rate) wins over fixed_width_downsampled; original when downsized_medium is missing; numeric width/height accepted.
         let g = &p.gifs[1];
         assert_eq!((g.thumb_w, g.thumb_h, g.media_w), (200, 200, 300));
         assert_eq!(g.title, "");
@@ -280,18 +300,30 @@ mod tests {
     fn parses_categories() {
         let body = r#"{"data":[
           {"name":"Actions","name_encoded":"actions","subcategories":[{"name":"breaking up","name_encoded":"breaking-up"}],
-           "gif":{"id":"3o6wr","images":{"fixed_width_downsampled":{"url":"https://media3.giphy.com/media/3o6wr/200w_d.gif","width":"200","height":"108"}}}},
+           "gif":{"id":"3o6wr","images":{"fixed_width_downsampled":{"url":"https://media3.giphy.com/media/3o6wr/200w_d.gif","width":"200","height":"108"},"fixed_width":{"url":"https://media3.giphy.com/media/3o6wr/200w.gif"}}}},
+          {"name":"Downsampled only","gif":{"images":{"fixed_width_downsampled":{"url":"https://media0.giphy.com/media/d/200w_d.gif"}}}},
           {"name":"Art & Design","name_encoded":"art-design","subcategories":[],"gif":{"images":{"fixed_width":{"url":"https://media0.giphy.com/media/x/200w.gif"}}}},
           {"name":"No picture","name_encoded":"np","subcategories":[]},
           {"name":" ","gif":{"images":{"fixed_width":{"url":"https://media0.giphy.com/media/y/200w.gif"}}}}
         ],"pagination":{"total_count":4,"count":4,"offset":0},"meta":{"status":200,"msg":"OK"}}"#;
         let c = parse_categories(body).unwrap();
-        assert_eq!(c.len(), 2, "entries without a name or a picture are skipped");
+        assert_eq!(c.len(), 3, "entries without a name or a picture are skipped");
         assert_eq!((c[0].name.as_str(), c[0].query.as_str()), ("Actions", "Actions"));
-        assert!(c[0].thumb_url.ends_with("200w_d.gif"));
-        assert!(c[1].thumb_url.ends_with("200w.gif"), "falls back to fixed_width");
+        assert!(c[0].thumb_url.ends_with("200w.gif"), "fixed_width wins");
+        assert!(c[1].thumb_url.ends_with("200w_d.gif"), "downsampled only when fixed_width is missing");
+        assert!(c[2].thumb_url.ends_with("200w.gif"));
         assert_eq!(parse_categories("nope"), Err(FetchError::Parse));
         assert_eq!(parse_categories(r#"{"meta":{"status":401}}"#), Err(FetchError::Parse));
+    }
+
+    #[test]
+    fn old_thumbs_point_at_full_frame_rate() {
+        assert_eq!(smooth_thumb("https://media3.giphy.com/media/xT9/200w_d.gif"), "https://media3.giphy.com/media/xT9/200w.gif");
+        assert_eq!(smooth_thumb("https://media3.giphy.com/media/xT9/200w_d.gif?cid=7"), "https://media3.giphy.com/media/xT9/200w.gif?cid=7");
+        assert_eq!(smooth_thumb("https://evil.example/200w_d.gif"), "https://evil.example/200w_d.gif", "only Giphy addresses");
+        assert_eq!(smooth_thumb("/home/u/gifs/x/200w_d.gif"), "/home/u/gifs/x/200w_d.gif", "local uploads unchanged");
+        assert_eq!(downsampled_thumb("https://media3.giphy.com/media/xT9/200w.gif?cid=7").as_deref(), Some("https://media3.giphy.com/media/xT9/200w_d.gif?cid=7"));
+        assert_eq!(downsampled_thumb("https://evil.example/200w.gif"), None);
     }
 
     #[test]
