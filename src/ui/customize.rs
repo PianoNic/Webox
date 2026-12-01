@@ -4,7 +4,11 @@
 //! `"ui_rail": { "hidden": ["calling"], "order": ["contacts", "messaging", ...] }`. A missing key is today's look, so
 //! "Reset" just removes it. Hiding is presentation only: shortcuts keep working, hidden rail entries move into the
 //! rail's "…" menu, and the rail's settings gear and "…" button are never hidden together (Settings stays reachable).
-//! The layout code calls [`shown`] / [`visible`] every frame: map lookups and a scan of a short array, no allocation.
+//! Each group is the item list of one component slot (`rail.items`, `composer.toolbar`, ...; docs/theming-engine.md §2,
+//! "becomes a patch layer"). The stored keys are read into a [`Patch`], the **user patch**, once per change (start, an edit
+//! on the Settings page), and applied over whichever layout is active: drawing reads its small arrays, never the JSON. The
+//! Settings page lists the groups whose component the active layout places.
+use crate::ui::layout::Component;
 use serde_json::{json, Value};
 
 /// One element: its id in the settings JSON, the English label (translated with `tr` when drawn) and icon of the official app, and whether it keeps its place
@@ -13,39 +17,39 @@ pub(crate) struct El { pub id: &'static str, pub label: &'static str, pub icon: 
 const fn el(id: &'static str, label: &'static str, icon: &'static str) -> El { El { id, label, icon, fixed: false } }
 const fn pinned(id: &'static str, label: &'static str, icon: &'static str) -> El { El { id, label, icon, fixed: true } }
 
-/// One customisable area.
-pub(crate) struct Group { pub key: &'static str, pub title: &'static str, pub desc: &'static str, pub els: &'static [El], pub orderable: bool }
+/// One customisable area: the items of one slot of a component (`slot`: component, slot id).
+pub(crate) struct Group { pub key: &'static str, pub slot: (Component, &'static str), pub title: &'static str, pub desc: &'static str, pub els: &'static [El], pub orderable: bool }
 
 /// Most elements a group may have (the order is kept in a fixed array).
 pub(crate) const MAX: usize = 16;
 
-pub(crate) const RAIL: Group = Group { key: "ui_rail", title: "App sidebar", orderable: true,
+pub(crate) const RAIL: Group = Group { key: "ui_rail", slot: (Component::Rail, "items"), title: "App sidebar", orderable: true,
     desc: "Show or hide tabs and order them with the arrows. Hidden tabs are in the More menu; their shortcuts keep working.",
     els: &[el("messaging", "Messaging", "chat-filled"), el("meetings", "Meetings", "calendar-month-filled"), el("calling", "Calling", "handset-filled"),
         el("separator", "Divider", "horizontal-line-regular"), el("whiteboards", "Whiteboards", "whiteboard-content-filled"), el("contacts", "Contacts", "contacts-filled"),
         el("teams", "Teams", "webex-teams-filled"), el("more", "More", "more-regular"),
         pinned("help", "Help", "help-circle-filled"), pinned("settings", "Settings", "settings-filled")] };
-pub(crate) const MORE: Group = Group { key: "ui_more", title: "More menu", orderable: false,
+pub(crate) const MORE: Group = Group { key: "ui_more", slot: (Component::Rail, "more_menu"), title: "More menu", orderable: false,
     desc: "Entries in the More menu of the app sidebar.",
     els: &[el("voicemail", "Voicemail", "voicemail-regular"), el("plugins", "Plugins & Themes", "apps-regular"), el("about", "About Webox", "info-circle-regular"),
         el("labels", "Show labels (Alt+Shift+Q)", "application-panel-regular")] };
-pub(crate) const COMPOSER: Group = Group { key: "ui_composer", title: "Message box toolbar", orderable: true,
+pub(crate) const COMPOSER: Group = Group { key: "ui_composer", slot: (Component::Composer, "toolbar"), title: "Message box toolbar", orderable: true,
     desc: "Buttons under the message box. The shortcuts (Ctrl+O, Alt+Shift+M, Ctrl+Shift+Space) work without the buttons too.",
     els: &[el("attach", "Attach a file", "attachment_16_em"), el("screenshot", "Screen Capture", "screenshot_16_em"), el("markdown", "Markdown", "markdown_16_em"),
         el("emoji", "Emoji and symbols", "emoticons_16_em"), el("gif", "Add GIFs", "gif_16"), el("mention", "@Mentions", "mention_16_em"),
         el("ai", "AI Assistant", "sparkle-bold")] };
-pub(crate) const HEADER: Group = Group { key: "ui_header", title: "Top bar", orderable: false,
+pub(crate) const HEADER: Group = Group { key: "ui_header", slot: (Component::Header, "actions"), title: "Top bar", orderable: false,
     desc: "Buttons at the top of the window. Search also opens with Ctrl+F.",
     els: &[el("search", "Search, meet, and call", "search-regular"), el("plus", "Start a conversation", "plus-regular"),
         el("device", "Connect to a device", "device-connection-regular"), el("ai", "AI Assistant", "sparkle-regular")] };
-pub(crate) const SPACE_TABS: Group = Group { key: "ui_space_tabs", title: "Space tabs", orderable: false,
+pub(crate) const SPACE_TABS: Group = Group { key: "ui_space_tabs", slot: (Component::SpaceTabs, "tabs"), title: "Space tabs", orderable: false,
     desc: "The tabs next to Messages at the top of a space.",
     els: &[el("people", "People / Profile", "people-regular"), el("content", "Content", "document-regular"), el("meetings", "Meetings", "meetings-regular"), el("apps", "+Apps", "apps-regular")] };
-pub(crate) const MSG_BAR: Group = Group { key: "ui_msg_bar", title: "Message actions", orderable: false,
+pub(crate) const MSG_BAR: Group = Group { key: "ui_msg_bar", slot: (Component::MessageList, "hover_bar"), title: "Message actions", orderable: false,
     desc: "The bar above a message when you point at it. More actions (···) always stays and holds the other actions.",
     els: &[el("quick", "Quick reactions (thumbs up, grinning face, raised hands)", "reactions-regular"), el("react", "Add reaction", "reactions_12"), el("edit", "Edit", "edit_12"),
         el("reply", "Reply to thread", "reply_12"), el("forward", "Forward", "forward-message_12")] };
-pub(crate) const LIST: Group = Group { key: "ui_list", title: "Space list", orderable: false, desc: "",
+pub(crate) const LIST: Group = Group { key: "ui_list", slot: (Component::SpaceList, "top"), title: "Space list", orderable: false, desc: "",
     els: &[el("recommended", "Recommended messages", "chat-regular")] };
 
 /// All groups in page order.
@@ -103,19 +107,37 @@ fn ordered(s: &Value, g: &'static Group) -> impl Iterator<Item = &'static El> {
     (0..n).map(move |k| &g.els[o[k] as usize])
 }
 
-/// What the layout draws: the orderable elements of `g` that are shown, in order. The iterator owns a small copy of the
-/// order (no borrow of the settings), so the caller may change the app while drawing.
-pub(crate) fn visible(s: &Value, g: &'static Group) -> impl Iterator<Item = &'static El> {
-    let (mut o, mut n) = order(s, g);
-    let mut k = 0;
-    for i in 0..n { if shown(s, g, g.els[o[i] as usize].id) { o[k] = o[i]; k += 1; } }
-    n = k;
-    (0..n).map(move |k| &g.els[o[k] as usize])
+/// The user patch: every group's order and hidden elements, resolved from the stored keys ([`Patch::of`]) once per change.
+/// `Copy` and a few hundred bytes, so drawing code takes it by value and may change the app meanwhile.
+#[derive(Clone, Copy)]
+pub(crate) struct Patch { groups: [Res; GROUPS.len()] }
+#[derive(Clone, Copy)]
+struct Res { order: [u8; MAX], n: u8, hidden: u32 }
+
+impl Patch {
+    pub(crate) fn of(s: &Value) -> Patch {
+        let mut groups = [Res { order: [0; MAX], n: 0, hidden: 0 }; GROUPS.len()];
+        for (r, g) in groups.iter_mut().zip(GROUPS) {
+            let (order, n) = order(s, g);
+            let hidden = g.els.iter().enumerate().filter(|(_, e)| !shown(s, g, e.id)).fold(0u32, |h, (i, _)| h | 1 << i);
+            *r = Res { order, n: n as u8, hidden };
+        }
+        Patch { groups }
+    }
+    fn res(&self, g: &Group) -> &Res { &self.groups[GROUPS.iter().position(|x| x.key == g.key).unwrap_or(0)] }
+    /// Whether element `id` of `g` is drawn.
+    pub(crate) fn shown(&self, g: &Group, id: &str) -> bool { g.els.iter().position(|e| e.id == id).is_none_or(|i| self.res(g).hidden & (1 << i) == 0) }
+}
+
+/// What the layout draws: the orderable elements of `g` that are shown, in order.
+pub(crate) fn visible(p: Patch, g: &'static Group) -> impl Iterator<Item = &'static El> {
+    let r = *p.res(g);
+    (0..r.n as usize).map(move |k| r.order[k] as usize).filter(move |&i| r.hidden & (1 << i) == 0).map(move |i| &g.els[i])
 }
 
 /// The rail entries the "…" menu offers instead: every hidden tab, Help and Settings.
-pub(crate) fn rail_overflow(s: &Value) -> impl Iterator<Item = &'static El> + '_ {
-    RAIL.els.iter().filter(move |e| !matches!(e.id, "separator" | "more") && !shown(s, &RAIL, e.id))
+pub(crate) fn rail_overflow(p: Patch) -> impl Iterator<Item = &'static El> {
+    RAIL.els.iter().filter(move |e| !matches!(e.id, "separator" | "more") && !p.shown(&RAIL, e.id))
 }
 
 /// Moves the element at position `pos` of the order one step up or down (no-op at the ends).
@@ -147,7 +169,7 @@ pub(crate) fn migrate_legacy(s: &mut Value) {
 
 impl crate::App {
     /// Whether element `id` of group `g` is drawn (Settings > Customize the interface).
-    pub(crate) fn ui_shown(&self, g: &Group, id: &str) -> bool { shown(&self.settings, g, id) }
+    pub(crate) fn ui_shown(&self, g: &Group, id: &str) -> bool { self.ui_patch.shown(g, id) }
 }
 
 #[cfg(test)]
@@ -221,12 +243,12 @@ mod tests {
         set_shown(&mut s, &RAIL, "calling", false);
         set_shown(&mut s, &RAIL, "separator", false);
         move_el(&mut s, &RAIL, 5, true); // contacts above whiteboards
-        let drawn: Vec<_> = visible(&s, &RAIL).map(|e| e.id).collect();
+        let drawn: Vec<_> = visible(Patch::of(&s), &RAIL).map(|e| e.id).collect();
         assert_eq!(drawn, ["messaging", "meetings", "contacts", "whiteboards", "teams", "more"]);
-        assert_eq!(rail_overflow(&s).map(|e| e.id).collect::<Vec<_>>(), ["calling"], "the … menu offers the hidden tab");
+        assert_eq!(rail_overflow(Patch::of(&s)).map(|e| e.id).collect::<Vec<_>>(), ["calling"], "the … menu offers the hidden tab");
         set_shown(&mut s, &COMPOSER, "ai", false);
         move_el(&mut s, &COMPOSER, 4, true); // GIF before emoji
-        assert_eq!(visible(&s, &COMPOSER).map(|e| e.id).collect::<Vec<_>>(), ["attach", "screenshot", "markdown", "gif", "emoji", "mention"]);
+        assert_eq!(visible(Patch::of(&s), &COMPOSER).map(|e| e.id).collect::<Vec<_>>(), ["attach", "screenshot", "markdown", "gif", "emoji", "mention"]);
     }
 
     #[test]
@@ -241,7 +263,7 @@ mod tests {
             let raw = json!({ "ui_rail": { "hidden": pick } });
             for s in [&s, &raw] {
                 let gear = shown(s, &RAIL, "settings");
-                let via_more = shown(s, &RAIL, "more") && rail_overflow(s).any(|e| e.id == "settings");
+                let via_more = shown(s, &RAIL, "more") && rail_overflow(Patch::of(s)).any(|e| e.id == "settings");
                 assert!(gear || via_more, "mask {mask:b}");
             }
         }
@@ -253,5 +275,23 @@ mod tests {
         migrate_legacy(&mut s);
         assert!(!shown(&s, &RAIL, "calling") && shown(&s, &RAIL, "contacts"));
         assert!(s.get("sb_calling").is_none() && s.get("sb_contacts").is_none());
+    }
+
+    #[test]
+    fn the_user_patch_matches_the_stored_keys_and_names_real_slots() {
+        let mut s = json!({});
+        set_shown(&mut s, &COMPOSER, "gif", false);
+        set_shown(&mut s, &RAIL, "more", false);
+        move_el(&mut s, &RAIL, 0, false);
+        let p = Patch::of(&s);
+        for g in GROUPS {
+            for e in g.els { assert_eq!(p.shown(g, e.id), shown(&s, g, e.id), "{}.{}", g.key, e.id); }
+            assert!(g.slot.0.spec().slots.contains(&g.slot.1), "{} is not a slot of {}", g.slot.1, g.slot.0.id());
+        }
+        assert_eq!(visible(p, &RAIL).next().map(|e| e.id), Some("meetings"));
+        // Groups follow the layout: Night Chat places every component a group belongs to.
+        let nc = crate::extras::themes::builtin().into_iter().find_map(|b| b.0).unwrap();
+        let m = crate::ui::layout::main::Main::new(crate::ui::layout::load(nc.layout.as_deref().unwrap()).unwrap().1);
+        assert!(GROUPS.iter().all(|g| m.places(g.slot.0)));
     }
 }

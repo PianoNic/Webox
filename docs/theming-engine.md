@@ -667,7 +667,11 @@ banner buttons, composer toolbar and shortcut commands through it. Add the `Stat
 `Split` splitters, keeping the persisted `list_w`. Make the rail width animation a node size driven by the motion token.
 Move `decor::chrome`'s panel lookups to solved rects.
 
-**Phase 5: componentise the conversation (8–10 d).** Split `conversation()` into `chat_header`, `space_tabs`,
+**Phase 5: componentise the conversation (8–10 d).** *Customize part done:* the seven groups of `customize.rs` are the item
+lists of component slots (`rail.items`, `rail.more_menu`, `composer.toolbar`, `header.actions`, `space_tabs.tabs`,
+`message_list.hover_bar`, `space_list.top`); the stored `ui_*` keys are read into the user patch (`customize::Patch`) once per
+change and applied over the active layout, so drawing no longer walks the settings JSON; the Settings page lists the groups
+whose component the active layout places. Planned: Split `conversation()` into `chat_header`, `space_tabs`,
 `message_list` and `composer` behind `ComponentSpec`s. Keep the composite. Move the `customize.rs` groups into slots plus
 the user patch, with the stored keys unchanged.
 

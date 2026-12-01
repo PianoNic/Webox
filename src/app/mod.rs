@@ -14,6 +14,7 @@ impl App {
         if a.sample { plugins.use_memory_secrets(); } // demo runs never touch the OS keyring
         let repos = extras::plugin_repo::Repos::new(&cfg, plugins.install_root.clone(), a.sample);
         let themes = extras::themes::Themes::new(&cfg, &plugins.install_root, a.sample);
+        let ui_patch = crate::ui::customize::Patch::of(&settings);
         let mut app = App {
             plugins, repos, themes, cfg, settings, client: None, status: "Offline (sample data)".into(),
             me, spaces, teams, people, meetings, messages: HashMap::new(), tab: Tab::Messaging, list_tab: ListTab::All,
@@ -27,7 +28,7 @@ impl App {
             login_page: LoginPage::Start, config_open: false, meeting_input: String::new(), login_sized: false,
             webview: None, hwnd: None, autosignin: a.signin,
             cover: None, cover_bytes: None, photos: Default::default(),
-            compose: Compose::New, rename_input: None, add_people: false, people_filter: String::new(), open_threads: HashSet::new(), confirm_leave: None, forward_text: None, rail_wide: false, layout: Default::default(), tour: (0, 0.0), fonts_set: false, row_salt: String::new(), row_draft: false, call: Default::default(),
+            compose: Compose::New, rename_input: None, add_people: false, people_filter: String::new(), open_threads: HashSet::new(), confirm_leave: None, forward_text: None, rail_wide: false, layout: Default::default(), ui_patch, tour: (0, 0.0), fonts_set: false, row_salt: String::new(), row_draft: false, call: Default::default(),
             sc: Default::default(),
             notify: Default::default(),
             msgx: Default::default(),

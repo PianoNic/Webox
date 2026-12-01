@@ -319,6 +319,12 @@ impl Compiled {
         chosen.or_else(|| c.variants().iter().find(|(k, _)| *k == variant).and_then(|(_, o)| o.first().copied())).unwrap_or("")
     }
 
+    /// Whether the layout places `c` anywhere (a part: its composite).
+    pub(crate) fn places(&self, c: Component) -> bool {
+        let c = match c.need() { Need::PartOf(whole) => whole, _ => c };
+        self.nodes.iter().any(|n| matches!(n, CNode::Slot { component, .. } if *component == c))
+    }
+
     /// Whether some placement of `c` chooses `option` for `variant` (look switches that hold for the whole layout).
     pub(crate) fn chooses(&self, c: Component, variant: &str, option: &str) -> bool {
         self.nodes.iter().any(|n| matches!(n, CNode::Slot { component, variants, .. } if *component == c && variants.iter().any(|(k, v)| *k == variant && *v == option)))
