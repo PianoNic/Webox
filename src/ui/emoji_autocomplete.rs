@@ -85,7 +85,8 @@ pub(crate) fn shortcode(ch: &str) -> Option<&'static str> {
     thread_local! { static LAST: std::cell::RefCell<(String, Option<&'static str>)> = const { std::cell::RefCell::new((String::new(), None)) }; }
     if let Some(hit) = LAST.with(|l| { let l = l.borrow(); (l.0 == ch).then_some(l.1) }) { return hit } // asked every frame for the hovered one
     let b = base(ch);
-    let code = table().iter().find(|i| base(&i.ch) == b).map(|i| i.code.as_str());
+    // Only English names: an emoji without one in the table has no shortcode here.
+    let code = table().iter().find(|i| !i.en.is_empty() && base(&i.ch) == b).map(|i| i.code.as_str());
     LAST.with(|l| *l.borrow_mut() = (ch.to_string(), code));
     code
 }

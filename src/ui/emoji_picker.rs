@@ -45,6 +45,7 @@ const TAB_H: f32 = 44.0;
 #[derive(Clone, Default)]
 struct Ui { query: String, sel: Option<usize>, jump: Option<f32>, tone_open: bool, focus: bool, scroll_to_sel: bool, collapsed: u16 }
 
+pub(crate) use rail::popout_frame;
 mod rail; // the tabbed popout's Emojis tab (conversation variant `pickers: tabs`)
 
 enum Row { Head(usize, String), Cells(Vec<usize>) }
@@ -87,6 +88,7 @@ impl App {
 
     /// Draws the picker above `anchor` while it is open. `on_pick` receives the chosen emoji (skin tone applied).
     pub(crate) fn emoji_picker(&mut self, ui: &mut egui::Ui, anchor: Rect, on_pick: &mut dyn FnMut(&str)) {
+        if self.pickers_tabbed() { return self.emoji_popout(ui, anchor, on_pick); } // the layout's tabbed popout (rail.rs)
         self.emoji_picker_impl(ui, anchor, on_pick, None, egui::Order::Foreground);
     }
 

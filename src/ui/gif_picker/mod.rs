@@ -132,6 +132,8 @@ struct State {
     staged: HashMap<String, Gif>,
     /// An emoji the plugin's popup handed over (its "Emojis" tab), waiting for the composer.
     pending_emoji: Option<String>,
+    /// The tabbed popout (`pickers: tabs`) shows its Emojis tab.
+    emoji_tab: bool,
     sample: bool, sample_all: Vec<Gif>, shot_done: bool,
 }
 
@@ -278,6 +280,26 @@ impl Placement {
     }
 }
 
+/// The tabbed popout (conversation variant `pickers: tabs`): 500 x 450 above the composer's right side (or the anchor).
+pub(crate) const TABS_W: f32 = 500.0;
+pub(crate) const TABS_H: f32 = 450.0;
+/// Its search field's height (px), and the top of its content under the tab row.
+pub(crate) const TABS_SEARCH_H: f32 = 36.0;
+pub(crate) const TABS_HEAD: f32 = 46.0;
+
+pub(crate) fn tabs_rect(screen: Rect, anchor: Rect) -> Rect {
+    // No room above (a message's react button high in the list): to the anchor's left, kept in the window.
+    if anchor.top() - 14.0 - TABS_H < screen.top() + 8.0 {
+        let left = (anchor.left() - 8.0 - TABS_W).max(screen.left() + 8.0);
+        let top = (anchor.center().y - TABS_H / 2.0).clamp(screen.top() + 8.0, (screen.bottom() - TABS_H - 8.0).max(screen.top() + 8.0));
+        return Rect::from_min_size(pos2(left, top), Vec2::new(TABS_W, TABS_H));
+    }
+    let right = (anchor.right() + 48.0).min(screen.right() - 8.0);
+    let left = (right - TABS_W).max(8.0);
+    let top = (anchor.top() - 14.0 - TABS_H).max(8.0);
+    Rect::from_min_size(pos2(left, top), Vec2::new(TABS_W, TABS_H))
+}
+
 /// The GIF-Extras plugin's popup rectangle (its own frame, not the standard one): above the button, clamped to the window.
 pub(crate) fn popup_rect(screen: Rect, anchor: Rect) -> Rect {
     let left = (anchor.center().x - 40.0).clamp(8.0, (screen.right() - W - 8.0).max(8.0));
@@ -304,6 +326,7 @@ mod tests;
 
 mod draw;
 mod flow;
+mod tabbed;
 
 #[cfg(test)]
 mod thumb_budget_tests {
