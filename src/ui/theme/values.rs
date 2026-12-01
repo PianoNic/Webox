@@ -68,6 +68,20 @@ registry! {
     L, LENGTHS, f32, u32::MAX;
     /// The rounded cards: the space list, the conversation, settings and pages.
     CardRadius = "card.radius" => 10.0,
+    /// The space list card's width (stored per person; this is the default), narrowest and widest.
+    ListWidth = "space_list.width" => 367.0,
+    ListWidthMin = "space_list.width.min" => 280.0,
+    ListWidthMax = "space_list.width.max" => 400.0,
+    /// What the conversation keeps beside the space list when the list is dragged wider.
+    ConvWidthMin = "conversation.width.min" => 560.0,
+    /// The flat space list (`space_list` variant `style: flat`): its top-left corner, and the footer view's height and inset.
+    ListCorner = "space_list.corner" => 12.0,
+    FooterHeight = "space_list.footer.height" => 58.0,
+    FooterInset = "space_list.footer.inset" => 8.0,
+    /// Icon buttons of the pill header, the boxed composer and their views: square size, icon size, gap.
+    IconButton = "icon_button.size" => 32.0,
+    IconButtonIcon = "icon_button.icon" => 20.0,
+    IconButtonGap = "icon_button.gap" => 8.0,
 }
 
 impl L {
@@ -150,6 +164,10 @@ registry! {
     SpinnerCursor = "spinner.cursor" => Def::Rgb(0x64B4FA),
     /// The thumb of the thin scroll bar (Night Chat's side lists, views' lists with `"scrollbar": "thin"`).
     ScrollThinHandle = "scroll.thin.handle" => Def::Rgb(0x5F606A),
+    /// Presence dots (a theme with `"presence": "dots"`): available, away / inactive, do not disturb.
+    PresenceOnline = "presence.online" => Def::Rgb(0x45A366),
+    PresenceIdle = "presence.idle" => Def::Rgb(0xFFC04E),
+    PresenceDnd = "presence.dnd" => Def::Rgb(0xDA3E44),
     /// Night Chat's self panel under the space list and the empty "Active now" card, and the panel's border.
     NightPanel = "night.panel.background" => Def::Rgb(0x202024),
     NightPanelBorder = "night.panel.border" => Def::Rgb(0x252529),

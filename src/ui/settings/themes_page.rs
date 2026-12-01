@@ -10,6 +10,8 @@ use crate::*;
 /// Settings keys: the applied theme's id, and the development folder.
 pub(crate) const ACTIVE: &str = "ui_theme";
 pub(crate) const DEV: &str = "ui_theme_dev";
+/// The old layout choice ("webex" / "night-chat"), moved to `ui_theme` on start.
+const LEGACY_LAYOUT: &str = "ui_layout";
 
 enum Do { Use(Option<String>), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
 
@@ -18,6 +20,13 @@ impl App {
     /// `WEBOX_UI_DEV` also applies its folder, so a screenshot run can render a theme.
     pub(crate) fn start_themes(&mut self, ctx: &egui::Context) {
         self.themes.started = true;
+        // Night Chat used to be a layout choice (`ui_layout`): it is the built-in theme package now.
+        if let Some(o) = self.settings.as_object_mut() {
+            if o.remove(LEGACY_LAYOUT).and_then(|v| v.as_str().map(|s| s == "night-chat")).unwrap_or(false) && !o.contains_key(ACTIVE) {
+                o.insert(ACTIVE.into(), json!(crate::extras::themes::NIGHT_CHAT));
+                if self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
+            }
+        }
         let env = std::env::var_os("WEBOX_UI_DEV").map(std::path::PathBuf::from);
         let dev = env.clone().or_else(|| self.settings[DEV].as_str().filter(|s| !s.is_empty()).map(Into::into));
         let watch = self.shot.is_none().then_some(ctx);
@@ -45,8 +54,9 @@ impl App {
         if self.themes.applied == self.themes.gen { return; }
         self.themes.applied = self.themes.gen;
         let p = self.themes.active_pkg();
-        self.layout = p.as_ref().and_then(|p| p.layout.as_deref()).and_then(|j| crate::ui::layout::load(j).ok())
+        let layout = p.as_ref().and_then(|p| p.layout.as_deref()).and_then(|j| crate::ui::layout::load(j).ok())
             .map_or_else(Default::default, |(_, c)| crate::ui::layout::main::Main::new(c));
+        self.set_layout(layout);
         crate::icons::set_overrides(p.as_ref().map(|p| p.icons.clone()).unwrap_or_default());
         let fonts = p.map(|p| p.fonts.clone()).unwrap_or_default();
         let custom = fonts.iter().any(Option::is_some);
@@ -67,11 +77,13 @@ impl App {
                 if self.themes.dev.is_some() { ui.add_space(8.0); if kit::pill(ui, t, tr("Close the folder"), true, true).clicked() { act = Some(Do::Folder(None)); } }
             });
         });
-        // The built-in look first, then the development folder, then repository installs.
+        // The built-in look first, then the built-in packages, the development folder, and repository installs.
         let mut rows: Vec<(Option<String>, Option<String>)> = vec![(None, None)];
+        rows.extend(self.themes.builtin.iter().map(|id| (Some(id.clone()), None)));
         if let Some((_, id)) = &self.themes.dev { rows.push((Some(id.clone()), None)); }
         rows.extend(self.themes.installed.iter().map(|i| (Some(i.pkg.clone()), Some(i.repo.clone()))));
         for (id, repo) in rows {
+            let builtin = id.as_ref().is_some_and(|id| self.themes.builtin.contains(id));
             if let Some(id) = &id { if !self.themes.entries.contains_key(id) { self.themes.load(id); } }
             let entry = id.as_ref().and_then(|id| self.themes.entries.get(id));
             let pkg = entry.and_then(|e| e.pkg.clone());
@@ -103,6 +115,7 @@ impl App {
                         if !desc.is_empty() { kit::text_block(ui, &desc, kit::BODY, t.text2, 0.0); }
                         let origin = match (&id, &repo) {
                             (None, _) => String::new(),
+                            _ if builtin => tr("Built in").to_string(),
                             (_, Some(r)) => crate::trq!("From repository: %1", self.repos.states.iter().find(|s| &s.url == r).map_or_else(|| r.clone(), |s| s.title())),
                             (_, None) => tr("From a folder; reloaded when a file changes").to_string(),
                         };
@@ -119,7 +132,7 @@ impl App {
                             kit::text_block(ui, &f.to_string(), kit::SECOND, if f.error { t.at(tok!("listitem-textmissed")) } else { t.text2 }, 0.0);
                         }
                         if findings.len() > 12 { ui.label(RichText::new(crate::trq!("and %1 more (webox --lint-ui shows all)", findings.len() - 12)).size(kit::SECOND).color(t.text2)); }
-                        let Some(id) = id.clone() else { return };
+                        let Some(id) = id.clone().filter(|_| !builtin) else { return };
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             if let Some((v, f)) = &job {

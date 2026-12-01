@@ -197,6 +197,8 @@ macro_rules! th {
             pub(crate) fn of(id: ThemeId) -> Th { Th { id, light: !id.is_dark(), $($f: tok_id(id, { const I: TokenId = TokenId::of($tok); I }),)* } }
             /// Sets every field bound to the core token `name` (a theme package's token override).
             pub(crate) fn set_token(&mut self, name: &str, c: Color32) { $(if $tok == name { self.$f = c; })* }
+            /// Sets the colour field `name` (a theme package's `roles`).
+            pub(crate) fn set_role(&mut self, name: &str, c: Color32) { $(if stringify!($f) == name { self.$f = c; })* }
         }
         /// Every colour field by name, for declarative views (ui/view/): `"text1"`, `"sep"`, ...
         pub(crate) const ROLES: &[(&str, fn(&Th) -> Color32)] = &[$((stringify!($f), |t: &Th| t.$f),)*];

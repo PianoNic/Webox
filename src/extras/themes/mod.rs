@@ -6,6 +6,9 @@
 //! (`WEBOX_UI_DEV=<dir>` or "Open a theme folder"), which is watched and reloaded when a file changes. `<root>` is the plugin
 //! root's sibling `themes/`, so the plugin loader never sees a theme file.
 //!
+//! Built-in packages ship inside Webox (`themes/` in the repository, embedded at build time) and are loaded like any other:
+//! Night Chat (docs/data-api.md §9) is one.
+//!
 //! A package with an error is never applied: the last good version of it stays (on first load, the built-in look), and its
 //! findings show on the Themes page. Remote images (static https URLs declared in the manifest) are fetched once, without
 //! cookies, and cached in `<config>/theme-images/`.
@@ -21,6 +24,20 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+/// The built-in Night Chat theme (docs/data-api.md §9).
+pub const NIGHT_CHAT: &str = "dev.webox.themes.night-chat";
+
+/// The built-in packages' files: (manifest, other files by package path).
+const BUILTIN: &[&[(&str, &str)]] = &[&[
+    (package::MANIFEST, include_str!("../../../themes/night-chat/webox-ui.json")),
+    ("layout.json", include_str!("../../../themes/night-chat/layout.json")),
+]];
+
+/// The built-in packages, checked like any other (the tests keep them free of findings).
+pub fn builtin() -> Vec<(Option<Package>, Vec<Finding>)> {
+    BUILTIN.iter().map(|files| package::load(&Source::Zip(files.iter().map(|(n, b)| (n.to_string(), b.as_bytes().to_vec())).collect()))).collect()
+}
+
 /// A package as last loaded: the last good version (if any) and the findings of the last attempt.
 #[derive(Default)]
 pub struct Entry { pub pkg: Option<Arc<Package>>, pub findings: Vec<Finding> }
@@ -34,6 +51,8 @@ pub struct Themes {
     pub dev: Option<(PathBuf, String)>,
     /// Loaded packages by id.
     pub entries: HashMap<String, Entry>,
+    /// The ids of the built-in packages, in the order the Themes page lists them.
+    pub builtin: Vec<String>,
     /// The id of the applied package; `None` is the built-in look.
     pub active: Option<String>,
     /// Bumped whenever what is applied changes; the window applies layout and fonts when it differs from `applied`.
@@ -49,8 +68,10 @@ impl Themes {
     pub fn new(config: &Path, plugin_root: &Path, sample: bool) -> Themes {
         let root = plugin_root.with_file_name("themes");
         if !sample { store::clean(&root); }
-        Themes { installed: if sample { vec![] } else { store::read(&root) }, root, images_dir: config.join("theme-images"), dev: None,
-            entries: HashMap::new(), active: None, gen: 0, applied: 0, started: false, fonts_on: false, watch: None, fetching: HashSet::new(), sample }
+        let mut t = Themes { installed: if sample { vec![] } else { store::read(&root) }, root, images_dir: config.join("theme-images"), dev: None,
+            entries: HashMap::new(), builtin: vec![], active: None, gen: 0, applied: 0, started: false, fonts_on: false, watch: None, fetching: HashSet::new(), sample };
+        for p in builtin().into_iter().filter_map(|b| b.0) { t.builtin.push(p.id.clone()); t.add(p); }
+        t
     }
 
     /// The applied package.
@@ -76,7 +97,6 @@ impl Themes {
     }
 
     /// Adds a package that has no files on disk (a built-in theme, or one made in code). [`Themes::select`] applies it by id.
-    #[cfg_attr(not(test), allow(dead_code))] // the hook for built-in themes
     pub fn add(&mut self, p: Package) { self.entries.insert(p.id.clone(), Entry { pkg: Some(Arc::new(p)), findings: vec![] }); }
 
     /// Whether `id` has files to load again (the development folder or a repository install), unlike one from [`Themes::add`].

@@ -238,7 +238,7 @@ impl Cx<'_> {
                 let total = self.host.len(*src);
                 if total == 0 { if let Some(e) = empty { fired |= self.paint(ui, e, inner, hot) } }
                 let mut lc = ui.new_child(egui::UiBuilder::new().max_rect(inner));
-                if *thin { crate::ui::night_chat::thin_scroll(&mut lc); }
+                if *thin { crate::ui::look::thin_scroll(&mut lc); }
                 let row_h = *row_h;
                 egui::ScrollArea::vertical().id_salt(self.id(n)).auto_shrink([false, false]).show_rows(&mut lc, row_h, total, |ui, range| {
                     for i in range {

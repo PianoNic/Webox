@@ -112,10 +112,10 @@ impl eframe::App for App {
         // Darstellungsdichte (ui/theme/density.rs): read every frame, so a change applies at once
         if self.frames == 1 && self.shot.is_some() { if let Ok(v) = std::env::var("WEBOX_SHOT_DENSITY") { self.settings["density"] = json!(v); }
             if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); }
-            // WEBOX_SHOT_NIGHT=1 renders the Night Chat theme (not saved).
-            if std::env::var("WEBOX_SHOT_NIGHT").is_ok() { self.settings[crate::ui::night_chat::KEY] = json!(crate::ui::night_chat::ID); } }
-        // Night Chat brings the compact density with it; otherwise the person's choice.
-        if crate::ui::night_chat::active(&self.settings) { crate::ui::theme::density::set(crate::ui::theme::density::Density::Compact) } else { crate::ui::theme::density::set_from(&self.settings) }
+            // WEBOX_SHOT_NIGHT=1 renders the built-in Night Chat theme package (not saved).
+            if std::env::var("WEBOX_SHOT_NIGHT").is_ok() { self.settings[crate::ui::settings::themes_page::ACTIVE] = json!(crate::extras::themes::NIGHT_CHAT); } }
+        // A theme package may bring its density (Night Chat: compact); otherwise the person's choice.
+        match self.themes.active_pkg().and_then(|p| p.density) { Some(d) => crate::ui::theme::density::set(d), None => crate::ui::theme::density::set_from(&self.settings) }
         crate::ui::widgets::note_font_atlas(ctx);
         let t = self.apply_theme(ctx);
         // Every blink of the text cursor redraws the whole window (egui has no partial redraws): it blinks while you work and

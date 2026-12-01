@@ -351,7 +351,7 @@ impl App {
         let (full, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), g.pitch), Sense::hover());
         // Night Chat: the rows fill the list's width, 1 pt below the previous one, corner 8; hover and selection in its greys,
         // the name in the primary text when hovered too, an unread row marked by the 4 x 8 pill at the list's left edge.
-        let night = crate::ui::night_chat::on();
+        let night = crate::ui::look::get().flat_list;
         let r = if night { Rect::from_min_size(full.min + Vec2::new(0.0, 1.0), Vec2::new(full.width(), g.h)) }
             else { Rect::from_min_max(full.min + Vec2::new(ROW_INSET_L, 0.0), pos2(full.max.x - ROW_INSET_R, full.min.y + g.h)) };
         let resp = ui.interact(r, ui.id().with(("row", title, sub, self.row_salt.clone())), Sense::click());

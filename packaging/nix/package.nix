@@ -77,6 +77,7 @@ let
       ../../examples
       ../../plugin-api
       ../../plugins
+      ../../themes # built-in theme packages (src/extras/themes embeds them)
       ../../packaging/linux
     ];
   };
