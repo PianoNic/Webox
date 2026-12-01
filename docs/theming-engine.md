@@ -317,8 +317,8 @@ violation is a warning for plugin themes and stays a test failure for the built-
 
 An icon set maps Momentum icon names (`chat-filled`, `handset-regular`, ...) to SVG files in the package. Names it does
 not cover fall back to Momentum. `Icons::paint` keys its raster cache on `(IconSetId, name, size_px)`. A set switch
-clears the cache once. SVGs are parsed with the existing renderer, capped at 64 KB each, with external references
-stripped.
+clears the cache once. SVGs are parsed with the existing renderer, capped at 256 KB each; one with external references
+(or scripts, entities, embedded documents) is refused with a warning and the built-in icon stays (as built: phase 7, part 2).
 
 ### Shadows, strokes, radii, motion
 
@@ -675,7 +675,7 @@ the user patch, with the stored keys unchanged.
 rail's horizontal and server-bar modes, the chat header bar, composer toolbar positions and button styles. Each variant
 gets parity shots of its own (new baselines) and runs in the behaviour suite.
 
-**Phase 7: packages, validation, lint and hot reload (6–8 d).** *Part 1 done:* data-only theme packages (`src/extras/themes/`, docs/plugins.md "Themes"): the `webox-ui/1` manifest with a layout, core-token and value overrides per mode, bundled fonts and images (remote images as static https URLs fetched once and cached); every finding with file and JSON path, a package with an error never applied (the last good version stays); repository entries `kind: "theme"` installed through the plugin repository flow with its signature check and SHA-256 pinning; **Settings > Themes**; `webox --lint-ui`; a polled development folder (`WEBOX_UI_DEV`). `Themes::add` + `select` take a package made in code. Planned: Manifest, loader, repository `kind: "theme"`, the legacy
+**Phase 7: packages, validation, lint and hot reload (6–8 d).** *Part 1 done:* data-only theme packages (`src/extras/themes/`, docs/plugins.md "Themes"): the `webox-ui/1` manifest with a layout, core-token and value overrides per mode, bundled fonts and images (remote images as static https URLs fetched once and cached); every finding with file and JSON path, a package with an error never applied (the last good version stays); repository entries `kind: "theme"` installed through the plugin repository flow with its signature check and SHA-256 pinning; **Settings > Themes**; `webox --lint-ui`; a polled development folder (`WEBOX_UI_DEV`). `Themes::add` + `select` take a package made in code. *Part 2 done:* icon overrides (`"icons"`: Webox icon name → bundled SVG, checked by `icons::check_svg`: 256 KB, no scripts, entities or external references, must rasterise; drawn as coverage in the replaced icon's tint, a bad one falls back to the built-in icon with a warning; `Icons` drops its rasters when the override set changes) and a third bundled font weight, `bold` (a `bold` family that is the semibold chain unless a theme bundles one; message bold and headings use it). Planned: Manifest, loader, repository `kind: "theme"`, the legacy
 adapter, the user-ordered patch list, `--lint-ui`, the error UI, the dev watcher, the Settings > Layout picker and the
 `docs/plugins.md` reference sections (one per component contract).
 

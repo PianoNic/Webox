@@ -174,7 +174,8 @@ A theme is a folder with a manifest, `webox-ui.json`, and the files it names. An
   "values": { "card.radius": 14, "chat_header.call_button.background": "#5E81AC" },
   "dark":  { "tokens": { "theme-gradient-secondary-0-background": "#3B4252", "text-primary": "#ECEFF4" } },
   "light": { "tokens": { "text-primary": "#2E3440" } },
-  "fonts": { "body": "fonts/Inter-Regular.ttf", "semibold": "fonts/Inter-SemiBold.ttf" },
+  "fonts": { "body": "fonts/Inter-Regular.ttf", "semibold": "fonts/Inter-SemiBold.ttf", "bold": "fonts/Inter-Bold.ttf" },
+  "icons": { "chat-filled": "icons/chat.svg", "settings-regular": "icons/settings.svg" },
   "images": { "preview": "images/preview.png" }
 }
 ```
@@ -189,8 +190,9 @@ A theme is a folder with a manifest, `webox-ui.json`, and the files it names. An
 | `tokens` | core Momentum tokens (`"text-primary"`, `"listItem-primary:checked"`, names as in `src/ui/theme/tokens.rs`) → `#RRGGBB` or `#RRGGBBAA`. An unknown token is a warning and is ignored. |
 | `values` | Webox values by name (`src/ui/theme/values.rs`): font sizes (`font.body`, ...), lengths (`card.radius`) and motion (`motion.rail.expand`, seconds) take a number; component colours (`chat_header.call_button.background`, ...) take a colour. An unknown name or a value of the wrong kind is an error. |
 | `dark`, `light` | `tokens` and `values` for dark or light themes only, over the top-level ones. The Momentum theme chosen under Appearance decides which applies. |
-| `fonts` | `body` and `semibold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. Remote fonts are refused. |
+| `fonts` | `body`, `semibold` and `bold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. `body` is the UI font, `semibold` the weight of titles, names and selected labels, `bold` the weight of bold markup and headings in messages (without it, the semibold font). Remote fonts are refused. WOFF and WOFF2 files are not read: convert them to TTF first. |
 | `images` | name → a bundled PNG, JPEG, GIF or WebP file (4 MB each at most), or a fixed `https://` URL. Webox fetches a URL once, without cookies and without adding anything to it, and caches it; the theme's card lists the hosts. `preview` is shown on the theme's card. |
+| `icons` | Webox icon name (`chat-filled`, `settings-regular`, ..., as in `assets/icons` and the names layouts use) → a bundled `.svg` file drawn in place of that icon. It is drawn like the icon it replaces: as a shape in the colour Webox gives that icon (text and icon colours, hover and selected states), so its own colours do not matter; use `currentColor` or black. An icon file must be 256 KB at most, must not contain scripts, `<image>`, `<foreignObject>`, `<!DOCTYPE>` / entities or `@import`, may only link to `#id`s inside itself, and must draw something. A file that fails any check, an unknown icon name or a missing file is a warning: the built-in icon stays and the rest of the theme applies. |
 
 Unknown keys are errors, so a misspelt key never silently does nothing. Paths are relative to the folder and must stay
 inside it.

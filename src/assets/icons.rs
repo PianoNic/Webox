@@ -23,14 +23,16 @@ pub(crate) const FALLBACKS: &[(&str, &str)] = &[
     ("update_24", "refresh-regular"), // the rail's update button
 ];
 
-/// Whether an SVG is single-colour black line art (every fill / stroke / stop colour black or none).
-fn mono_black(data: &[u8]) -> bool {
+/// Whether an SVG is single-colour black line art (every fill / stroke / stop colour black or none); with `current_is_ink`,
+/// `currentColor` counts as that ink too (a theme's icon override is drawn in the theme's ink).
+fn mono(data: &[u8], current_is_ink: bool) -> bool {
     let s = String::from_utf8_lossy(data);
     let mut any = false;
     for key in ["fill=\"", "stroke=\"", "stop-color=\""] {
         for part in s.split(key).skip(1) {
             let v = part.split('"').next().unwrap_or("").to_ascii_lowercase();
             match v.as_str() {
+                "currentcolor" if current_is_ink => any = true,
                 "none" | "currentcolor" => {}
                 "black" | "#000" | "#000000" => any = true,
                 _ => return false,
@@ -53,6 +55,54 @@ pub fn static_name(name: &str) -> Option<&'static str> {
 
 fn lookup(name: &str) -> Option<&'static [u8]> {
     find(ICON_TABLE, name).or_else(|| FALLBACKS.iter().find(|f| f.0 == name).and_then(|f| find(ICON_TABLE, f.1)))
+}
+
+/// Whether `name` is an icon Webox can draw (a theme package may override only these).
+pub fn known(name: &str) -> bool { lookup(name).is_some() }
+
+/// Icon overrides of the applied theme package (extras/themes): icon name -> SVG, each checked by [`check_svg`]. Drawn in place
+/// of the built-in icon with the same tint; an override that does not rasterise falls back to the built-in icon.
+type Overrides = std::sync::Arc<HashMap<String, std::sync::Arc<[u8]>>>;
+static OVERRIDES: std::sync::RwLock<Option<Overrides>> = std::sync::RwLock::new(None);
+/// Bumped by [`set_overrides`]; an [`Icons`] cache made under another generation drops its icon rasters.
+static OVERRIDE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Replaces the icon overrides (empty: the built-in icons only).
+pub fn set_overrides(map: impl IntoIterator<Item = (String, Vec<u8>)>) {
+    let m: HashMap<String, std::sync::Arc<[u8]>> = map.into_iter().map(|(k, v)| (k, v.into())).collect();
+    let mut w = OVERRIDES.write().unwrap_or_else(|e| e.into_inner());
+    if m.is_empty() && w.is_none() { return; }
+    *w = (!m.is_empty()).then(|| std::sync::Arc::new(m));
+    OVERRIDE_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+fn overridden(name: &str) -> Option<std::sync::Arc<[u8]>> {
+    OVERRIDES.read().ok()?.as_ref()?.get(name).cloned()
+}
+
+/// The largest SVG a theme may bundle as an icon.
+pub const SVG_MAX: usize = 256 << 10;
+
+/// Checks an SVG a theme bundles as an icon: at most [`SVG_MAX`] bytes, UTF-8 SVG markup without scripts, entities, embedded
+/// documents or external references (only `#id` links and `url(#id)`), that the icon rasteriser draws with something visible.
+pub fn check_svg(data: &[u8]) -> Result<(), String> {
+    if data.len() > SVG_MAX { return Err(crate::trq!("larger than {{0}} KB", SVG_MAX >> 10)); }
+    let s = std::str::from_utf8(data).map_err(|_| crate::trq!("not UTF-8 text").into_owned())?.to_ascii_lowercase();
+    if !s.contains("<svg") { return Err(crate::trq!("not an SVG file").into()); }
+    for bad in ["<!doctype", "<!entity", "<script", "<foreignobject", "<image", "<iframe", "@import", "javascript:"] {
+        if s.contains(bad) { return Err(crate::trq!("contains {{0}}; an icon must not load or run anything", bad)); }
+    }
+    let inside = |rest: &str| rest.trim_start().trim_start_matches(['"', '\'']).starts_with('#');
+    // Every href (href, xlink:href) and url(...) must point inside the file.
+    let hrefs = s.split("href").skip(1).all(|p| p.trim_start().strip_prefix('=').is_some_and(inside));
+    if !hrefs || !s.split("url(").skip(1).all(inside) { return Err(crate::trq!("refers to something outside the file; only #id references are allowed").into()); }
+    let img = raster_px(data, true, 16, None).ok_or_else(|| crate::trq!("cannot be drawn").into_owned())?;
+    if img.pixels.iter().all(|p| p.a() == 0) { return Err(crate::trq!("draws nothing").into()); }
+    Ok(())
+}
+
+/// Rasterises the icon `name`: the theme's override when there is one and it draws, else the built-in icon.
+fn raster_named(name: &str, px: u32) -> Option<egui::ColorImage> {
+    overridden(name).and_then(|d| raster_px(&d, true, px, None)).or_else(|| raster_px(lookup(name)?, true, px, Some(name)))
 }
 
 /// The emoji file name for a character sequence: lowercase code points joined by "-".
@@ -221,12 +271,25 @@ impl Sized {
 
 #[derive(Default)]
 /// (plain icons, art rasters per size, emoji rasters per size, whether an art SVG is single-colour; parsed once per name)
-pub struct Icons(HashMap<&'static str, TextureHandle>, Sized, Sized, HashMap<&'static str, bool>);
+/// The last field is the icon-override generation the icon rasters were made under.
+pub struct Icons(HashMap<&'static str, TextureHandle>, Sized, Sized, HashMap<&'static str, bool>, u64);
 
 impl Icons {
+    /// Drops the icon rasters when the theme's icon overrides changed (the logo and pictures keep theirs).
+    fn sync(&mut self) {
+        let g = OVERRIDE_GEN.load(std::sync::atomic::Ordering::Relaxed);
+        if g == self.4 { return; }
+        self.4 = g;
+        self.0.retain(|k, _| !known(k));
+        (self.1, self.2) = (Sized::default(), Sized::default());
+        self.3.clear();
+    }
+
     fn tex(&mut self, ctx: &egui::Context, name: &'static str) -> Option<egui::TextureId> {
+        self.sync();
         if let Some(t) = self.0.get(name) { return Some(t.id()); }
-        let img = match take_prewarmed(Kind::Icon, name) { Some(i) => i, None => raster_icon(name, lookup(name)?)? };
+        let pre = if overridden(name).is_none() { take_prewarmed(Kind::Icon, name) } else { None };
+        let img = match pre { Some(i) => i, None => raster_named(name, PX)? };
         let t = ctx.load_texture(name, img, SCALED);
         let id = t.id();
         self.0.insert(name, t);
@@ -235,7 +298,9 @@ impl Icons {
 
     /// Draws a multi-colour illustration / avatar (an SVG from the icon set) in its own colours, rasterised at 256 px.
     pub fn art(&mut self, ui: &egui::Ui, name: &'static str, rect: Rect) -> bool {
-        let Some(data) = lookup(name) else { return false };
+        self.sync();
+        let over = overridden(name).filter(|d| raster_px(d, false, 16, None).is_some());
+        let Some(data) = over.as_deref().or_else(|| lookup(name)) else { return false };
         // Single-colour black line art (the Momentum fallbacks contacts-320 / message-send-320, ...) is drawn in the theme's ink,
         // like the -black / -white art variants switch by theme. Found once with the raster (kept with it), not every frame.
         // Rasterised at the drawn size in device pixels (cached per size), snapped to the pixel grid, like `paint`: a 256 px raster
@@ -243,7 +308,7 @@ impl Icons {
         // and was cut flat on whichever sides the sub-pixel position put on that border.
         let ppp = ui.ctx().pixels_per_point();
         let px = (rect.width() * ppp).round().clamp(1.0, 1024.0) as u32;
-        let mono = *self.3.entry(name).or_insert_with(|| mono_black(data));
+        let mono = *self.3.entry(name).or_insert_with(|| mono(data, over.is_some()));
         let ctx = ui.ctx();
         let Some(id) = self.1.get(ctx, (name, px), || raster_px(data, mono, px, None).map(|img| ctx.load_texture(format!("art-{name}@{px}"), img, egui::TextureOptions::LINEAR))) else { return false };
         let tint = if mono { art_ink() } else { Color32::WHITE };
@@ -291,9 +356,10 @@ impl Icons {
     /// Draws an icon rasterised at `rect`'s size in device pixels (cached per size), as sharp as the SVG allows: the 64 px raster
     /// scaled down turned round edges into steps. Falls back to that raster when the SVG can't be rasterised at this size.
     pub fn paint(&mut self, ui: &egui::Ui, name: &'static str, rect: Rect, tint: Color32) {
+        self.sync();
         let px = (rect.width() * ui.ctx().pixels_per_point()).round().clamp(1.0, 256.0) as u32;
         let ctx = ui.ctx();
-        let Some(id) = self.2.get(ctx, (name, px), || lookup(name).and_then(|d| raster_px(d, true, px, Some(name))).map(|img| ctx.load_texture(format!("{name}@{px}"), img, egui::TextureOptions::LINEAR))) else {
+        let Some(id) = self.2.get(ctx, (name, px), || raster_named(name, px).map(|img| ctx.load_texture(format!("{name}@{px}"), img, egui::TextureOptions::LINEAR))) else {
             if let Some(id) = self.tex(ui.ctx(), name) { ui.painter().image(id, grow(rect, PX), Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint); }
             return;
         };
@@ -414,5 +480,44 @@ mod emoji_tests {
         assert_eq!(emoji_key("\u{1F60B}"), Some("1f60b"));
         assert_eq!(emoji_key("\u{1FAEB}"), None); // too new for the set: omitted, never an icon
         assert_eq!(emoji_key("\u{1F600}"), Some("1f600"));
+    }
+}
+
+#[cfg(test)]
+mod override_tests {
+    use super::*;
+
+    #[test]
+    fn an_override_is_drawn_tinted_and_a_broken_one_falls_back() {
+        let name = ICON_TABLE[0].0; // drawn by no other test
+        let builtin = raster_named(name, 32).expect("built-in");
+        // Colourful markup still becomes coverage: drawn in the caller's tint like the icon it replaces.
+        let red = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect fill="#ff0000" width="10" height="10"/></svg>"##;
+        assert!(check_svg(red).is_ok());
+        set_overrides([(name.to_string(), red.to_vec())]);
+        let over = raster_named(name, 32).expect("override");
+        assert!(over.pixels.iter().all(|p| p.r() == p.a() && p.g() == p.a() && p.b() == p.a()), "white coverage, tinted when drawn");
+        assert!(over.pixels != builtin.pixels);
+        // One that does not rasterise: the built-in icon.
+        set_overrides([(name.to_string(), b"<svg".to_vec())]);
+        assert!(raster_named(name, 32).unwrap().pixels == builtin.pixels);
+        set_overrides([]);
+        assert!(raster_named(name, 32).unwrap().pixels == builtin.pixels);
+    }
+
+    #[test]
+    fn check_svg_refuses_external_references() {
+        let ok = br##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><defs><path id="a" d="M0 0h10v10H0z"/><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs><use xlink:href="#a" fill="url(#g)"/></svg>"##;
+        assert_eq!(check_svg(ok), Ok(()));
+        for bad in [
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><use href="other.svg#a"/></svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,AAAA"/></svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(x.css);</style></svg>"##,
+            r##"<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>"##,
+            "plain text",
+        ] {
+            assert!(check_svg(bad.as_bytes()).is_err(), "{bad}");
+        }
+        assert!(mono(br##"<svg><path fill="currentColor"/></svg>"##, true) && !mono(br##"<svg><path fill="currentColor"/></svg>"##, false));
     }
 }

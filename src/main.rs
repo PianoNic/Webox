@@ -206,10 +206,10 @@ fn round_corners(_cc: &eframe::CreationContext<'_>) {}
 /// Points scrolled per mouse-wheel notch (egui's default is 40).
 const WHEEL_PT_PER_NOTCH: f32 = 60.0;
 
-fn set_fonts(ctx: &egui::Context) { set_fonts_with(ctx, [None, None]); }
+fn set_fonts(ctx: &egui::Context) { set_fonts_with(ctx, [None, None, None]); }
 
-/// The fonts, with a theme package's regular and semibold font files first when it has them (extras/themes).
-fn set_fonts_with(ctx: &egui::Context, theme: [Option<Vec<u8>>; 2]) {
+/// The fonts, with a theme package's regular, semibold and bold font files first when it has them (extras/themes).
+fn set_fonts_with(ctx: &egui::Context, theme: [Option<Vec<u8>>; 3]) {
     let dir = std::env::var("WINDIR").map(|w| PathBuf::from(w).join("Fonts")).unwrap_or_default();
     let mut fonts = egui::FontDefinitions::default();
     // Font files are mapped / loaded once and handed to egui as static slices, never copied (assets/font_file.rs).
@@ -236,12 +236,19 @@ fn set_fonts_with(ctx: &egui::Context, theme: [Option<Vec<u8>>; 2]) {
     windows_fallback_fonts(&mut fonts, &dir);
     #[cfg(not(windows))]
     linux_fonts(&mut fonts);
-    let [body, semibold] = theme;
+    let [body, semibold, bold] = theme;
     for (key, bytes, family) in [("theme", body, egui::FontFamily::Proportional), ("theme-sb", semibold, egui::FontFamily::Name("semibold".into()))] {
         let Some(b) = bytes else { continue };
         fonts.font_data.insert(key.into(), std::sync::Arc::new(egui::FontData::from_owned(b)));
         if let Some(list) = fonts.families.get_mut(&family) { list.insert(0, key.into()); }
     }
+    // Bold (markup such as <b> and **): the semibold chain unless a theme bundles a bold font, which goes first.
+    let mut bl = fonts.families.get(&egui::FontFamily::Name("semibold".into())).cloned().unwrap_or_default();
+    if let Some(b) = bold {
+        fonts.font_data.insert("theme-bold".into(), std::sync::Arc::new(egui::FontData::from_owned(b)));
+        bl.insert(0, "theme-bold".into());
+    }
+    fonts.families.insert(egui::FontFamily::Name("bold".into()), bl);
     ctx.set_fonts(fonts);
 }
 

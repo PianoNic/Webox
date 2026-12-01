@@ -47,6 +47,7 @@ impl App {
         let p = self.themes.active_pkg();
         self.layout = p.as_ref().and_then(|p| p.layout.as_deref()).and_then(|j| crate::ui::layout::load(j).ok())
             .map_or_else(Default::default, |(_, c)| crate::ui::layout::main::Main::new(c));
+        crate::icons::set_overrides(p.as_ref().map(|p| p.icons.clone()).unwrap_or_default());
         let fonts = p.map(|p| p.fonts.clone()).unwrap_or_default();
         let custom = fonts.iter().any(Option::is_some);
         if custom || self.themes.fonts_on { crate::set_fonts_with(ctx, fonts); self.themes.fonts_on = custom; }
