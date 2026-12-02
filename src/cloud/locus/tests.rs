@@ -324,7 +324,7 @@ fn scrub_hides_addresses() {
     assert!(!scrub("user a@b.example not found").contains('@'));
 }
 
-/// Manual, live, ONE short test call (rings ≈ 4 s, then hangs up) to the single authorised address (someone who agreed
+/// Manual, live, ONE short test call (rings ≈ 4 s, then hangs up; `WEBOX_LIVE_CALL_SECS` holds it that long) to the single authorised address (someone who agreed
 /// to it; the address here is a placeholder). Run with
 /// `WEBOX_CALL_TEST_ONLY=jonas.weber@example.com cargo test live_call -- --ignored --nocapture` on weekdays 08–18.
 #[test]
@@ -340,10 +340,11 @@ fn live_call() {
     let kms = s["refresh_token"].as_str().filter(|r| !r.is_empty())
         .map(|r| (r.to_string(), crate::cloud::auth::saved_broker(s["idbroker_base"].as_str())));
     let c = crate::cloud::start(token, s["device"].as_str().map(String::from), kms);
-    let end = Instant::now() + Duration::from_secs(60);
+    let hold = Duration::from_secs(std::env::var("WEBOX_LIVE_CALL_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(5));
+    let end = Instant::now() + Duration::from_secs(60) + hold;
     let (mut dialled, mut rang_at, mut hung, mut audited) = (false, None::<Instant>, false, false);
     while let Some(left) = end.checked_duration_since(Instant::now()) {
-        if let Some(t) = rang_at { if !hung && t.elapsed() >= Duration::from_secs(5) { println!("hanging up"); c.req(Req::Call(CallReq::HangUp)); hung = true; } }
+        if let Some(t) = rang_at { if !hung && t.elapsed() >= hold { println!("hanging up"); c.req(Req::Call(CallReq::HangUp)); hung = true; } }
         match c.rx.recv_timeout(left.min(Duration::from_millis(500))) {
             Ok(Resp::Status(m)) if m == "Connected" && !dialled => { dialled = true; println!("dialling"); c.req(Req::Call(CallReq::Dial(guard.clone(), audio::Choice::default()))); }
             Ok(Resp::Status(m)) => println!("status: {}", if m.starts_with("calls:") { m } else { m.chars().take(40).collect() }),

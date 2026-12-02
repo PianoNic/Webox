@@ -12,8 +12,7 @@
 //! 4. Another camera mid-call: a new feed on the same line, no negotiation; the first picture is a key frame.
 //!
 //! The far end's camera: a participant other than us whose `status.videoStatus` is SENDRECV / SENDONLY (`peer_video`).
-//! Its pictures arrive on `video/main` and are decoded into `video_rx::MAIN`; when they come from an SSRC the answer
-//! didn't declare, it is declared on our side (`Session::media_tick`, `Media::redeclare`).
+//! Its pictures arrive on `video/main` and are decoded into `video_rx::MAIN`.
 //!
 //! The UI's side (call window): `CallReq::Video(Some(PreviewKey))` / `CallReq::Video(None)`, `Resp::CallVideo(VideoInfo)`,
 //! the pictures from `cloud::video_rx::{remote, self_view}`.
@@ -125,14 +124,14 @@ impl Session {
         let Some(m) = c.media.as_ref() else { return self.video_sync() };
         let up = c.answered && c.roap_done && m.state() == MediaState::Connected;
         let want = self.calls.video_want.is_some();
-        if up && want && c.video.feed.is_none() && !m.lines_negotiated() {
+        if up && want && c.video.feed.is_none() && !m.camera_negotiated() {
             // the server never answered the call's video lines: say so once, the camera stays off
             dbg_conn("call: video: the media server did not accept the video line, camera off");
             self.calls.video_want = None;
             let _ = self.out.send(Resp::Error(crate::trq!("Video not possible: the media server didn't accept this call's video line.").into_owned()));
             return self.video_sync();
         }
-        if next_step(up, m.lines_negotiated(), want, c.video.feed.is_some()) == Step::Start { self.video_start(); }
+        if next_step(up, m.camera_negotiated(), want, c.video.feed.is_some()) == Step::Start { self.video_start(); }
         self.video_sync();
     }
 
@@ -171,9 +170,6 @@ impl Session {
         if on == c.video.remote { return; }
         dbg_conn(&format!("call: video: the far end's camera {}", if on { "on" } else { "off" }));
         c.video.remote = on;
-        if let Some(m) = c.media.as_ref() {
-            if on { m.expect.fetch_or(crate::cloud::media::EXPECT_VIDEO, Ordering::Relaxed); } else { m.expect.fetch_and(!crate::cloud::media::EXPECT_VIDEO, Ordering::Relaxed); }
-        }
         if !on { crate::cloud::video_rx::clear_remote(); }
         self.video_tick();
     }

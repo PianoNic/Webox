@@ -152,7 +152,7 @@ impl Session {
         // another ROAP round (a media reconnect) runs: the share's lines wait for the next tick
         let (busy, tx_due) = (!c.roap_done, phase == Phase::Sharing && !s.tx_checked && age > TX_CHECK);
         // a media reconnect replaced the connection: the running share goes on in the new one (same floor, no request)
-        if phase == Phase::Sharing && s.feed.is_none() && !busy && c.media.as_ref().is_some_and(|m| m.state() == MediaState::Connected && m.lines_negotiated()) {
+        if phase == Phase::Sharing && s.feed.is_none() && !busy && c.media.as_ref().is_some_and(|m| m.state() == MediaState::Connected && m.share_negotiated()) {
             return self.share_refeed();
         }
         if tx_due {
@@ -183,7 +183,7 @@ impl Session {
     /// floor request comes next; nothing is renegotiated.
     fn share_negotiate(&mut self) {
         let Some(c) = self.calls.cur.as_ref() else { return };
-        if !c.media.as_ref().is_some_and(|m| m.lines_negotiated()) {
+        if !c.media.as_ref().is_some_and(|m| m.share_negotiated()) {
             return self.share_failed(&crate::trq!("Sharing failed: the media server didn't accept this call's share line.").into_owned());
         }
         self.share_answered();
@@ -248,7 +248,7 @@ impl Session {
 
     /// The far end's share, from the locus: on when the `content` floor is GRANTED to a participant still in the call
     /// (not us), off when it is released or that participant left. Its pictures arrive on `video/slides`, offered from the
-    /// call's start; an SSRC the answer didn't name is declared on our side (`Session::media_tick`).
+    /// call's start.
     fn remote_share_from(&mut self, l: &Value) {
         let Some(c) = self.calls.cur.as_mut() else { return };
         let now = crate::cloud::share_rx::remote_sharer(l, &c.self_url);
@@ -259,16 +259,11 @@ impl Session {
                 crate::cloud::share_rx::clear();
                 (c.remote_share, c.remote_since, c.rx_warned) = (Some(shown.clone()), Some(Instant::now()), false);
                 let _ = self.out.send(Resp::RemoteShare(Some(shown)));
-                if let Some(m) = c.media.as_ref() {
-                    m.expect.fetch_or(crate::cloud::media::EXPECT_SHARE, Ordering::Relaxed);
-                    // counted per share: a second share from a new SSRC is declared like the first (`undeclared_video`)
-                    m.rx_video.store(0, Ordering::Relaxed);
-                }
+                if let Some(m) = c.media.as_ref() { m.rx_video.store(0, Ordering::Relaxed); } // counted per share
             }
             (None, true) => {
                 dbg_conn("call: share: the far end's share released");
                 c.remote_share = None;
-                if let Some(m) = c.media.as_ref() { m.expect.fetch_and(!crate::cloud::media::EXPECT_SHARE, Ordering::Relaxed); }
                 crate::cloud::share_rx::clear();
                 let _ = self.out.send(Resp::RemoteShare(None));
             }
@@ -281,10 +276,10 @@ impl Session {
         let Some(c) = self.calls.cur.as_mut() else { return };
         let Some(since) = c.remote_since.filter(|_| c.remote_share.is_some()) else { return };
         let Some(m) = c.media.as_ref() else { return };
-        let (seen, rx) = (m.seen_video.any(), m.rx_video.load(Ordering::Relaxed));
+        let rx = m.rx_video.load(Ordering::Relaxed);
         if !c.rx_warned && crate::cloud::share_rx::latest().is_none() && since.elapsed() > RX_NOTHING {
             c.rx_warned = true;
-            dbg_conn(&format!("call: share: nothing decoded after {} s (video packets {rx}, seen on the wire {})", RX_NOTHING.as_secs(), seen));
+            dbg_conn(&format!("call: share: nothing decoded after {} s (video packets {rx})", RX_NOTHING.as_secs()));
             let msg = match c.remote_share.clone().filter(|n| !n.is_empty()) {
                 Some(who) => crate::trq!("{{0}} is sharing the screen, but no picture arrives.", who),
                 None => crate::trq!("The other side is sharing the screen, but no picture arrives.").into_owned(),

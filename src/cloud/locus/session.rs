@@ -156,7 +156,7 @@ impl Session {
         self.new_media()
     }
 
-    /// A new media connection (peer connection, ICE, DTLS) on the open audio devices, and its OFFER (all four lines,
+    /// A new media leg (a connection per line: ICE, DTLS) on the open audio devices, and its OFFER (all four lines,
     /// every candidate): the join's, and each media reconnect's. Remembers where the system routes to Webex from
     /// (`Calls::route`), for the network-change check.
     fn new_media(&mut self) -> Result<(Media, String), String> {
@@ -325,7 +325,6 @@ impl Session {
                         dbg_conn(&format!("call: roap ANSWER seq={seq} not applied: {}", scrub(&e)));
                         // the round is over either way; a media reconnect's attempt failed
                         if let Some(c) = self.calls.cur.as_mut() { (c.roap_done, c.offer_at) = (true, None); if c.recovery.attempt_at.is_some() { c.recovery.attempt_failed = true; } }
-                        if let Some(m) = self.calls.cur.as_ref().and_then(|c| c.media.as_ref()) { let _ = m.abandon_offer(); }
                         self.media_trouble(&crate::trq!("Media negotiation failed: the media server's answer wasn't accepted.").into_owned());
                     }
                 }
@@ -351,10 +350,9 @@ impl Session {
             "ERROR" => {
                 dbg_conn("call: roap ERROR, call kept");
                 if let Some(c) = self.calls.cur.as_mut().filter(|c| !c.roap_done && c.roap_seq == seq) {
-                    // our own OFFER refused: back to the last answer; a media reconnect's attempt failed
+                    // our own OFFER refused: the round is over; a media reconnect's attempt failed
                     (c.roap_done, c.offer_at) = (true, None);
                     if c.recovery.attempt_at.is_some() { c.recovery.attempt_failed = true; dbg_conn(&format!("call: media reconnect: roap ERROR for OFFER seq={seq}, attempt failed")); }
-                    if let Some(m) = c.media.as_ref() { let _ = m.abandon_offer(); }
                 }
             }
             _ => {} // OK, TURN_DISCOVERY_RESPONSE, SHUTDOWN: nothing to do
@@ -424,7 +422,6 @@ impl Session {
         c.video.feed = None;
         if let Some(s) = c.share.as_mut() { s.detach(); }
         let old = c.media.take();
-        let expect = old.as_ref().map_or(0, |m| m.expect.load(Ordering::Relaxed));
         (c.roap_done, c.offer_at, c.media_up_at) = (false, None, None);
         if let Some(m) = old { m.close(); }
         let (media, offer) = match self.new_media() {
@@ -435,7 +432,6 @@ impl Session {
                 return;
             }
         };
-        media.expect.store(expect, Ordering::Relaxed);
         let Some(c) = self.calls.cur.as_mut() else { return media.close() };
         c.media = Some(media);
         c.roap_seq += 1;
@@ -469,18 +465,6 @@ impl Session {
         let leave = json!({"device": self.device_body(), "usingResource": null, "correlationId": jose::uuid()});
         let r = self.http_signal("PUT", &format!("{url}/participant/{id}/leave"), Some(leave));
         dbg_conn(&format!("call: leave after media loss -> {}", r.as_ref().map_or_else(|e| format!("failed: {}", scrub(e)), |_| "ok".into())));
-    }
-
-    /// Every tick, between ROAP rounds: the far end's audio, camera or share arriving from an SSRC webrtc-rs doesn't take
-    /// yet is declared on our side (`Media::redeclare`, no message to the server).
-    pub(super) fn media_tick(&mut self) {
-        let Some(c) = self.calls.cur.as_ref().filter(|c| c.answered && c.roap_done) else { return };
-        let Some(m) = c.media.as_ref().filter(|m| m.state() == MediaState::Connected) else { return };
-        match m.redeclare() {
-            Ok(w) if w.is_empty() => {}
-            Ok(w) => dbg_conn(&format!("call: declared the far end's {} SSRC (seen on the wire, nothing taken yet)", w.join(" + "))),
-            Err(e) => dbg_conn(&format!("call: declaring the far end's SSRC failed: {}", scrub(&e))),
-        }
     }
 
     /// Every tick while joined without connected media: the Locus keep-alive of this device (`GET keepAliveUrl`) every
@@ -617,7 +601,7 @@ impl Session {
             return Ok(());
         }
         let (tick, now) = (d["tick"].as_bool() == Some(true), Instant::now());
-        if tick { self.calls.tick_queued.store(false, Ordering::SeqCst); self.share_tick(); self.share_rx_tick(); self.video_tick(); self.recovery_tick(); self.media_tick(); self.locus_keepalive_tick(); }
+        if tick { self.calls.tick_queued.store(false, Ordering::SeqCst); self.share_tick(); self.share_rx_tick(); self.video_tick(); self.recovery_tick(); self.locus_keepalive_tick(); }
         // any locus event with its state: a group space's meeting starting / ending shows on the space
         else if full_locus(d).is_some() { self.space_meeting_locus(locus_of(d), &locus_url_of(d)); }
         let (url, carried) = match self.calls.cur.as_mut() {

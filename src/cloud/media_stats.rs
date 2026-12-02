@@ -136,17 +136,18 @@ impl Live {
         self.share_frames.store(frames, Ordering::Relaxed);
     }
 
-    /// The counters filled in from the packets, with `get_stats`' figures on top.
-    pub fn snapshot(&self, report: &StatsReport) -> Snapshot {
+    /// The counters filled in from the packets, with `get_stats`' figures (one report per connection, the audio's first:
+    /// the round trip is its) on top.
+    pub fn snapshot(&self, reports: &[StatsReport]) -> Snapshot {
         let mut s = Snapshot { at: Some(Instant::now()), ..Default::default() };
         if let Ok(r) = self.rx.lock() { for (i, rx) in r.iter().enumerate() { s.rx[i] = rx.flow(if i == AUDIO { AUDIO_CLOCK } else { VIDEO_CLOCK }); } }
         if let Ok(r) = self.rr.lock() { for (i, x) in r.iter().enumerate() { if let Some((f, j)) = x { s.tx[i].fraction_lost = Some(*f); s.tx[i].jitter_ms = Some(*j); } } }
         let sz = self.share_size.load(Ordering::Relaxed);
         if sz != 0 { s.tx[SHARE].size = Some(((sz >> 32) as u32, sz as u32)); }
         s.tx[SHARE].frames = self.share_frames.load(Ordering::Relaxed);
-        for r in report.reports.values() {
+        for r in reports.iter().flat_map(|r| r.reports.values()) {
             match r {
-                StatsReportType::CandidatePair(p) if p.nominated && p.current_round_trip_time > 0.0 => s.rtt_ms = Some((p.current_round_trip_time * 1000.0) as f32),
+                StatsReportType::CandidatePair(p) if s.rtt_ms.is_none() && p.nominated && p.current_round_trip_time > 0.0 => s.rtt_ms = Some((p.current_round_trip_time * 1000.0) as f32),
                 StatsReportType::OutboundRTP(o) => {
                     let i = if o.kind == "audio" { AUDIO } else if o.track_identifier == SHARE_TRACK { SHARE } else { VIDEO };
                     s.tx[i].bytes += o.bytes_sent;
@@ -160,7 +161,7 @@ impl Live {
     }
 }
 
-/// The id of the share's sending track (`Media::add_lines`).
+/// The id of the share's sending track (`Media::connect`).
 pub const SHARE_TRACK: &str = "slides";
 
 /// The middle 32 bits of the NTP time (what a receiver report's LSR echoes).
@@ -243,7 +244,7 @@ mod tests {
         let pkts: Vec<Box<dyn Packet + Send + Sync>> = vec![Box::new(rr)];
         l.rr(AUDIO, Some(42), &pkts, AUDIO_CLOCK);
         l.share_sent(1920, 1080, 33);
-        let s = l.snapshot(&StatsReport { reports: Default::default() });
+        let s = l.snapshot(&[]);
         assert_eq!(s.tx[AUDIO].fraction_lost, Some(0.25), "our SSRC's block, not the other one");
         assert_eq!(s.tx[AUDIO].jitter_ms, Some(10.0));
         assert_eq!((s.tx[SHARE].size, s.tx[SHARE].frames), (Some((1920, 1080)), 33));
