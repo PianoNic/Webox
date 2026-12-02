@@ -47,8 +47,11 @@ pub(super) fn iso_now() -> String { // pub(super): file SCRs use the same aad
 #[allow(clippy::too_many_arguments)]
 pub(super) fn gif_share_body(key_url: &str, title: &str, url: &str, still: &str, w: u32, h: u32, size: u64,
     enc_text: &mut dyn FnMut(&str) -> Result<String, String>, enc_scr: &mut dyn FnMut(&Value) -> Result<String, String>) -> Result<Value, String> {
-    let name = if title.trim().is_empty() { "giphy.gif" } else { title.trim() };
-    let file = json!({"objectType": "file", "displayName": enc_text(name)?, "mimeType": "image/gif",
+    // The official client decides by the name whether a file is an image: without ".gif" it never loads the GIF
+    // (ImageService: "Cannot download preview, file is not an image").
+    let title = title.trim();
+    let name = if title.is_empty() { "giphy.gif".to_string() } else if title.to_ascii_lowercase().ends_with(".gif") { title.to_string() } else { format!("{title}.gif") };
+    let file = json!({"objectType": "file", "displayName": enc_text(&name)?, "mimeType": "image/gif",
         "scr": enc_scr(&json!({"loc": url}))?, "url": GIPHY_URL, "fileSize": size,
         "image": {"url": GIPHY_URL, "scr": enc_scr(&json!({"loc": still}))?, "width": w, "height": h}});
     Ok(json!({"verb": "share", "encryptionKeyUrl": key_url,
