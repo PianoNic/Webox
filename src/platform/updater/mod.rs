@@ -3,6 +3,7 @@
 //! macOS replaces the whole Webox.app (`macos.rs`, from `webox-<v>-macos-universal.zip`).
 //! The state lives here; the UI reads it every frame (`status`) and the workers wake the window when it changes.
 pub mod release;
+pub mod handover;
 pub mod net;
 pub mod swap;
 pub mod zip;
@@ -153,28 +154,58 @@ fn run_install(rel: &Release) -> Result<(), String> {
     res
 }
 
-/// Starts the new program (with `--updated`). On failure the old program is put back and the error returned.
-pub fn restart() -> Result<(), String> {
-    #[cfg(not(target_os = "macos"))]
-    let exe = exe()?;
-    let args: Vec<String> = std::env::args().skip(1).filter(|a| a != UPDATED_FLAG).collect();
-    #[cfg(target_os = "macos")]
-    if let Err(e) = macos::restart(&args) {
+/// Set once the new program is started: the restart never runs twice (the frame after the restart used to start a second
+/// copy while the window was still closing).
+static RESTARTED: AtomicBool = AtomicBool::new(false);
+
+/// Starts the new program (`--updated --wait-pid <this pid>`, `win`: where the main window is) and returns; the caller then
+/// exits this process at once (`App::exit_for_update`), and the new program waits for that before it opens its window.
+/// When it can't be started, or dies straight away, the old program is put back and the error returned.
+pub fn restart(win: Option<handover::WinState>) -> Result<(), String> {
+    if RESTARTED.swap(true, Ordering::SeqCst) { return Ok(()); }
+    let old: Vec<String> = std::env::args().skip(1).collect();
+    let args = handover::child_args(&old, std::process::id(), win);
+    let res = start_new(&args);
+    if let Err(e) = res {
+        RESTARTED.store(false, Ordering::SeqCst);
+        #[cfg(target_os = "macos")]
         let back = macos::rollback();
+        #[cfg(not(target_os = "macos"))]
+        let back = exe().and_then(|exe| swap::rollback(&exe));
         let msg = crate::trq!("Restart failed: {{0}}", e);
         set(|s| s.phase = Phase::Failed(msg.clone()));
         return back.and(Err(msg));
-    } else { return Ok(()); }
-    #[cfg(not(target_os = "macos"))]
-    match std::process::Command::new(&exe).arg(UPDATED_FLAG).args(args).spawn() {
-        Ok(_) => Ok(()),
-        Err(e) => {
-            let back = swap::rollback(&exe);
-            let msg = crate::trq!("Restart failed: {{0}}", e);
-            set(|s| s.phase = Phase::Failed(msg.clone()));
-            back.and(Err(msg))
-        }
     }
+    Ok(())
+}
+
+/// Starts the new program. The started program waits for this one, so an exit within the first half second means it did
+/// not start (a broken file, a missing library).
+fn start_new(args: &[String]) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return macos::restart(args);
+    #[allow(unreachable_code)]
+    let mut child = std::process::Command::new(exe()?).args(args).env_remove(handover::TEST_RESTART_ENV).spawn().map_err(|e| e.to_string())?;
+    let t0 = std::time::Instant::now();
+    while t0.elapsed() < std::time::Duration::from_millis(500) {
+        if let Ok(Some(st)) = child.try_wait() { return Err(crate::trq!("The new version stopped at once ({{0}})", st)); }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    Ok(())
+}
+
+/// Test hook (`WEBOX_TEST_RESTART`): a made-up finished install. When `webox.exe.new` lies beside the program it is swapped
+/// in first (the real rename of the running file), so the restart that follows starts it.
+pub fn test_ready() -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let exe = exe()?;
+        let new = swap::new_path(&exe);
+        if new.exists() { swap::swap(&exe, &new)?; }
+    }
+    sample(false);
+    set(|s| s.phase = Phase::Ready);
+    Ok(())
 }
 
 /// At every start: removes what an update left (the old program may still be closing, so it retries for a few seconds) and
