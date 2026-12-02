@@ -171,6 +171,7 @@ impl Session {
         features::store(features::Features::from_device(&dev));
         self.device = st(&dev, "url");
         self.user = st(&dev, "userId");
+        self.svc.insert(search::SEARCH_KEY.into(), st(&dev, "searchEncryptionKeyUrl")); // the message search's key, if the account has one
         self.calls.device_type = st(&dev, "deviceType"); // Locus wants the type the registration has
         self.calls.jobs = Some(jobs.clone());
         // The policy "cover-image-selection" comes with this answer.

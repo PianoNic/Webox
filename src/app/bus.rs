@@ -210,7 +210,7 @@ impl App {
                 self.conv_tab = ConvTab::Messages;
                 crate::ui::space_tabs::pins_toggle(ctx, &id);
             }
-            Act::SpaceFind(id) => { self.conv_tab = ConvTab::Messages; crate::ui::space_tabs::find_toggle(ctx, &id); }
+            Act::SpaceFind(id) => self.find_in_space(ctx, &id),
             Act::SpaceSettingsMenu(_) => {
                 if let Some(at) = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor"))) { ctx.data_mut(|d| d.insert_temp(egui::Id::new(GEAR_ANCHOR), at)); }
                 crate::ui::menu::menu_toggle(ctx, "gear");

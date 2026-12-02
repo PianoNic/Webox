@@ -35,10 +35,10 @@ pub(crate) fn pins_toggle(ctx: &egui::Context, space: &str) {
 fn day_text(date: &str) -> String {
     if date.is_empty() { String::new() } else if date == system::today() { tr("Today").into() } else if date == system::days_ago(1) { tr("Yesterday").into() } else { date.to_string() }
 }
-fn when(m: &Message) -> String { [day_text(&m.date), m.time.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ") }
+pub(crate) fn when(m: &Message) -> String { [day_text(&m.date), m.time.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ") }
 
 /// `text` with every case-insensitive occurrence of `q` in semibold + `hl` colour.
-fn hl_job(text: &str, q: &str, size: f32, col: Color32, hl: Color32, max_rows: usize, wrap: f32) -> egui::text::LayoutJob {
+pub(crate) fn hl_job(text: &str, q: &str, size: f32, col: Color32, hl: Color32, max_rows: usize, wrap: f32) -> egui::text::LayoutJob {
     use egui::text::{LayoutJob, TextFormat};
     let mut job = LayoutJob::default();
     let reg = TextFormat { font_id: FontId::proportional(size), color: col, ..Default::default() };

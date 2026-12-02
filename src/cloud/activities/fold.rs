@@ -2,7 +2,7 @@
 use super::*;
 
 impl Session {
-    pub(super) fn activity(&mut self, a: &Value, key_url: &str) -> Option<Message> {
+    pub(crate) fn activity(&mut self, a: &Value, key_url: &str) -> Option<Message> {
         if a["verb"] != "post" && a["verb"] != "share" { return None; }
         let key_url = Some(st(a, "encryptionKeyUrl")).filter(|k| !k.is_empty()).unwrap_or_else(|| key_url.to_string());
         let mut text = self.decrypt(&st(&a["object"], "displayName"), &key_url);

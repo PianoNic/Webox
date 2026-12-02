@@ -182,9 +182,9 @@ place is where the data store (section 2.6) is kept up to date.
 | "Contacts" = people of my spaces; favourite people = favourite 1:1 spaces | `App.people`, `contacts_page::is_favorite_person` | A |
 | The Webex contact list and contact groups | not fetched | M (contacts service) |
 | Add a contact | not implemented (the button is left out on purpose, `src/ui/contacts_page.rs`) | M (contacts service write) |
-| Local search: people, spaces, loaded messages | `src/ui/global_search.rs`, plugin `people.search` / `messages.search` | A |
+| Local search: people, spaces, loaded messages | `src/ui/global_search.rs`, `src/ui/search_results.rs`, plugin `people.search` / `messages.search` | A |
 | Directory search | `Req::DirectorySearch` | A |
-| Server-side message search over all history | not implemented | M (Webex search service, not traced) |
+| Server-side message search over all history | `Req::SearchMessages` (`src/cloud/search.rs`), not in the data API | M |
 | Pending toasts, unread total, taskbar badge | `platform::notify::Hub` (`src/platform/notify/mod.rs`) | A |
 | A notification history / activity feed | Webex has none beyond unread state and missed calls | M (unsupported; derive from unread spaces + missed calls) |
 | Webox settings (theme, density, zoom, shortcuts, call options, ...) | `App.settings` JSON, `src/shortcuts/` | A |
