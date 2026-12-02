@@ -526,3 +526,16 @@ fn no_media_reconnect_before_the_media_was_up_or_on_hold() {
     assert_eq!(recover_step(&Recovery::default(), t0, false, false, true, Some(Instant::now()), Route::Changed, false), Recover::Nothing);
     assert_eq!(recover_step(&Recovery::default(), t0, true, false, true, Some(Instant::now()), Route::Same, true), Recover::Nothing);
 }
+
+/// The other side left a call we are still in: the call ends here and we leave the locus. Nothing to leave when Locus
+/// already took us out, the locus is over, or the call was never ours on this device.
+#[test]
+fn the_other_side_leaving_makes_us_leave() {
+    let view = |me: &str, active: bool| parse_locus(&locus(me, "LEFT", active), "me@example.com");
+    let v = view("JOINED", true);
+    assert_eq!(call_state(&v, true), Some(CallState::Ended("left".into())));
+    assert!(leave_due(&v, true));
+    assert!(!leave_due(&v, false), "ringing on another device");
+    assert!(!leave_due(&view("LEFT", true), true));
+    assert!(!leave_due(&view("JOINED", false), true));
+}

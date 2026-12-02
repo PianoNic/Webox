@@ -309,6 +309,10 @@ pub fn call_state(v: &LocusView, outgoing: bool) -> Option<CallState> {
     None
 }
 
+/// The call ended from Locus' side while this device is still JOINED in an active locus: we have to leave it ourselves.
+/// `ours`: we placed or answered the call on this device.
+pub(super) fn leave_due(v: &LocusView, ours: bool) -> bool { ours && v.active && v.self_state == "JOINED" }
+
 /// Only plain Webex addresses (e-mail style) may be dialled, and with the test guard set only the one allowed address.
 pub fn call_allowed(addr: &str, guard: Option<&str>) -> Result<(), String> {
     let a = addr.trim();

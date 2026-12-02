@@ -587,7 +587,15 @@ impl Session {
             let l = end_locus;
             dbg_conn(&format!("call: end reason why={w} {} {} last_roap_error={}", reasons(&l), self_reason_fields(&l), if roap_error.is_empty() { "none" } else { &roap_error }));
             if let Some(t) = end_notice(&l, w) { dbg_conn(&format!("call: end notice: {t}")); let _ = self.out.send(Resp::Error(t)); }
-            self.end_call(w);
+            // The other side left but Locus still has us in the call: leave it, or we stay JOINED until the service releases
+            // our media seconds later (self LEFT, MEDIA_RELEASED), and a call back in that time joins the old locus and never rings.
+            let leave = self.calls.cur.as_ref().filter(|c| leave_due(v, c.outgoing || c.answered) && webex_host(&c.url))
+                .map(|c| (format!("{}/participant/{}/leave", c.url, c.self_id), json!({"device": self.device_body(), "usingResource": null, "correlationId": jose::uuid()})));
+            self.end_call(w); // the media stops first, as in `hang_up`
+            if let Some((url, body)) = leave {
+                let r = self.http_signal("PUT", &url, Some(body));
+                dbg_conn(&format!("call: leave after the other side left -> {}", if r.is_ok() { "ok" } else { "failed" }));
+            }
         } else { self.emit(s); }
         Ok(())
     }
