@@ -91,20 +91,53 @@ impl Shared {
     }
 }
 
+/// A picture and its sound in two files (a source that delivers them apart), read as one in time order.
+struct Pair { v: Box<dyn Source>, a: Box<dyn Source>, vnext: Option<Packet>, anext: Option<Packet>, v_end: bool, a_end: bool }
+
+fn pts_of(p: &Packet) -> f64 { match p { Packet::Video(f) => f.pts, Packet::Audio { pts, .. } => *pts } }
+
+impl Source for Pair {
+    fn read(&mut self) -> Result<Option<Packet>, String> {
+        if self.vnext.is_none() && !self.v_end { self.vnext = self.v.read()?; self.v_end = self.vnext.is_none(); }
+        if self.anext.is_none() && !self.a_end { self.anext = self.a.read()?; self.a_end = self.anext.is_none(); }
+        let sound_first = match (&self.vnext, &self.anext) { (Some(v), Some(a)) => pts_of(a) <= pts_of(v), (v, _) => v.is_none() };
+        Ok(if sound_first { self.anext.take() } else { self.vnext.take() })
+    }
+    fn seek(&mut self, secs: f64) -> Result<(), String> {
+        (self.vnext, self.anext) = (None, None);
+        (self.v_end, self.a_end) = (false, false);
+        self.v.seek(secs)?;
+        self.a.seek(secs)
+    }
+}
+
+/// Opens `path`; with `sound` the picture of `path` and the sound of `sound`.
+fn open_tracks(path: &Path, sound: Option<&Path>) -> Result<(Box<dyn Source>, Info), String> {
+    let Some(sound) = sound else { return backend::open(path, sync::MAX_SIZE, true) };
+    let (v, vi) = backend::open(path, sync::MAX_SIZE, false)?;
+    let (a, ai) = backend::open(sound, sync::MAX_SIZE, true)?;
+    if ai.has_video || !ai.has_audio { return Err("the sound file must hold sound only".into()); }
+    let info = Info { duration: vi.duration.max(ai.duration), has_audio: true, ..vi };
+    Ok((Box::new(Pair { v, a, vnext: None, anext: None, v_end: false, a_end: false }), info))
+}
+
 /// A playing (or paused) video.
 pub struct Player { sh: Arc<Shared> }
 
 impl Player {
     /// Opens `path` on a new decoder thread, paused at the start. `speaker`: the output device's name (Settings > Audio,
     /// "" = the system default; None = no sound at all, e.g. tests and poster frames).
-    pub fn open(path: &Path, speaker: Option<&str>, ctx: Option<eframe::egui::Context>) -> Player {
+    pub fn open(path: &Path, speaker: Option<&str>, ctx: Option<eframe::egui::Context>) -> Player { Player::open_pair(path, None, speaker, ctx) }
+
+    /// The same with the sound in a file of its own (`sound`; None: in `path`).
+    pub fn open_pair(path: &Path, sound: Option<&Path>, speaker: Option<&str>, ctx: Option<eframe::egui::Context>) -> Player {
         let sh = Arc::new(Shared {
             q: Mutex::new(Queues::default()), cv: Condvar::new(), info: Mutex::new(Info::default()), clock: Mutex::new(Clock::default()),
             seek: Mutex::new(None), stop: AtomicBool::new(false), audio_off: AtomicBool::new(speaker.is_none()), audio_started: AtomicBool::new(false),
             volume: AtomicU32::new(1.0f32.to_bits()), muted: AtomicBool::new(false), repaint: Mutex::new(ctx),
         });
-        let (sh2, p, spk) = (sh.clone(), path.to_path_buf(), speaker.unwrap_or("").to_string());
-        let _ = std::thread::Builder::new().name("webox-video".into()).spawn(move || decode_thread(sh2, &p, spk));
+        let (sh2, p, snd, spk) = (sh.clone(), path.to_path_buf(), sound.map(Path::to_path_buf), speaker.unwrap_or("").to_string());
+        let _ = std::thread::Builder::new().name("webox-video".into()).spawn(move || decode_thread(sh2, &p, snd.as_deref(), spk));
         Player { sh }
     }
 
@@ -230,8 +263,8 @@ pub(crate) fn decode_all(path: &Path) -> Result<(Info, Vec<Frame>), String> {
     Ok((info, v))
 }
 
-fn decode_thread(sh: Arc<Shared>, path: &Path, speaker: String) {
-    let (mut src, info) = match backend::open(path, sync::MAX_SIZE, true) {
+fn decode_thread(sh: Arc<Shared>, path: &Path, sound: Option<&Path>, speaker: String) {
+    let (mut src, info) = match open_tracks(path, sound) {
         Ok(x) => x,
         Err(e) => { fail(&sh, path, e); return; }
     };
