@@ -14,6 +14,8 @@
 //!   characters with CJK in it. The image is optional; with none the card keeps its empty 200 x 105
 //!   `attachment-unfurl-border` box.
 //! - Image: only jpg / png / gif, else the card has no picture.
+//! - YouTube video links take their card from YouTube's oEmbed endpoint and video thumbnail instead (`fetch_youtube`), so
+//!   videos with a short description still get one; the card plays the video (ui/youtube.rs).
 //! Never runs with --sample (offline).
 use crate::*;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -255,7 +257,20 @@ fn decodes(b: &[u8]) -> bool {
     r.decode().is_ok()
 }
 
+/// A YouTube video link: its card from oEmbed (title, channel) and the 16:9 thumbnail (ui/youtube.rs). `None` when oEmbed
+/// has no answer (private or removed video, YouTube unreachable); the page itself is tried then.
+fn fetch_youtube(url: &str) -> Option<Done> {
+    let v = super::youtube::video(url)?;
+    let (_, r) = get(&super::youtube::oembed_url(&v), "application/json")?;
+    if r.status() != 200 { return None; }
+    let mut pv = super::youtube::preview(url, &read_capped(r, 64 * 1024)?)?;
+    let bytes = fetch_image(&super::youtube::thumbnail_url(&v));
+    if bytes.is_some() { pv.image_key = format!("unfurl:{url}"); }
+    Some((url.to_string(), Some(pv), bytes))
+}
+
 fn fetch(url: &str) -> Done {
+    if let Some(d) = fetch_youtube(url) { return d; }
     let Some((mut pv, img)) = fetch_page(url).and_then(|(fin, h)| parse_page(url, &fin, &h)) else { return (url.to_string(), None, None) };
     let bytes = fetch_image(&img);
     if bytes.is_some() { pv.image_key = format!("unfurl:{url}"); }

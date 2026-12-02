@@ -57,7 +57,7 @@ impl App {
             }
             next(y, fh);
         }
-        for pv in &m.previews { let h = self.link_card(ui, c, pos2(tx, *y), wrap, pv, (&m.id, idx)); idx += 1; next(y, h); }
+        for pv in &m.previews { let h = self.link_card(ui, t, c, pos2(tx, *y), wrap, pv, (&m.id, idx)); idx += 1; next(y, h); }
         n_attach
     }
 }

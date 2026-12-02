@@ -115,3 +115,62 @@ impl WebView {
 impl Drop for WebView {
     fn drop(&mut self) { self.close.store(true, Ordering::Relaxed); }
 }
+
+/// The YouTube player (ui/youtube.rs): a window of its own with the player page, in a throwaway profile (no cookies kept).
+/// Links the page opens in a new window go to the system browser.
+pub struct Player { closed: Arc<AtomicBool>, close: Arc<AtomicBool> }
+
+fn open_player(html: String, title: String, closed: Arc<AtomicBool>, close: Arc<AtomicBool>) {
+    use gtk::prelude::*;
+    use webkit2gtk::{SettingsExt, URIRequestExt, WebViewExt};
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    window.set_title(&title);
+    window.set_default_size(960, 540);
+    window.set_position(gtk::WindowPosition::Center);
+    if let Ok(img) = image::load_from_memory(crate::icons::APP_ICON_256) {
+        let img = img.to_rgba8();
+        let (w, h) = (img.width() as i32, img.height() as i32);
+        let pb = gtk::gdk_pixbuf::Pixbuf::from_bytes(&gtk::glib::Bytes::from_owned(img.into_raw()), gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, w, h, w * 4);
+        window.set_icon(Some(&pb));
+    }
+    let dm = webkit2gtk::WebsiteDataManager::new_ephemeral();
+    let context = webkit2gtk::WebContext::with_website_data_manager(&dm);
+    let webview = webkit2gtk::WebView::builder().web_context(&context).build();
+    if let Some(st) = WebViewExt::settings(&webview) {
+        st.set_enable_developer_extras(false);
+        st.set_media_playback_requires_user_gesture(false);
+        st.set_enable_fullscreen(true);
+    }
+    webview.connect_create(|_, nav| {
+        if let Some(u) = nav.request().and_then(|r| r.uri()) {
+            if u.starts_with("https://") || u.starts_with("http://") { crate::platform::system::open(u.as_str()); }
+        }
+        None
+    });
+    window.add(&webview);
+    window.connect_destroy(move |_| closed.store(true, Ordering::Relaxed));
+    webview.load_html(&html, Some(crate::ui::youtube::PLAYER_ORIGIN));
+    window.show_all();
+    let w2 = window.clone();
+    gtk::glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+        if close.load(Ordering::Relaxed) { unsafe { w2.destroy(); } gtk::glib::ControlFlow::Break } else { gtk::glib::ControlFlow::Continue }
+    });
+}
+
+impl Player {
+    pub fn open(_parent: Option<isize>, html: &str, title: &str, _data: &std::path::Path) -> Result<Self, String> {
+        if !gtk_thread() { return Err("WebKitGTK unavailable (GTK could not be initialised)".into()); }
+        let (closed, close) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let (h, t, c1, c2) = (html.to_string(), title.to_string(), closed.clone(), close.clone());
+        gtk::glib::MainContext::default().invoke(move || open_player(h, t, c1, c2));
+        Ok(Player { closed, close })
+    }
+    /// The user closed the window.
+    pub fn closed(&self) -> bool { self.closed.load(Ordering::Relaxed) }
+    pub fn fullscreen(&self) -> bool { false }
+    pub fn set_bounds(&self, _x: i32, _y: i32, _w: i32, _h: i32) {}
+}
+
+impl Drop for Player {
+    fn drop(&mut self) { self.close.store(true, Ordering::Relaxed); }
+}

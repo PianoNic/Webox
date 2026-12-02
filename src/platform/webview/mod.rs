@@ -1,4 +1,5 @@
 //! Embedded, in-window sign-in — the webview part of the native OAuth flow in `auth.rs`.
+//! Each platform module also has `Player`, the YouTube player of `ui/youtube.rs` (no scraper, a throwaway profile).
 //!
 //! Its only job: drive the Webex sign-in page and scrape back the one-time OOB **authorization
 //! code**. `webox` keeps the PKCE verifier and does the token exchange (`auth::exchange`). No
@@ -223,6 +224,15 @@ mod platform {
         pub fn poll(&self) -> Option<super::Captured> { None }
         pub fn set_bounds(&self, _x: i32, _y: i32, _w: i32, _h: i32) {}
     }
+    pub struct Player;
+    impl Player {
+        pub fn open(_parent: Option<isize>, _html: &str, _title: &str, _data: &std::path::Path) -> Result<Self, String> {
+            Err("no webview on this platform".into())
+        }
+        pub fn closed(&self) -> bool { true }
+        pub fn fullscreen(&self) -> bool { false }
+        pub fn set_bounds(&self, _x: i32, _y: i32, _w: i32, _h: i32) {}
+    }
 }
 
-pub use platform::{WebView, EMBEDDED};
+pub use platform::{Player, WebView, EMBEDDED};

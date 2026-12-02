@@ -266,6 +266,7 @@ impl App {
         if next_pinned && prev_max.map_or(true, |p| (p - max).abs() > 0.5) { ctx.request_repaint(); } // late image heights
         self.lightbox(ui.ctx(), msgs);
         self.video_viewer(ui.ctx(), t);
+        self.youtube_tick(ui.ctx());
         self.reaction_picker_draw(ui);
         self.reactors_popover(ui, t, &c, msgs);
         self.forward_dialog(ui.ctx(), t, id);

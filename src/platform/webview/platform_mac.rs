@@ -129,3 +129,42 @@ impl Drop for WebView {
         }
     }
 }
+
+/// The YouTube player (ui/youtube.rs): a window of its own with the player page, in a non-persistent data store (no cookies
+/// kept), autoplay allowed and the fullscreen API on (macOS 12.3+).
+pub struct Player { window: Retained<NSWindow>, _webview: Retained<WKWebView> }
+
+impl Player {
+    pub fn open(_parent: Option<isize>, html: &str, title: &str, _data: &std::path::Path) -> Result<Self, String> {
+        use objc2_web_kit::{WKAudiovisualMediaTypes, WKWebsiteDataStore};
+        let mtm = MainThreadMarker::new().ok_or("WKWebView must be created on the main thread")?;
+        unsafe {
+            let config = WKWebViewConfiguration::new(mtm);
+            config.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
+            config.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::None);
+            let prefs = config.preferences();
+            if prefs.respondsToSelector(objc2::sel!(setElementFullscreenEnabled:)) { prefs.setElementFullscreenEnabled(true); }
+
+            let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(960.0, 540.0));
+            let webview = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &config);
+            let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable | NSWindowStyleMask::Resizable;
+            let window = NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(mtm), frame, style, NSBackingStoreType::Buffered, false);
+            window.setReleasedWhenClosed(false); // the Retained below owns it
+            window.setTitle(&NSString::from_str(title));
+            window.setContentView(Some(&webview));
+            window.center();
+            window.makeKeyAndOrderFront(None);
+            let base = NSURL::URLWithString(&NSString::from_str(crate::ui::youtube::PLAYER_ORIGIN));
+            webview.loadHTMLString_baseURL(&NSString::from_str(html), base.as_deref());
+            Ok(Player { window, _webview: webview })
+        }
+    }
+    /// The user closed the window (a minimised one is not closed).
+    pub fn closed(&self) -> bool { unsafe { !self.window.isVisible() && !self.window.isMiniaturized() } }
+    pub fn fullscreen(&self) -> bool { false }
+    pub fn set_bounds(&self, _x: i32, _y: i32, _w: i32, _h: i32) {}
+}
+
+impl Drop for Player {
+    fn drop(&mut self) { unsafe { self.window.close(); } }
+}
