@@ -156,7 +156,9 @@ objc2-video-toolbox = { version = "0.3", default-features = false, features = ["
 objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "objc2-core-foundation",
   "objc2-core-graphics", "libc", "SCShareableContent", "SCStream"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration",
-  "WKUserContentController", "WKUserScript", "WKScriptMessage", "WKScriptMessageHandler", "WKNavigationDelegate", "WKNavigation"] }
+  "WKUserContentController", "WKUserScript", "WKScriptMessage", "WKScriptMessageHandler", "WKNavigationDelegate", "WKNavigation",
+  # the YouTube player (ui/youtube.rs): throwaway data store, fullscreen API
+  "WKWebsiteDataStore", "WKPreferences"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Native desktop integration on Linux (src/platform/linux/): all of these are already in the tree through rfd's xdg-portal backend

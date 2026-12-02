@@ -194,3 +194,97 @@ impl WebView {
 impl Drop for WebView {
     fn drop(&mut self) { let _ = unsafe { self.controller.Close() }; }
 }
+
+/// The YouTube player (ui/youtube.rs): a WebView2 child of the app window, placed by `set_bounds` over the overlay the app
+/// draws. Its own profile (`data`). The page is served from a folder mapped to the player origin's host, so it has a real
+/// https origin (YouTube needs the Referer). Links the page opens in a new window go to the system browser; while a video is
+/// full screen `fullscreen` is true and the app gives the control the whole window.
+pub struct Player {
+    controller: ICoreWebView2Controller,
+    _webview: ICoreWebView2,
+    full: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Player {
+    pub fn open(parent: Option<isize>, html: &str, _title: &str, data: &std::path::Path) -> Result<Self, String> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2_3, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
+        };
+        use webview2_com::{ContainsFullScreenElementChangedEventHandler, NewWindowRequestedEventHandler};
+        use windows::core::Interface;
+        use windows::Win32::Foundation::BOOL;
+        let hwnd = HWND(parent.ok_or("no window handle yet")? as *mut core::ffi::c_void);
+        let page = data.join("page");
+        std::fs::create_dir_all(&page).map_err(|e| e.to_string())?;
+        std::fs::write(page.join("player.html"), html).map_err(|e| e.to_string())?;
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("profile"));
+
+        let env: ICoreWebView2Environment = {
+            let (tx, rx) = channel();
+            CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
+                Box::new(|h| unsafe { CreateCoreWebView2Environment(&h).map_err(webview2_com::Error::WindowsError) }),
+                Box::new(move |code, env| { code?; let _ = tx.send(env); Ok(()) }),
+            ).map_err(|e| format!("WebView2 runtime unavailable: {e}"))?;
+            rx.recv().ok().flatten().ok_or("WebView2 environment creation failed")?
+        };
+        let controller: ICoreWebView2Controller = {
+            let (tx, rx) = channel();
+            let env = env.clone();
+            CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
+                Box::new(move |h| unsafe { env.CreateCoreWebView2Controller(hwnd, &h).map_err(webview2_com::Error::WindowsError) }),
+                Box::new(move |code, c| { code?; let _ = tx.send(c); Ok(()) }),
+            ).map_err(|e| format!("WebView2 controller creation failed: {e}"))?;
+            rx.recv().ok().flatten().ok_or("WebView2 controller creation failed")?
+        };
+        let webview = unsafe { controller.CoreWebView2().map_err(|e| e.to_string())? };
+        let full = std::sync::Arc::new(AtomicBool::new(false));
+        let host = crate::ui::youtube::PLAYER_ORIGIN.trim_start_matches("https://").trim_end_matches('/');
+        unsafe {
+            let w3: ICoreWebView2_3 = webview.cast().map_err(|e| format!("WebView2 runtime too old: {e}"))?;
+            let (h, f) = (wide(host), wide(&page.to_string_lossy()));
+            w3.SetVirtualHostNameToFolderMapping(PCWSTR(h.as_ptr()), PCWSTR(f.as_ptr()), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY)
+                .map_err(|e| e.to_string())?;
+            let mut tok = EventRegistrationToken::default();
+            webview.add_NewWindowRequested(
+                &NewWindowRequestedEventHandler::create(Box::new(|_wv, args: Option<ICoreWebView2NewWindowRequestedEventArgs>| {
+                    if let Some(a) = args {
+                        let mut pw = PWSTR::null();
+                        if a.Uri(&mut pw).is_ok() {
+                            let uri = take_pwstr(pw);
+                            if uri.starts_with("https://") || uri.starts_with("http://") { crate::platform::system::open(&uri); }
+                        }
+                        let _ = a.SetHandled(BOOL(1));
+                    }
+                    Ok(())
+                })),
+                &mut tok,
+            ).map_err(|e| e.to_string())?;
+            let (f2, wv2) = (full.clone(), webview.clone());
+            let mut tok2 = EventRegistrationToken::default();
+            webview.add_ContainsFullScreenElementChanged(
+                &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |_wv, _args: Option<windows::core::IUnknown>| {
+                    let mut b = BOOL(0);
+                    if wv2.ContainsFullScreenElement(&mut b).is_ok() { f2.store(b.as_bool(), Ordering::Relaxed); }
+                    Ok(())
+                })),
+                &mut tok2,
+            ).map_err(|e| e.to_string())?;
+            let _ = controller.SetIsVisible(true);
+            let u = wide(&format!("{}player.html", crate::ui::youtube::PLAYER_ORIGIN));
+            webview.Navigate(PCWSTR(u.as_ptr())).map_err(|e| e.to_string())?;
+        }
+        Ok(Player { controller, _webview: webview, full })
+    }
+    /// Closed only by the app (the overlay's close button).
+    pub fn closed(&self) -> bool { false }
+    pub fn fullscreen(&self) -> bool { self.full.load(std::sync::atomic::Ordering::Relaxed) }
+    /// Position the control over the given client-area rectangle, in physical pixels.
+    pub fn set_bounds(&self, x: i32, y: i32, w: i32, h: i32) {
+        let _ = unsafe { self.controller.SetBounds(RECT { left: x, top: y, right: x + w.max(0), bottom: y + h.max(0) }) };
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) { let _ = unsafe { self.controller.Close() }; }
+}

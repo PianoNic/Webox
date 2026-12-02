@@ -36,6 +36,8 @@ pub(crate) struct MsgX {
     pub sched_expanded: bool,
     /// Link previews unfurled by this client (ui/unfurl.rs).
     pub unfurl: super::unfurl::Unfurl,
+    /// The YouTube video in the player (ui/youtube.rs).
+    pub youtube: Option<super::youtube::Playing>,
     /// "Remind me in" reminders, soonest first (ui/msg_remind.rs).
     pub reminders: Vec<super::msg_remind::Reminder>,
 }

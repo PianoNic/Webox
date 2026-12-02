@@ -289,9 +289,11 @@ impl App {
 
     /// Draws a link-preview card at `at` (attachment-unfurl-background, 8 pt corners): the 200 x 105 picture box
     /// (attachment-unfurl-border, also when there is no picture), then title / description / site. The picture covers
-    /// the box, centred and cropped. A click opens the page (http/https only). Returns the card's height, which never
-    /// depends on the picture.
-    pub(super) fn link_card(&mut self, ui: &mut egui::Ui, c: &Mc, at: egui::Pos2, avail: f32, p: &LinkPreview, salt: (&str, usize)) -> f32 {
+    /// the box, centred and cropped. A click opens the page (http/https only); a YouTube video gets a play button on its
+    /// picture and plays in the YouTube player instead (ui/youtube.rs). Returns the card's height, which never depends on
+    /// the picture.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn link_card(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, at: egui::Pos2, avail: f32, p: &LinkPreview, salt: (&str, usize)) -> f32 {
         let (title, desc, site, l) = Self::card_parts(ui, c, p, avail.min(CARD_MAX_W));
         let r = Rect::from_min_size(at, Vec2::new(l.w, l.h));
         let resp = ui.interact(r, Id::new(("unfurl", salt.0, salt.1, cur_seq(ui.ctx()))), Sense::click());
@@ -323,7 +325,14 @@ impl App {
         }
         let clip = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
         for (g, y) in [&title, &desc, &site].into_iter().zip(l.text_y) { clip.galley(pos2(r.left() + l.text_x, r.top() + y), g.clone(), c.white); }
-        if resp.clicked() { open_web(&p.url); }
+        let yt = crate::ui::youtube::video(&p.url).is_some();
+        if yt {
+            let br = Rect::from_center_size(bx.center(), Vec2::splat(video::PLAY_XL));
+            let ink = |k: &str| t.tk(&format!("button-primary-{k}{}", if resp.hovered() { ":hovered" } else { "" }));
+            ui.painter().circle_filled(br.center(), video::PLAY_XL / 2.0, ink("background"));
+            self.icons.paint(ui, "play-filled", Rect::from_center_size(br.center() + Vec2::new(1.5, 0.0), Vec2::splat(20.0)), t.at(tok!("button-primary-text")));
+        }
+        if resp.clicked() && !(yt && self.youtube_play(&p.url, &p.title)) { open_web(&p.url); }
         if resp.secondary_clicked() { ctx_menu::note_hit(ui.ctx(), salt.0, ctx_menu::Hit::Link(p.url.clone())); }
         resp.on_hover_text(&p.url);
         l.h

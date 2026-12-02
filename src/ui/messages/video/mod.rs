@@ -24,7 +24,7 @@ pub(super) fn is_video(a: &Attachment) -> bool { format::is_video(&a.mime, &a.na
 mod tests;
 
 /// Diameter of the play button.
-const PLAY_XL: f32 = 40.0;
+pub(super) const PLAY_XL: f32 = 40.0;
 /// Height of the hover banner and of the control bar.
 const BANNER_H: f32 = 52.0;
 /// Seconds a paused video stays open while its card is off screen.
