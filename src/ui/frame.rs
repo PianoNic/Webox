@@ -122,7 +122,6 @@ impl eframe::App for App {
         // so the very first frame already has the stored theme's density.
         if !self.themes.started { self.start_themes(ctx); }
         match self.themes.active_pkg().and_then(|p| p.density) { Some(d) => crate::ui::theme::density::set(d), None => crate::ui::theme::density::set_from(&self.settings) }
-        crate::ui::widgets::note_font_atlas(ctx);
         let t = self.apply_theme(ctx);
         // Every blink of the text cursor redraws the whole window (egui has no partial redraws): it blinks while you work and
         // stays on, without redraws, from 10 s after the last key press or mouse move, so a window left open is really idle.
