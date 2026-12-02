@@ -72,7 +72,7 @@ fn gif_share_has_the_official_shape() {
 #[test]
 fn giphy_stills() {
     assert_eq!(super::giphy_still("https://media3.giphy.com/media/abc/giphy.gif?cid=1&rid=giphy.gif"), "https://media3.giphy.com/media/abc/giphy_s.gif");
-    assert_eq!(super::giphy_still("https://media.giphy.com/media/v1.Y2lk/xyz/200.gif"), "https://media.giphy.com/media/xyz/giphy_s.gif");
+    assert_eq!(super::giphy_still("https://media.giphy.com/media/v1.Y2lk/xyz/200.gif"), "https://media.giphy.com/media/v1.Y2lk/xyz/giphy_s.gif");
     assert_eq!(super::giphy_still("https://i.giphy.com/x.gif"), "https://i.giphy.com/x.gif");
 }
 

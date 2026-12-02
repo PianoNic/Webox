@@ -41,7 +41,7 @@ pub(super) fn iso_now() -> String { // pub(super): file SCRs use the same aad
 /// The `share` activity for a Giphy GIF, as the Webex desktop client builds it (spark-windows-desktop-ui.dll 46.11.0.36194,
 /// `UploadContentManager`): `object {objectType "content", contentCategory "images", files.items[{objectType "file",
 /// displayName (JWE), mimeType "image/gif", scr, url "https://giphy.com", fileSize, image {url "https://giphy.com", scr, width,
-/// height}}]}`. Each `scr` is the JWE of `{"loc": <address>}` and nothing else (`EncryptionUtils::encodeLoc`): the GIF is neither
+/// height}}]}`. Each `scr` is the JWE (header `alg`, `enc`, `kid`) of `{"loc": <address>}` and nothing else (`EncryptionUtils::encodeLoc`): the GIF is neither
 /// encrypted nor uploaded. `loc` of the file is the GIF, `loc` of `image` is its still (`still`), and both must be Giphy
 /// addresses (the receiver drops a `loc` outside giphy.com). File items carry no `id` and no `encryptionKeyUrl` of their own.
 #[allow(clippy::too_many_arguments)]
@@ -58,12 +58,12 @@ pub(super) fn gif_share_body(key_url: &str, title: &str, url: &str, still: &str,
 /// The `url` (file and `image`) of every Giphy share; receivers recognise a Giphy item by it.
 pub(super) const GIPHY_URL: &str = "https://giphy.com";
 
-/// The still that goes with a Giphy GIF: `original_still` (`/media/<id>/giphy_s.gif` on the same CDN host), the rendition the
-/// desktop client reads from Giphy next to the animated ones. The GIF itself when the address has no recognisable id.
+/// The still that goes with a Giphy GIF: `giphy_s.gif` in the GIF's own folder (the `v1.<token>` part stays, no query), as a
+/// GIF sent from the desktop client has it. The GIF itself when the address has no recognisable id.
 pub(super) fn giphy_still(url: &str) -> String {
-    let host = url.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or("");
-    match images::giphy_media_id(url) {
-        Some(id) if !host.is_empty() => format!("https://{host}/media/{id}/giphy_s.gif"),
+    let bare = url.split(['?', '#']).next().unwrap_or_default();
+    match (images::giphy_media_id(bare), bare.rsplit_once('/')) {
+        (Some(_), Some((dir, _))) => format!("{dir}/giphy_s.gif"),
         _ => url.to_string(),
     }
 }
