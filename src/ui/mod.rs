@@ -68,6 +68,7 @@ pub(crate) mod schedule_send;
 pub(crate) mod msg_remind;
 pub(crate) mod unfurl;
 pub(crate) mod youtube;
+pub(crate) mod plugin_tasks; // progress cards and save dialogs of plugins
 pub(crate) mod meetcall;
 pub(crate) mod spaces_ext;
 pub(crate) mod presence; // the presence line under a person's name

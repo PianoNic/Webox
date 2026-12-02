@@ -222,21 +222,28 @@ fn a_picture_and_its_sound_in_two_files_play_as_one() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
-/// By hand: `WEBOX_TEST_VIDEO` / `WEBOX_TEST_SOUND` name two local files (the picture and the sound track of one video).
+/// By hand: `WEBOX_TEST_VIDEO` (and `WEBOX_TEST_SOUND`, its sound track) name local files; prints what comes before and after seeks.
 #[test]
 #[ignore]
-fn two_local_files_play_and_seek() {
-    let (Ok(v), Ok(a)) = (std::env::var("WEBOX_TEST_VIDEO"), std::env::var("WEBOX_TEST_SOUND")) else { return };
-    let (mut s, info) = open_tracks(Path::new(&v), Some(Path::new(&a))).unwrap();
+fn local_files_play_and_seek() {
+    let Ok(v) = std::env::var("WEBOX_TEST_VIDEO") else { return };
+    let a = std::env::var("WEBOX_TEST_SOUND").ok();
+    let (mut s, info) = open_tracks(Path::new(&v), a.as_deref().map(Path::new)).unwrap();
     eprintln!("{info:?}");
-    for to in [0.0, 60.0, 5.0] {
-        s.seek(to).unwrap();
+    let first = |s: &mut Box<dyn Source>| {
         let (mut fv, mut fa) = (None, None);
         for _ in 0..4000 {
             match s.read().unwrap() { Some(Packet::Video(f)) => { fv.get_or_insert(f.pts); } Some(Packet::Audio { pts, .. }) => { fa.get_or_insert(pts); } None => break }
             if fv.is_some() && fa.is_some() { break; }
         }
+        (fv, fa)
+    };
+    eprintln!("start: {:?}", first(&mut s));
+    for to in [0.0, 60.0, 5.0] {
+        s.seek(to).unwrap();
+        let (fv, fa) = first(&mut s);
         eprintln!("seek {to}: picture {fv:?} sound {fa:?}");
-        assert!((fv.unwrap() - to).abs() < 12.0 && (fa.unwrap() - to).abs() < 2.0);
+        // before the target is fine (the player drops what lies before it), after it is not
+        assert!(fv.unwrap() <= to + 0.1 && fa.unwrap() <= to + 0.1);
     }
 }

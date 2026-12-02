@@ -134,11 +134,15 @@ pub fn take_picks(space: &str) -> Vec<PathBuf> {
 }
 /// "Save as": a save dialog in the download folder, pre-filled with the name.
 pub fn save_as_async(key: &str, name: &str, dir: &Path) {
-    let (key, name, dir) = (key.to_string(), name.to_string(), dir.to_path_buf());
+    let key = key.to_string();
+    save_dialog(name, dir, move |r| if let Some(p) = r { with(|s| s.saves.push((key, p))); repaint(); });
+}
+/// The system's save dialog on a thread of its own; `then` gets the chosen path (None: closed).
+pub fn save_dialog(name: &str, dir: &Path, then: impl FnOnce(Option<PathBuf>) + Send + 'static) {
+    let (name, dir) = (name.to_string(), dir.to_path_buf());
     std::thread::spawn(move || {
         let _rt = crate::system::enter_dbus_rt();
-        let r = rfd::FileDialog::new().set_title(crate::trq!("Save as")).set_directory(&dir).set_file_name(&name).save_file();
-        if let Some(p) = r { with(|s| s.saves.push((key, p))); repaint(); }
+        then(rfd::FileDialog::new().set_title(crate::trq!("Save as")).set_directory(&dir).set_file_name(&name).save_file());
     });
 }
 pub fn take_saves() -> Vec<(String, PathBuf)> { with(|s| std::mem::take(&mut s.saves)) }
