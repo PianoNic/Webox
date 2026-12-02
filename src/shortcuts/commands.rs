@@ -30,7 +30,7 @@ impl App {
             // Ctrl+Shift+D / Ctrl+Shift+Z: the share picker / stop sharing (what the call window's share button does)
             "ShareContent" | "StopSharing" => if self.call_cmd_applies(id, ctx) { self.share_button(now) },
             // Alt+Enter (F11 in the call window as well): the call window in full screen, or back
-            "FullScreen" => if self.call_cmd_applies(id, ctx) { self.call.win.full_toggle = true },
+            "FullScreen" => if self.inline_call_space().is_some() { self.call.win.inline.full = !self.call.win.inline.full } else if self.call_cmd_applies(id, ctx) { self.call.win.full_toggle = true },
             // "Home": the landing screen of Settings > General > start screen (there is no separate home tab).
             "OpenHome" => self.set_tab(match self.settings["home"].as_str() { Some("Meetings") => Tab::Meetings, Some("Calling") => Tab::Calling, Some("Contacts") => Tab::Contacts, _ => Tab::Messaging }),
             "OpenDiagnostics" => crate::ui::menu::menu_open(ctx, crate::ui::app_dialogs::HEALTH), // the health checker is the diagnostics window

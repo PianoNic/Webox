@@ -66,6 +66,8 @@ impl eframe::App for App {
             if let Ok(h) = frame.window_handle() {
                 if let RawWindowHandle::Win32(w) = h.as_raw() { self.hwnd = Some(w.hwnd.get()); }
             }
+            // Restarted by an update: the window opens where the old one was (before eframe shows it after this first frame).
+            if let (Some(h), Some(s)) = (self.hwnd, crate::platform::updater::handover::take_window()) { crate::platform::tray::place_main(h, &s); }
         }
         // Linux: X11 window id (0 on Wayland), the session type and the scale factor for the toast / tray helpers (src/platform/linux/).
         #[cfg(target_os = "linux")]
@@ -122,7 +124,6 @@ impl eframe::App for App {
         // so the very first frame already has the stored theme's density.
         if !self.themes.started { self.start_themes(ctx); }
         match self.themes.active_pkg().and_then(|p| p.density) { Some(d) => crate::ui::theme::density::set(d), None => crate::ui::theme::density::set_from(&self.settings) }
-        crate::ui::widgets::note_font_atlas(ctx);
         let t = self.apply_theme(ctx);
         // Every blink of the text cursor redraws the whole window (egui has no partial redraws): it blinks while you work and
         // stays on, without redraws, from 10 s after the last key press or mouse move, so a window left open is really idle.
@@ -209,7 +210,8 @@ impl eframe::App for App {
             // WEBOX_SHOT_CREATE=1 renders the "Create a space" screen (for layout comparison; nothing is created).
             if self.frames == 2 && std::env::var("WEBOX_SHOT_CREATE").is_ok() { self.new_space = Some(String::new()); }
             // WEBOX_SHOT_CALL=ringing|connected|incoming|menu renders the call UI with made-up data (display only, no call).
-            if self.frames == 2 { if let Ok(k) = std::env::var("WEBOX_SHOT_CALL") { self.preview_call(&k, now); } }
+            // WEBOX_SHOT_CALL_IN=<space id> makes it that conversation's call (WebCord shows it inside; ui/call_win/inline.rs).
+            if self.frames == 2 { if let Ok(k) = std::env::var("WEBOX_SHOT_CALL") { self.preview_call(&k, now); self.shot_inline_call(); } }
             // WEBOX_SHOT_OPEN=<space id> opens that (sample) space, e.g. s2 = a direct chat.
             if self.frames == 30 { if let Ok(id) = std::env::var("WEBOX_SHOT_OPEN") { self.open_space(id); } }
             // WEBOX_SHOT_DRAFT=<space id> gives that (sample) space an unsent draft (the list row's draft icon; not saved).

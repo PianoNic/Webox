@@ -84,6 +84,7 @@ impl App {
         let card_w = list.map_or(0.0, |r| r.width());
         let footer = self.layout.slot_view(crate::ui::layout::Component::SpaceList, "footer").map(str::to_string);
         let top = self.layout.slot_view(crate::ui::layout::Component::SpaceList, "top").map(str::to_string);
+        let footer_top = self.layout.slot_view(crate::ui::layout::Component::SpaceList, "footer_top").map(str::to_string);
         let bare = self.layout.variant(crate::ui::layout::Component::SpaceList, "header") == "none";
         let night = crate::ui::look::get().flat_list;
         if list.is_some() {
@@ -98,7 +99,14 @@ impl App {
                 if night { night_list_frame(ui.painter(), crect, t); }
                 else { vgrad(ui.painter(), crect, L::CardRadius.get(), t.card, t.card_b); crate::ui::theme::decor::card(ui.painter(), crect, L::CardRadius.get(), true); }
                 let inset = L::FooterInset.get();
-                let bottom = if footer.is_some() { crect.bottom() - L::FooterHeight.get() - inset } else { crect.bottom() };
+                let mut bottom = if footer.is_some() { crect.bottom() - L::FooterHeight.get() - inset } else { crect.bottom() };
+                // Above the footer: the layout's `footer_top` view as high as it wants (WebCord's voice panel while a call runs;
+                // nothing, and no room taken, while its view hides itself).
+                let above = footer_top.and_then(|v| {
+                    let room = Vec2::new(crect.width() - 1.0 - 2.0 * inset, (bottom - crect.top()) / 2.0);
+                    let h = self.view_size(ui, t, &v, room, None).map_or(0.0, |s| s.y.min(room.y));
+                    (h > 0.0).then(|| { bottom -= h + inset; (v, Rect::from_min_size(pos2(crect.left() + 1.0 + inset, bottom), Vec2::new(room.x, h))) })
+                });
                 // Night Chat: the rows run 8 from the list's left (after its 1 pt border) and leave 8 for the thin scroll bar.
                 let (l, r) = if night { (1.0 + 8.0, 0.0) } else { (8.0, 6.0) };
                 // Without its title row the list starts at the card's top, under the layout's `top` view (as high as it wants).
@@ -118,6 +126,8 @@ impl App {
                 c.set_min_size(c.available_size());
                 self.space_list(&mut c, t);
                 // The footer view (Night Chat's self panel) under the rows.
+                if let Some((v, r)) = &above { self.draw_view(ui, t, v, *r, None); }
+                let bottom = above.as_ref().map_or(bottom, |(_, r)| r.bottom() + inset);
                 if let Some(v) = footer { self.draw_view(ui, t, &v, Rect::from_min_max(pos2(crect.left() + 1.0 + inset, bottom), pos2(crect.right() - inset, crect.bottom() - inset)), None); }
             });
         }

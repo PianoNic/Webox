@@ -41,9 +41,16 @@ impl App {
         let editing = matches!(self.compose, Compose::Edit { .. }) && !space.closed && !space.announcement;
         let composer_h = if space.closed || space.announcement { super::closed::CLOSED_BAR_H } else if editing { self.composer_idle_height() } else { self.composer_height(ui.ctx()) }; // grows with text rows / chips
         if space.closed && self.conv_tab == ConvTab::Profile { self.conv_tab = ConvTab::Messages; }
-        let body = Rect::from_min_max(pos2(full.left(), banner.bottom()), pos2(full.right(), full.bottom() - composer_h));
+        // A layout that shows the call inside its conversation (`conversation` variant `call: inline`, WebCord): the stage
+        // under the header, the messages below it (all of the conversation while the stage is in full screen).
+        let mut top = banner.bottom();
+        if self.inline_call_space() == Some(id.as_str()) {
+            top += self.inline_call_stage(ui, t, Rect::from_min_max(pos2(full.left(), top), full.max), now);
+            if self.call.win.inline.full { self.space_dialogs(ui.ctx(), t, &space); return; }
+        }
+        let body = Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), full.bottom() - composer_h));
         self.conversation_body(ui, t, &space, person.as_ref(), &id, body, pin_rect, now);
-        self.composer_area(ui, t, &space, Rect::from_min_max(pos2(full.left(), banner.bottom()), full.max), composer_h, editing, now);
+        self.composer_area(ui, t, &space, Rect::from_min_max(pos2(full.left(), top), full.max), composer_h, editing, now);
         self.space_dialogs(ui.ctx(), t, &space);
     }
 
@@ -384,6 +391,7 @@ impl App {
         let Some(c) = &self.client else { return };
         c.req(Req::Call(crate::cloud::locus::CallReq::JoinSpace(space.id.clone(), choice)));
         self.call.muted = false;
+        self.call.space = Some(space.id.clone());
         self.call.cur = Some(super::call::Shown { state: crate::cloud::locus::CallState::Connecting, name: space.title.clone(), email: String::new(), since: now, confirmed: false, ended_at: None });
     }
 

@@ -174,6 +174,9 @@ impl App {
             #[cfg(target_os = "linux")]
             if !screenshot && std::env::var_os("WEBOX_NO_TRAY").is_none() { tray::Tray::start(ctx); }
             self.notify.tray_tried = true;
+            // Restarted by an update while the old window was hidden in the tray: this one goes there too.
+            #[cfg(windows)]
+            if self.notify.tray.is_some() && crate::platform::updater::handover::current().window.is_some_and(|w| w.tray) { self.hide_main(ctx); }
             if self.shot.is_some() { self.notify.quitting = true; }
             if let Ok(w) = std::env::var("WEBOX_SAMPLE_TOAST") {
                 let delay = std::env::var("WEBOX_TOAST_DELAY").ok().and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.5);

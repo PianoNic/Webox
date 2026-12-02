@@ -363,13 +363,24 @@ fn reg_run_value(name: &str, value: Option<&str>) -> bool {
     }
 }
 
+/// Test hook: `WEBOX_TEST_INSTANCE=<tag>` gives the single-instance mutex and the tray window class names of their own
+/// (`WeboxAppMutex-<tag>`), so a test run (also `--sample`, which then uses them) never meets the Webox that is really running.
+#[cfg_attr(not(windows), allow(dead_code))] // the mutex and the tray window class are Windows only
+pub const TEST_INSTANCE_ENV: &str = "WEBOX_TEST_INSTANCE";
+/// The test instance tag, when set.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn test_instance() -> Option<String> { std::env::var(TEST_INSTANCE_ENV).ok().filter(|t| !t.is_empty()) }
+/// `base`, or `base-<tag>` in a test instance.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn instance_name(base: &str) -> String { test_instance().map_or_else(|| base.to_string(), |t| format!("{base}-{t}")) }
+
 /// Held for the whole run: the installer (packaging/windows/webox.iss, `AppMutex`) asks to close Webox while it exists, and a
 /// second start sees it and hands over to the running copy (main.rs). True when another Webox already holds it.
 #[cfg(windows)]
 pub fn hold_app_mutex() -> bool {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-    let name = wide("WeboxAppMutex");
+    let name = wide(&instance_name("WeboxAppMutex"));
     // The handle is never closed; Windows releases it when the process ends.
     let _ = unsafe { windows::Win32::System::Threading::CreateMutexW(None, false, PCWSTR(name.as_ptr())) };
     (unsafe { GetLastError() }) == ERROR_ALREADY_EXISTS
