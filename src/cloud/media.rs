@@ -95,8 +95,6 @@ pub struct Media {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Role { Audio, Video, SlidesAudio, Slides }
 const LAYOUT: [Role; 4] = [Role::Audio, Role::Video, Role::SlidesAudio, Role::Slides];
-/// The lines that have a connection so far; the others are refused (port 0).
-const ACTIVE: [Role; 2] = [Role::Audio, Role::Video];
 
 impl Role {
     fn name(self) -> &'static str { match self { Role::Audio => "audio/main", Role::Video => "video/main", Role::SlidesAudio => "audio/slides", Role::Slides => "video/slides" } }
@@ -491,7 +489,6 @@ impl Media {
             let video = match role {
                 Role::Audio => None,
                 Role::SlidesAudio if slides_audio != SlidesAudio::Connected => continue,
-                Role::Video | Role::Slides if !ACTIVE.contains(&role) => continue,
                 Role::SlidesAudio => None,
                 Role::Video => Some(VideoRx { slot: &super::video_rx::MAIN, what: "video", rx: rx_main.clone(), decoded: decoded_main.clone(), live: sh.live.clone(), kind: VIDEO }),
                 Role::Slides => Some(VideoRx { slot: &super::share_rx::SHARE, what: "share", rx: rx_video.clone(), decoded: decoded_share.clone(), live: sh.live.clone(), kind: SHARE }),
@@ -949,15 +946,15 @@ mod tests {
             assert!(!offer.contains("a=group:") && webrtc::sdp::SessionDescription::unmarshal(&mut std::io::Cursor::new(offer.as_bytes())).is_ok(), "{offer}");
             let all = secs(&offer);
             let lines: Vec<String> = all.iter().map(|s| format!("{}/{} {}", s.kind, s.content, s.dir)).collect();
-            let want = ["audio/main sendrecv", "video/main sendrecv", "audio/slides inactive", "video/slides inactive"];
+            let want = ["audio/main sendrecv", "video/main sendrecv", "audio/slides inactive", "video/slides sendrecv"];
             assert_eq!(lines, want.into_iter().filter(|w| shape != SlidesAudio::Omitted || !w.starts_with("audio/slides")).collect::<Vec<_>>(), "{shape:?}: {offer}");
             let mids: Vec<String> = offer.lines().filter_map(|l| l.strip_prefix("a=mid:")).map(String::from).collect();
             assert_eq!(mids, (0..all.len()).map(|i| i.to_string()).collect::<Vec<_>>());
-            let active: Vec<&Sec> = all.iter().filter(|s| s.dir != "inactive" || (shape == SlidesAudio::Connected && s.kind == "audio")).collect();
+            let active: Vec<&Sec> = all.iter().filter(|s| s.dir != "inactive" || shape == SlidesAudio::Connected).collect();
             assert!(active.iter().all(|s| !s.refused && !s.cands.is_empty() && !s.ice.0.is_empty() && !s.ice.1.is_empty() && !s.fp.is_empty()), "{offer}");
             assert!(distinct(active.iter().map(|s| s.ice.0.clone()).collect()) && distinct(active.iter().map(|s| s.ice.1.clone()).collect()) && distinct(active.iter().map(|s| s.fp.clone()).collect()), "{offer}");
             assert!(distinct(active.iter().map(|s| s.cands[0].split(' ').nth(5).unwrap().to_string()).collect()), "a socket each: {offer}");
-            if let Some(idle) = all.iter().find(|s| s.content == "slides" && s.kind == "audio" && shape != SlidesAudio::Connected) {
+            if let Some(idle) = all.iter().find(|s| s.dir == "inactive" && shape != SlidesAudio::Connected) {
                 assert!(idle.refused == (shape == SlidesAudio::Refused) && idle.cands.is_empty() && idle.ice.0.is_empty(), "{offer}");
             }
             assert!(offer.contains("H264/90000") && offer.contains("profile-level-id=42e028"), "{offer}");
@@ -999,7 +996,9 @@ mod tests {
             assert!(RTCSessionDescription::answer(answer.clone()).is_err(), "raw shape is refused by webrtc-rs");
             assert!(!a.share_negotiated() && !a.camera_negotiated());
             a.apply_answer_with(answer.clone(), &stub).unwrap();
-            assert_eq!((a.share_negotiated(), a.camera_negotiated()), (ACTIVE.contains(&Role::Slides), ACTIVE.contains(&Role::Video)), "the first answer negotiates the lines");
+            assert!(a.share_negotiated() && a.camera_negotiated(), "the first answer negotiates the lines");
+            let vs = video_summary(&answer);
+            assert_eq!(vs, "main port=5004 sendrecv H264 pt=102 profile-level-id=42e028 packetization-mode=1 | slides port=5004 sendrecv H264 pt=102 profile-level-id=42e028 packetization-mode=1", "the call log's line on the server's H.264");
             let tone = audio::tone(440.0, 20000, 0.5);
             let mut fed = 0;
             let mut feed_tone = || {
@@ -1018,6 +1017,25 @@ mod tests {
             while t0.elapsed() < Duration::from_secs(10) && rms() <= 0.05 { io1.to_play.lock().unwrap().clear(); for _ in 0..10 { feed_tone(); std::thread::sleep(Duration::from_millis(10)); } }
             assert!(rms() > 0.05, "A hears B (server SSRC ignored), rms {}", rms());
 
+            // the share: pictures on `video/slides` right away (an access unit of made-up NAL units: the packetizer only
+            // splits on start codes)
+            let tx = a.tx(Role::Slides).unwrap();
+            let before = rx(&a);
+            let t1 = std::time::Instant::now();
+            let mut n = 0u32;
+            while t1.elapsed() < Duration::from_secs(30) && (b.rx_video.load(Ordering::Relaxed) < 20 || rx(&a) < before + 40) {
+                feed_tone();
+                let mut au = vec![0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1, 0x65];
+                au.extend(vec![(n % 200) as u8 + 1; 3000]);
+                let sample = Sample { data: bytes::Bytes::from(au), duration: Duration::from_millis(33), ..Default::default() };
+                a.rt.block_on(tx.track.write_sample(&sample)).unwrap();
+                n += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(b.rx_video.load(Ordering::Relaxed) >= 20, "B received the share: {} video packets", b.rx_video.load(Ordering::Relaxed));
+            assert_eq!(b.rx_main.load(Ordering::Relaxed), 0, "not on the camera's line");
+            assert!(a.share_tx_packets() >= 20, "sent on the share's line: {}", a.share_tx_packets());
+            assert!(rx(&a) >= before + 40, "audio still reaches A: {} -> {}", before, rx(&a));
             a.close();
             b.close();
         }
@@ -1026,7 +1044,6 @@ mod tests {
     /// A video line the server refuses, and one whose transport never connects, leave an audio call alone; a camera can't
     /// be fed into the refused one.
     #[test]
-    #[ignore = "needs a line that has no connection yet"]
     fn failed_video_lines_leave_the_audio_call_alone() {
         let a = Media::new(Arc::new(Io::default()), None, Net::Loopback).unwrap();
         let b = Media::new(Arc::new(Io::default()), None, Net::Loopback).unwrap();
@@ -1051,7 +1068,6 @@ mod tests {
     /// The server renegotiates (an OFFER of its own, mids and all): every line is answered in its place, the ones without
     /// a connection refused, inactive ones inactive, and the audio goes on.
     #[test]
-    #[ignore = "needs a line that has no connection yet"]
     fn a_server_offer_is_answered_line_by_line() {
         let (io1, io2) = (Arc::new(Io::default()), Arc::new(Io::default()));
         let a = Media::new(io1.clone(), None, Net::Loopback).unwrap();
@@ -1080,7 +1096,6 @@ mod tests {
     /// asks for a key frame (RTCP PLI, which reaches A's encoder side) and decodes pictures of the share's size for the
     /// call window. 127.0.0.1 only.
     #[test]
-    #[ignore = "needs a line that has no connection yet"]
     fn received_share_is_decoded() {
         let (io1, io2) = (Arc::new(Io::default()), Arc::new(Io::default()));
         let a = Media::new(io1.clone(), None, Net::Loopback).unwrap();
@@ -1251,12 +1266,12 @@ mod tests {
         assert_ne!(line(&offer, "a=fingerprint:"), line(&first, "a=fingerprint:"), "new DTLS certificate");
         assert_eq!(secs(&offer).len(), 4, "the same four lines as the join's offer");
         let ufrags = |s: &str| secs(s).into_iter().map(|x| x.ice.0).filter(|u| !u.is_empty()).collect::<Vec<_>>();
-        assert!(ufrags(&offer).len() == 2 && ufrags(&offer).iter().all(|u| !ufrags(&first).contains(u)), "every line is new");
+        assert!(ufrags(&offer).len() == 3 && ufrags(&offer).iter().all(|u| !ufrags(&first).contains(u)), "every line is new");
         a2.apply_answer(b2.answer(offer).unwrap()).unwrap();
         run(&|| rx(&b2) > 40 && rx(&a2) > 40 && a2.state() == MediaState::Connected, 30);
         assert_eq!(a2.state(), MediaState::Connected);
-        run(&|| a2.lines.iter().all(|l| line_up(&a2, l.role)), 30);
-        assert!(a2.lines.iter().all(|l| line_up(&a2, l.role)));
+        run(&|| line_up(&a2, Role::Video) && line_up(&a2, Role::Slides), 30);
+        assert!(line_up(&a2, Role::Video) && line_up(&a2, Role::Slides), "all lines on the rebuilt connection");
         assert!(rx(&b2) > 40 && rx(&a2) > 40, "audio both ways on the rebuilt connection: {} / {}", rx(&b2), rx(&a2));
         a2.close();
         b2.close();
