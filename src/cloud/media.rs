@@ -96,7 +96,7 @@ pub struct Media {
 enum Role { Audio, Video, SlidesAudio, Slides }
 const LAYOUT: [Role; 4] = [Role::Audio, Role::Video, Role::SlidesAudio, Role::Slides];
 /// The lines that have a connection so far; the others are refused (port 0).
-const ACTIVE: [Role; 1] = [Role::Audio];
+const ACTIVE: [Role; 2] = [Role::Audio, Role::Video];
 
 impl Role {
     fn name(self) -> &'static str { match self { Role::Audio => "audio/main", Role::Video => "video/main", Role::SlidesAudio => "audio/slides", Role::Slides => "video/slides" } }
@@ -949,7 +949,7 @@ mod tests {
             assert!(!offer.contains("a=group:") && webrtc::sdp::SessionDescription::unmarshal(&mut std::io::Cursor::new(offer.as_bytes())).is_ok(), "{offer}");
             let all = secs(&offer);
             let lines: Vec<String> = all.iter().map(|s| format!("{}/{} {}", s.kind, s.content, s.dir)).collect();
-            let want = ["audio/main sendrecv", "video/main inactive", "audio/slides inactive", "video/slides inactive"];
+            let want = ["audio/main sendrecv", "video/main sendrecv", "audio/slides inactive", "video/slides inactive"];
             assert_eq!(lines, want.into_iter().filter(|w| shape != SlidesAudio::Omitted || !w.starts_with("audio/slides")).collect::<Vec<_>>(), "{shape:?}: {offer}");
             let mids: Vec<String> = offer.lines().filter_map(|l| l.strip_prefix("a=mid:")).map(String::from).collect();
             assert_eq!(mids, (0..all.len()).map(|i| i.to_string()).collect::<Vec<_>>());
@@ -960,6 +960,7 @@ mod tests {
             if let Some(idle) = all.iter().find(|s| s.content == "slides" && s.kind == "audio" && shape != SlidesAudio::Connected) {
                 assert!(idle.refused == (shape == SlidesAudio::Refused) && idle.cands.is_empty() && idle.ice.0.is_empty(), "{offer}");
             }
+            assert!(offer.contains("H264/90000") && offer.contains("profile-level-id=42e028"), "{offer}");
             a.close();
         }
     }
@@ -1126,7 +1127,6 @@ mod tests {
     /// on A (a new feed on the same line) keeps B's picture coming without a new negotiation; audio still flows.
     /// 127.0.0.1 only, no camera, nobody is called.
     #[test]
-    #[ignore = "needs a line that has no connection yet"]
     fn both_sides_see_each_others_camera() {
         use crate::media::camera::send::tests::{bars, key};
         let (io1, io2) = (Arc::new(Io::default()), Arc::new(Io::default()));
@@ -1251,7 +1251,7 @@ mod tests {
         assert_ne!(line(&offer, "a=fingerprint:"), line(&first, "a=fingerprint:"), "new DTLS certificate");
         assert_eq!(secs(&offer).len(), 4, "the same four lines as the join's offer");
         let ufrags = |s: &str| secs(s).into_iter().map(|x| x.ice.0).filter(|u| !u.is_empty()).collect::<Vec<_>>();
-        assert!(ufrags(&offer).len() == 1 && ufrags(&offer).iter().all(|u| !ufrags(&first).contains(u)), "every line is new");
+        assert!(ufrags(&offer).len() == 2 && ufrags(&offer).iter().all(|u| !ufrags(&first).contains(u)), "every line is new");
         a2.apply_answer(b2.answer(offer).unwrap()).unwrap();
         run(&|| rx(&b2) > 40 && rx(&a2) > 40 && a2.state() == MediaState::Connected, 30);
         assert_eq!(a2.state(), MediaState::Connected);
