@@ -290,21 +290,6 @@ pub(crate) fn vscroll() -> super::autoscroll::VScroll { super::autoscroll::VScro
 pub(crate) fn hover_ok(ui: &egui::Ui, rect: Rect) -> bool { ui.rect_contains_pointer(rect) }
 
 #[cfg(test)]
-mod font_gen_tests {
-    #[test]
-    fn new_theme_fonts_count_as_an_atlas_reset_on_the_next_frame() {
-        let ctx = eframe::egui::Context::default();
-        let frame = |f: &dyn Fn()| { let _ = ctx.run(Default::default(), |ctx| { super::note_font_atlas(ctx); f() }); };
-        let g = std::cell::Cell::new(0);
-        frame(&|| { g.set(super::font_gen()); super::fonts_replaced(); });
-        assert!(super::FONTS_NEW.with(|c| c.get()), "counted when the next frame starts, once egui uses the new fonts");
-        frame(&|| {});
-        assert!(super::font_gen() > g.get(), "text laid out with the old fonts is laid out again");
-        assert!(!super::FONTS_NEW.with(|c| c.get()), "once");
-    }
-}
-
-#[cfg(test)]
 mod presence_badge_tests {
     use super::*;
     const GREEN: u32 = 0x27A17A;
@@ -482,27 +467,11 @@ pub(crate) fn vquad(p: &egui::Painter, r: Rect, top: Color32, bottom: Color32) {
     p.add(m);
 }
 
-/// Counts how often egui threw its font atlas away. It does that when the atlas is over 80 % full (or the scale changes):
-/// every glyph gets a new place in a new texture, so text laid out before (an `Arc<Galley>` kept across frames) draws
-/// garbage from the new texture. Caches of laid-out text key on this and lay out again after a reset.
-static FONT_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-thread_local! {
-    static FONT_FILL: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
-    /// `fonts_replaced` was called; the next `note_font_atlas` counts a reset.
-    static FONTS_NEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-/// Once per frame (frame.rs): a drop in the atlas fill ratio means egui cleared it.
-pub(crate) fn note_font_atlas(ctx: &egui::Context) {
-    let fill = ctx.fonts(|f| f.font_atlas_fill_ratio());
-    let before = FONT_FILL.with(|c| c.replace(fill));
-    if fill + 0.05 < before || FONTS_NEW.with(|c| c.replace(false)) { FONT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
-}
-/// New fonts were installed (a theme package's, main.rs `set_fonts_with`). egui switches to them, with a new atlas, when the
-/// next frame starts, which the fill ratio does not always show: `note_font_atlas` counts a reset then, so text laid out with
-/// the old fonts (also during the rest of this frame) is laid out again.
-pub(crate) fn fonts_replaced() { FONTS_NEW.with(|c| c.set(true)); }
-/// The font atlas generation (see `note_font_atlas`).
-pub(crate) fn font_gen() -> u64 { FONT_GEN.load(std::sync::atomic::Ordering::Relaxed) }
+/// The font atlas the text of this window is laid out with. egui makes a new one when the fonts change, the scale changes
+/// (also back to an earlier scale) or the atlas is over 80 % full: every glyph then has a new place in a new texture, so text
+/// laid out before (an `Arc<Galley>` kept across frames) draws garbage. Caches of laid-out text compare the atlas by address
+/// and keep a `Weak` to it, so that the address is not reused while they hold the text.
+pub(crate) fn font_atlas(ctx: &egui::Context) -> std::sync::Arc<egui::mutex::Mutex<egui::epaint::TextureAtlas>> { ctx.fonts(|f| f.texture_atlas()) }
 
 /// Translates an English UI string: the official language packs (any context), then Webox's own translations; English
 /// (and unknown strings) pass through unchanged.
@@ -541,24 +510,33 @@ pub(crate) fn msg_scale() -> f32 { f32::from_bits(MSG_SCALE.load(std::sync::atom
 #[cfg(test)]
 mod font_atlas_tests {
     use eframe::egui;
+    use std::sync::{Arc, Weak};
+    fn frame(ctx: &egui::Context, ppp: f32) -> usize {
+        let mut i = egui::RawInput { max_texture_side: Some(16384), ..Default::default() };
+        i.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        let _ = ctx.run(i, |_| {});
+        Arc::as_ptr(&super::font_atlas(ctx)) as *const () as usize
+    }
+    fn keep(ctx: &egui::Context) -> Weak<egui::mutex::Mutex<egui::epaint::TextureAtlas>> { Arc::downgrade(&super::font_atlas(ctx)) }
+
+    /// A large texture is never noticeably full, so the fill ratio did not show this.
     #[test]
-    fn a_cleared_atlas_starts_a_new_generation_so_kept_text_is_laid_out_again() {
+    fn another_scale_and_back_is_a_new_atlas() {
         let ctx = egui::Context::default();
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
-        let g0 = super::font_gen();
-        super::note_font_atlas(&ctx);
-        // lots of distinct glyphs at many sizes fill the atlas past egui's 80 % mark; the next pass clears it
-        let mut saw_reset = false;
-        for round in 0..400 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                ctx.fonts(|f| for size in 0..8 {
-                    let text: String = (0..200u32).filter_map(|i| char::from_u32(0x4E00 + round * 200 + i)).chain((0..200u32).filter_map(|i| char::from_u32(0x100 + i))).collect();
-                    let _ = f.layout_no_wrap(text, egui::FontId::proportional(10.0 + round as f32 % 40.0 + size as f32 * 7.0), egui::Color32::WHITE);
-                });
-            });
-            super::note_font_atlas(&ctx);
-            if super::font_gen() > g0 { saw_reset = true; break; }
-        }
-        assert!(saw_reset, "filling the atlas must be noticed as a new generation");
+        let a = frame(&ctx, 1.25);
+        let _kept = keep(&ctx);
+        assert_eq!(a, frame(&ctx, 1.25), "same atlas while nothing changes");
+        frame(&ctx, 1.0);
+        assert_ne!(a, frame(&ctx, 1.25));
+    }
+    #[test]
+    fn new_fonts_are_a_new_atlas() {
+        let ctx = egui::Context::default();
+        let a = frame(&ctx, 1.0);
+        let _kept = keep(&ctx);
+        let mut d = egui::FontDefinitions::default();
+        d.families.entry(egui::FontFamily::Name("other".into())).or_default().push("Hack".into());
+        ctx.set_fonts(d);
+        assert_ne!(a, frame(&ctx, 1.0));
     }
 }
