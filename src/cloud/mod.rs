@@ -36,6 +36,8 @@ mod presence_sub; // presence of people outside the loaded spaces
 pub mod typing; // typing indicators, both directions
 mod polls; // periodic refreshes (running / upcoming meetings)
 mod files; // uploads (share), downloads
+mod external; // external chats of plugins: the guard that keeps them away from the service
+pub use external::{is_external, PREFIX as EXTERNAL_PREFIX};
 pub use files::SendFiles;
 mod msg_ops;
 pub use msg_ops::{quote_preview_html, shared_names, Shared};
@@ -343,7 +345,14 @@ pub const PRESENCE_RENEW_SECS: u64 = 540;
 pub fn presence_renew_due(at: i64, now: i64) -> bool { now >= at || at - now > PRESENCE_RENEW_SECS as i64 * 1000 }
 
 pub struct Client { tx: Sender<Job>, pub rx: Receiver<Resp> }
-impl Client { pub fn req(&self, r: Req) { let _ = self.tx.send(Job::Ui(r)); } }
+impl Client {
+    /// The one way a request of the window enters the cloud thread. A request about an external chat (a plugin's, see
+    /// external.rs) is dropped here: it must never reach the service.
+    pub fn req(&self, r: Req) {
+        if external::blocked(&r) { dbg_conn("a request about an external chat was dropped"); return; }
+        let _ = self.tx.send(Job::Ui(r));
+    }
+}
 
 struct Kms { cluster: String, kid: String, rsa: rsa::RsaPublicKey, eph: Option<(String, [u8; 32])> }
 

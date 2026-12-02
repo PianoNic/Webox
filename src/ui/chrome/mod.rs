@@ -424,7 +424,7 @@ impl App {
             let salt = self.row_salt.clone();
             let given = crate::ui::view::Given { key: &salt, avatar: Some(crate::ui::view::Pic { name: title, space, bg: av_bg, status, photo }), vals: vec![
                 V::Str(Cow::Borrowed(&salt)), V::Str(Cow::Borrowed(title)), V::Str(Cow::Borrowed(&sub)), V::Color(sub_color), V::Bool(selected), V::Bool(unread),
-                V::Bool(ui.rect_contains_pointer(r)), V::Bool(resp.is_pointer_button_down_on()), V::Bool(self.row_draft), V::Bool(!salt.is_empty()),
+                V::Bool(ui.rect_contains_pointer(r)), V::Bool(resp.is_pointer_button_down_on()), V::Bool(self.row_draft), V::Bool(!salt.is_empty() && !cloud::is_external(&salt)),
                 V::Bool(!space), V::Bool(space && self.team_sel.is_some())] };
             self.draw_view(ui, t, &v, r, Some(&given));
             return resp;
@@ -454,7 +454,7 @@ impl App {
             let col = if super::menu::light(t) { hex(0x000000) } else { hex(0x949494) }; // gray-50 / black-100
             self.icons.paint(ui, "draft-indicator-bold", Rect::from_center_size(c, Vec2::splat(14.0)), col);
         }
-        if hovered_row {
+        if hovered_row && !cloud::is_external(&self.row_salt) { // an external chat has no menu
             let dots = Rect::from_center_size(r.right_center() - Vec2::new(26.0, 0.0), Vec2::splat(24.0));
             // The "···" button opens the row menu (its own hit area on top of the row).
             let dresp = if self.row_salt.is_empty() { None } else { Some(ui.interact(dots, ui.id().with(("row-dots", &self.row_salt)), Sense::click())) };

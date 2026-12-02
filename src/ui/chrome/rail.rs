@@ -60,7 +60,7 @@ impl App {
         (if right { egui::SidePanel::right("rail") } else { egui::SidePanel::left("rail") }).exact_width(width).resizable(false).show_separator_line(false)
             .frame(egui::Frame::default().inner_margin(egui::Margin { left: m, right: mr, top: 8, bottom: 8 })).show(ctx, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let unread = self.spaces.iter().any(|s| s.unread);
+            let unread = self.spaces.iter().any(|s| s.unread) || self.plugins.chat_unread() > 0;
             let missed = self.missed_badge();
             // Settings > Customize the interface: the entries in the user's order, hidden ones left out (they move into the "…" menu).
             use crate::ui::customize::{self as cz, RAIL as G};

@@ -197,6 +197,8 @@ struct App {
     call: ui::call::CallUi,
     // OS toast windows, system tray, taskbar flash / badge (platform/notify).
     notify: platform::notify::Hub,
+    /// External chats of plugins (ui/external.rs).
+    ext: ui::external::Ext,
     // Message actions (flags, quote, mark unread) and scheduled sending (ui/msg_actions.rs, ui/schedule_send.rs).
     msgx: ui::msg_actions::MsgX,
 }
