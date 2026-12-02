@@ -111,6 +111,12 @@ pub fn wait_gone(pid: u32, max: Duration) -> bool { sys::wait(pid, max) }
 /// A pid that by now belongs to another program counts as gone.
 pub fn await_old(pid: u32, exe: &Path, max: Duration) -> Waited {
     if pid == std::process::id() { return Waited::Gone; }
+    // Unix reports the resolved path (macOS: /var/... is /private/var/...), so compare against the resolved program path.
+    // Windows keeps the path as given (canonicalize would add a \\?\ prefix the process image name doesn't have).
+    #[cfg(unix)]
+    let resolved = exe.parent().and_then(|d| std::fs::canonicalize(d).ok()).zip(exe.file_name()).map(|(d, n)| d.join(n));
+    #[cfg(unix)]
+    let exe = resolved.as_deref().unwrap_or(exe);
     let ours = |pid| sys::image(pid).is_none_or(|p| same_program(&p, exe));
     if !ours(pid) || wait_gone(pid, max) { return Waited::Gone; }
     if !ours(pid) { return Waited::Gone; }

@@ -283,18 +283,36 @@ fn same_program_includes_the_renamed_old_copy() {
     assert!(!handover::same_program(std::path::Path::new(""), &exe));
 }
 
-/// A program that runs for about `secs` seconds, copied into `dir` as `name` (a stand-in for a running webox.exe).
+/// Not a test: the body of `runner`'s stand-in process (a copy of this test binary that only sleeps).
+#[test]
+#[ignore]
+fn sleeper() {
+    let secs = std::env::var("WEBOX_TEST_SLEEP_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    std::thread::sleep(std::time::Duration::from_secs(secs));
+}
+
+/// A program that runs for about `secs` seconds, copied into `dir` as `name` (a stand-in for a running webox.exe): this test
+/// binary itself, running only `sleeper`. Works the same everywhere (a copied system tool may care about its own file name).
 fn runner(dir: &std::path::Path, name: &str, secs: u32) -> std::process::Child {
     use std::process::{Command, Stdio};
-    #[cfg(windows)]
-    let (src, args) = (PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\PING.EXE"),
-        vec!["-n".to_string(), (secs + 1).to_string(), "127.0.0.1".into()]);
-    #[cfg(unix)]
-    let (src, args) = (std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join("sleep")).find(|p| p.is_file()).expect("sleep"),
-        vec![secs.to_string()]);
     let bin = dir.join(name);
-    std::fs::copy(&src, &bin).unwrap();
-    Command::new(&bin).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
+    std::fs::copy(std::env::current_exe().unwrap(), &bin).unwrap();
+    let mut cmd = Command::new(&bin);
+    cmd.args(["--ignored", "--exact", "platform::updater::tests::sleeper", "--test-threads=1"]).env("WEBOX_TEST_SLEEP_SECS", secs.to_string())
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    loop {
+        match cmd.spawn() {
+            // Linux: a process another test forks meanwhile still holds the copy's write handle until it execs
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => std::thread::sleep(std::time::Duration::from_millis(20)),
+            c => return c.unwrap(),
+        }
+    }
+}
+
+/// The stand-in really runs (one that died at once would look like an old program that closed by itself).
+fn assert_runs(c: &mut std::process::Child) {
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    if let Some(st) = c.try_wait().unwrap() { panic!("the stand-in stopped at once: {st}"); }
 }
 
 #[test]
@@ -302,7 +320,8 @@ fn waiting_for_the_old_program() {
     let d = tmp("wait");
     let exe = d.join("webox.exe");
     // it exits by itself: the wait ends then, not at the limit
-    let quick = runner(&d, "webox.exe.old", 1);
+    let mut quick = runner(&d, "webox.exe.old", 2);
+    assert_runs(&mut quick);
     let (pid, t0) = (quick.id(), std::time::Instant::now());
     let reaper = std::thread::spawn(move || { let mut c = quick; c.wait() }); // reap it (a zombie still counts as running on Unix)
     assert_eq!(handover::await_old(pid, &exe, std::time::Duration::from_secs(20)), Waited::Gone);
@@ -312,6 +331,7 @@ fn waiting_for_the_old_program() {
     assert!(handover::wait_gone(pid, std::time::Duration::from_millis(10)));
     // a process of another program is never ended, whatever its pid
     let mut other = runner(&d, "other-tool", 30);
+    assert_runs(&mut other);
     assert_eq!(handover::await_old(other.id(), &exe, std::time::Duration::from_millis(200)), Waited::Gone);
     assert!(other.try_wait().unwrap().is_none(), "another program keeps running");
     other.kill().unwrap();
@@ -324,13 +344,19 @@ fn a_hanging_old_program_is_ended_and_its_file_deleted_after() {
     let d = tmp("hang");
     let exe = d.join("webox.exe");
     std::fs::write(&exe, b"new").unwrap();
-    let old = runner(&d, "webox.exe.old", 60);
+    let mut old = runner(&d, "webox.exe.old", 60);
+    assert_runs(&mut old);
     let pid = old.id();
     let reaper = std::thread::spawn(move || { let mut c = old; c.wait() });
     #[cfg(windows)] // a running program's file can't be deleted (Unix allows it): cleanup waits for the old process
     assert!(!swap::cleanup(&exe) && swap::old_path(&exe).exists());
     let t0 = std::time::Instant::now();
-    assert_eq!(handover::await_old(pid, &exe, std::time::Duration::from_millis(300)), Waited::Killed);
+    // Unix: the program path may go through a symlink (macOS: /var), the process's own path never does
+    #[cfg(unix)]
+    let link = { let l = d.join("link"); std::os::unix::fs::symlink(&d, &l).unwrap(); l.join("webox.exe") };
+    #[cfg(not(unix))]
+    let link = exe.clone();
+    assert_eq!(handover::await_old(pid, &link, std::time::Duration::from_millis(300)), Waited::Killed);
     assert!(t0.elapsed() < std::time::Duration::from_secs(5));
     reaper.join().unwrap().unwrap();
     assert!(handover::image(pid).is_none());
