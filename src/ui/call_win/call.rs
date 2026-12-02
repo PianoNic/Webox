@@ -101,6 +101,9 @@ impl App {
         if let Some(v) = &v {
             if incoming {
                 act = self.incoming_toast_window(ctx, t, now, v);
+            } else if self.inline_call_space().is_some() {
+                // Shown inside its conversation (WebCord, `conversation` variant `call: inline`): no call window until popped out.
+                self.call.win.focus_call = false;
             } else {
                 let a = self.call_window(ctx, t, now, v);
                 if a.dismiss { self.call.cur = None; }
@@ -120,7 +123,7 @@ impl App {
         self.finish_call_actions(ctx, act, &email);
     }
 
-    pub(super) fn finish_call_actions(&mut self, ctx: &egui::Context, mut a: CallActions, email: &str) {
+    pub(crate) fn finish_call_actions(&mut self, ctx: &egui::Context, mut a: CallActions, email: &str) {
         if a.toggle_ring { self.call.ring_muted = !self.call.ring_muted; }
         if a.message { self.open_chat_with_email(ctx, email, false); a.hang = true; } // "Text back": decline, then open the chat (nothing is sent)
         if a.contact { self.open_chat_with_email(ctx, email, true); }
@@ -276,7 +279,12 @@ impl App {
         let mut a = CallActions::default();
         let (maxed, focused) = vctx.input(|i| (i.viewport().maximized.unwrap_or(false), i.viewport().focused.unwrap_or(false)));
         self.call.win.focus_call = focused;
-        if vctx.input(|i| i.viewport().close_requested()) { vctx.send_viewport_cmd(egui::ViewportCommand::CancelClose); if v.ended { a.dismiss = true } else { a.hang = true } }
+        // Closing ends the call; a popped-out inline call (WebCord) goes back into its conversation instead.
+        let pop_in = self.call_inline_possible();
+        let close = |a: &mut CallActions, w: &mut WinState| match inline::on_close(v.ended, pop_in) {
+            inline::Close::Dismiss => a.dismiss = true, inline::Close::PopIn => w.inline.popped = false, inline::Close::HangUp => a.hang = true,
+        };
+        if vctx.input(|i| i.viewport().close_requested()) { vctx.send_viewport_cmd(egui::ViewportCommand::CancelClose); close(&mut a, &mut self.call.win); }
         if crate::ui::chrome::pointer_down(vctx) || vctx.input(|i| i.pointer.delta() != Vec2::ZERO || i.events.iter().any(|e| matches!(e, egui::Event::Key { .. }))) { self.call.win.last_move = now; }
         let connected = v.state == CallState::Connected;
         let mut share = false;
@@ -300,7 +308,7 @@ impl App {
             self.call_title_buttons(ui, t, bar, connected && !v.ended, fullscreen);
             if mn { vctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
             if mx { vctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maxed)); }
-            if cl { if v.ended { a.dismiss = true } else { a.hang = true } } // closing the call window ends the call
+            if cl { close(&mut a, &mut self.call.win); } // closing the call window ends the call (or brings an inline call back)
             // Content: interstitial (ringing screen for 1:1 calls) or the in-call view.
             let body = Rect::from_min_max(bar.left_bottom(), full.right_bottom() - Vec2::new(right_extra - BAR_SIDE, 0.0));
             // The call window's surface (the active layout's `surfaces.call_window`, else the built-in one): the stage, and the
@@ -439,7 +447,7 @@ impl App {
         });
         crate::ui::chrome::edge_overlay(vctx); // Linux: no server-side border to resize by (no-op while maximised)
         vctx.request_repaint_after(std::time::Duration::from_millis(200));
-        if share { if self.call.sample { self.call.sharing = !self.call.sharing; } else { self.share_button(now); } }
+        if share { self.call_share_pressed(now); }
         a
     }
 }

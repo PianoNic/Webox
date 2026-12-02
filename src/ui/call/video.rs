@@ -141,7 +141,7 @@ impl App {
     }
 
     /// Our camera's newest picture (None while it is off or starting).
-    fn self_view_picture(&mut self, ctx: &egui::Context) -> Option<(egui::TextureId, Vec2)> {
+    pub(crate) fn self_view_picture(&mut self, ctx: &egui::Context) -> Option<(egui::TextureId, Vec2)> {
         let v = &mut self.call.video_ui;
         upload(ctx, "call-self-view", video_rx::self_view(), &mut v.self_tex, &mut v.self_seq)
     }

@@ -65,11 +65,13 @@ pub(crate) struct WinState {
     pub(crate) stats: stats::StatsUi, pub(crate) full_toggle: bool,
     /// The participants panel (`roster.rs`).
     pub roster: roster::RosterUi,
+    /// The call inside its conversation (`inline.rs`, WebCord).
+    pub(crate) inline: inline::Inline,
     /// The last solve of a call surface (reused, so placing the parts allocates nothing per frame).
     placed: Vec<crate::ui::layout::Placed>,
 }
 
-/// Where the active layout puts the parts of a call surface (`surfaces.call_window` / `surfaces.dock`, docs/plugins.md
+/// Where the active layout puts the parts of a call surface (`surfaces.call_window` / `surfaces.dock` / `surfaces.call_inline`, docs/plugins.md
 /// "UI components"), and the stage's variants. Only placement: the tiles, the control bar and the panels draw as before.
 #[derive(Clone, Copy)]
 pub(crate) struct CallPlace { pub stage: Rect, pub roster: Option<Rect>, pub grid: bool, pub filmstrip: &'static str, pub controls_top: bool, pub stats: &'static str }
@@ -123,5 +125,6 @@ mod call;
 pub(crate) use call::{fill_uv, fit_size};
 mod dock;
 mod full_screen;
+mod inline;
 mod stats;
 mod roster;

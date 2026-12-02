@@ -18,15 +18,15 @@
             "when": { "not": { "key": "ui.list_hidden" } },
             "node": { "card": "list", "child": { "slot": "space_list",
               "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "all" },
-              "slots": { "top": "list_top", "footer": "self_panel", "row": "dm_row" } } } },
+              "slots": { "top": "list_top", "footer_top": "voice_panel", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation",
-            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line", "reactions": "pills", "pickers": "tabs" },
+            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line", "reactions": "pills", "pickers": "tabs", "call": "inline" },
             "slots": { "header": "chat_header", "composer_tools": "composer_tools" } } } } ] },
         "contacts": { "split": "row", "id": "contacts-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
             "node": { "card": "list", "child": { "slot": "space_list",
               "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "all" },
-              "slots": { "top": "list_top", "footer": "self_panel", "row": "dm_row" } } } },
+              "slots": { "top": "list_top", "footer_top": "voice_panel", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 420 }, "node": { "card": "content", "child": { "view": "contacts" } } },
           { "size": { "min": 264, "pref": 264, "max": 264 }, "node": { "card": "content", "child": { "view": "active_now" } } } ] },
         "*": { "slot": "page" } } } } } } } },
@@ -155,6 +155,33 @@
         "w": 32, "h": 32, "hover_fill": "night.button.background:hovered", "fade": 0.2, "radius": 8,
         "action": "settings.open", "tooltip": "{t('Settings')}" } ],
       "gap": 8, "pad": 9, "fill": "night.panel.background", "stroke": [1, "night.panel.border"], "radius": 8 },
+
+    "voice_panel": { "column": [
+      { "row": [
+          { "stack": [
+              { "text": "{$call.state == 'connected' ? t('Voice connected') : $call.state == 'reconnecting' ? t('Reconnecting...') : $call.state == 'ringing' ? t('Ringing...') : $call.state == 'ended' ? t('Call ended') : t('Connecting...')}",
+                "font": 14, "weight": "semibold", "color": "{$call.state == 'connected' ? 'green' : $call.state == 'ended' ? 'badge' : 'text2'}", "offset": [0, -9] },
+              { "text": "{$call.name}", "font": "caption", "color": "text2", "hover_color": "text1", "offset": [0, 9] } ],
+            "grow": true, "h": 40, "pad": [6, 0, 6, 0], "radius": 4, "hover_fill": "night.button.background:hovered",
+            "action": "space.open", "args": { "space": "{$call.space}" }, "enabled": "$call.space", "tooltip": "{t(\"Open the call's conversation\")}" },
+          { "stack": [{ "icon": "handset-down-slash-regular", "size": 20, "color": "text1" }],
+            "w": 32, "h": 32, "radius": 8, "hover_fill": "night.button.background:hovered", "fade": 0.2,
+            "action": "call.hang_up", "tooltip": "{t('Disconnect')}" } ],
+        "gap": 8 },
+      { "spacer": {}, "h": 6 },
+      { "row": [
+          { "stack": [{ "icon": "{$call.camera ? 'camera-regular' : 'camera-muted-regular'}", "size": 20, "color": "text1" }],
+            "grow": true, "h": 32, "radius": 8, "fill": "{$call.camera ? 'selected' : 'night.card.background'}", "hover_fill": "night.card.background:hovered",
+            "action": "call.video", "tooltip": "{$call.camera ? t('Stop video') : t('Start video')}" },
+          { "stack": [{ "icon": "share-screen-regular", "size": 20, "color": "{$call.sharing ? 'green' : 'text1'}" }],
+            "grow": true, "h": 32, "radius": 8, "fill": "{$call.sharing ? 'selected' : 'night.card.background'}", "hover_fill": "night.card.background:hovered",
+            "action": "call.share", "enabled": "$call.state == 'connected'", "tooltip": "{$call.sharing ? t('Stop sharing') : t('Share content')}" },
+          { "stack": [{ "icon": "pop-out-regular", "size": 20, "color": "text1" }],
+            "grow": true, "h": 32, "radius": 8, "fill": "night.card.background", "hover_fill": "night.card.background:hovered",
+            "action": "call.popout", "tooltip": "{t('Pop out')}" } ],
+        "gap": 8 } ],
+      "when": "$call.active and $call.state != 'incoming'",
+      "pad": [9, 8, 9, 9], "fill": "night.panel.background", "stroke": [1, "night.panel.border"], "radius": 8 },
 
     "dm_row": { "stack": [
       { "stack": [], "fill": "{row.selected or row.pressed ? 'selected' : row.hovered ? 'hover' : 'transparent'}", "radius": 8 },

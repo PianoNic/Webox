@@ -7,5 +7,6 @@
     },
     "default": { "slot": "call_stage" }
   },
-  "dock": { "slot": "call_stage" }
+  "dock": { "slot": "call_stage" },
+  "call_inline": { "slot": "call_stage", "variants": { "arrangement": "grid" } }
 }

@@ -106,6 +106,12 @@ $Scenes = [ordered]@{
     'night_chat_gif_extras' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'home-favs'; WEBOX_SHOT_GIF_EXTRAS = '1' }
     'night_chat_gif_search' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'search' }
     'night_chat_react_picker' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '700,444'; WEBOX_SHOT_REACT_PICKER = '1' }
+    # WebCord's call inside the conversation (made-up call, nothing is called): a 1:1 audio call, a group call of three, a video
+    # call, and the voice panel over the self panel while another conversation is open.
+    'night_chat_call'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2' }
+    'night_chat_call_group' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's6'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_CALL_PEOPLE = '1' }
+    'night_chat_call_video' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CALL_VIDEO = '1' }
+    'night_chat_call_voice' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's3' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

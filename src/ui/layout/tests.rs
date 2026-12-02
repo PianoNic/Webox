@@ -226,8 +226,37 @@ fn a_layout_arranges_the_call_window() {
     assert_eq!(stage.0, Rect::from_min_max(pos2(300.0, 40.0), body.max));
     assert_eq!([cw.variant(stage.1, Component::CallStage, "arrangement"), cw.variant(stage.1, Component::CallStage, "controls"),
         cw.variant(stage.1, Component::CallStage, "filmstrip"), cw.variant(stage.1, Component::CallStage, "stats")], ["grid", "top", "bottom", "center"]);
-    // The dock falls back to the built-in one.
-    assert!(m.surface(Surface::Dock).is_some());
+    // The dock and the inline call fall back to the built-in ones.
+    assert!(m.surface(Surface::Dock).is_some() && m.surface(Surface::Inline).is_some());
+}
+
+#[test]
+fn the_inline_call_is_a_call_stage_surface_and_a_conversation_variant() {
+    // Built in: the stage fills the inline area, tiles in a grid; the default layout keeps the call in its window.
+    let m = main::Main::default();
+    let inl = m.surface(Surface::Inline).expect("every layout has the inline call surface");
+    let area = Rect::from_min_max(pos2(0.0, 60.0), pos2(900.0, 420.0));
+    let out = call_solve(inl, area, false);
+    let stage = out.iter().find_map(|p| match p { Placed::Component(Component::CallStage, r, n) => Some((*r, *n)), _ => None }).unwrap();
+    assert_eq!(stage.0, area);
+    assert_eq!(inl.variant(stage.1, Component::CallStage, "arrangement"), "grid");
+    assert!(!m.chooses(Component::Conversation, "call", "inline"), "the Webex layout keeps the call window");
+    // A layout's own inline surface (a participants panel beside the stage) and the conversation's choice.
+    let with = DEFAULT_LAYOUT.replace(r#""child": { "slot": "conversation" }"#, r#""child": { "slot": "conversation", "variants": { "call": "inline" } }"#)
+        .trim_end().strip_suffix('}').unwrap().trim_end().strip_suffix('}').unwrap().to_string()
+        + r#", "call_inline": { "dock": "right", "size": { "pref": 240 }, "child": { "slot": "call_roster" }, "rest": { "slot": "call_stage" } } } }"#;
+    let (l, c) = load(&with).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(l.call_inline.is_some());
+    let m = main::Main::new(c);
+    assert!(m.chooses(Component::Conversation, "call", "inline"));
+    let out = call_solve(m.surface(Surface::Inline).unwrap(), area, true);
+    assert!(out.iter().any(|p| matches!(p, Placed::Component(Component::CallRoster, r, _) if r.width() == 240.0)), "{out:?}");
+    // An unknown option is refused with its path; a call component stays off the main surface.
+    let bad = DEFAULT_LAYOUT.replace(r#""child": { "slot": "conversation" }"#, r#""child": { "slot": "conversation", "variants": { "call": "popup" } }"#);
+    assert!(errors(&bad).iter().any(|m| m.contains("conversation.call has no option \"popup\"")), "{:?}", errors(&bad));
+    let bad = DEFAULT_LAYOUT.trim_end().strip_suffix('}').unwrap().trim_end().strip_suffix('}').unwrap().to_string()
+        + r#", "call_inline": { "slot": "composer" } } }"#;
+    assert!(errors(&bad).iter().any(|m| m.contains("composer belongs on surfaces.main")), "{:?}", errors(&bad));
 }
 
 #[test]

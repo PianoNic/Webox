@@ -210,7 +210,8 @@ impl eframe::App for App {
             // WEBOX_SHOT_CREATE=1 renders the "Create a space" screen (for layout comparison; nothing is created).
             if self.frames == 2 && std::env::var("WEBOX_SHOT_CREATE").is_ok() { self.new_space = Some(String::new()); }
             // WEBOX_SHOT_CALL=ringing|connected|incoming|menu renders the call UI with made-up data (display only, no call).
-            if self.frames == 2 { if let Ok(k) = std::env::var("WEBOX_SHOT_CALL") { self.preview_call(&k, now); } }
+            // WEBOX_SHOT_CALL_IN=<space id> makes it that conversation's call (WebCord shows it inside; ui/call_win/inline.rs).
+            if self.frames == 2 { if let Ok(k) = std::env::var("WEBOX_SHOT_CALL") { self.preview_call(&k, now); self.shot_inline_call(); } }
             // WEBOX_SHOT_OPEN=<space id> opens that (sample) space, e.g. s2 = a direct chat.
             if self.frames == 30 { if let Ok(id) = std::env::var("WEBOX_SHOT_OPEN") { self.open_space(id); } }
             // WEBOX_SHOT_DRAFT=<space id> gives that (sample) space an unsent draft (the list row's draft icon; not saved).
