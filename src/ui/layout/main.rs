@@ -89,9 +89,10 @@ impl Main {
     /// The area of the last solve.
     pub(crate) fn area(&self) -> Option<Rect> { self.key.map(|k| k.0) }
 
-    /// The compiled call window (`Surface::CallWindow`) or calling dock (`Surface::Dock`) tree.
+    /// The compiled call window (`Surface::CallWindow`), calling dock (`Surface::Dock`) or inline call (`Surface::Inline`) tree.
     pub(crate) fn surface(&self, s: super::Surface) -> Option<&Compiled> {
-        self.compiled.call.as_ref().map(|c| &c[usize::from(s == super::Surface::Dock)])
+        let i = match s { super::Surface::Dock => 1, super::Surface::Inline => 2, _ => 0 };
+        self.compiled.call.as_ref().map(|c| &c[i])
     }
 
     /// Whether the layout places `c` anywhere (a part: its composite).

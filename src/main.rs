@@ -116,6 +116,10 @@ enum Act {
     /// Calls a person (`call.start`), with the camera on when `video`.
     CallStart { email: String, name: String, video: bool },
     CallHangUp, CallMute, CallVideo,
+    /// The call's share button: the picker, or our share stops (`call.share`).
+    CallShare,
+    /// Shows an inline call (WebCord) in the call window; closing that window brings it back inline (`call.popout`).
+    CallPopout,
     /// Opens or closes a panel of the layout (`panel.toggle`).
     PanelToggle(app::bus::Panel),
     /// Opens the built-in status menu (`menu.status`).

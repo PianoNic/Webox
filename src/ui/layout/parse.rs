@@ -18,7 +18,7 @@ pub(crate) fn parse(v: &Value) -> Result<Layout, Vec<Error>> {
     if id.is_empty() { p.err("id", "missing".into()); }
     if let Some(o) = o { p.known(o, "", &["schema", "id", "name", "surfaces", "panels", "data", "views", "reach"]); }
     let surfaces = o.and_then(|o| o.get("surfaces"));
-    if let Some(s) = surfaces.and_then(|s| p.obj(s, "surfaces")) { p.known(s, "surfaces", &["main", "call_window", "dock"]); }
+    if let Some(s) = surfaces.and_then(|s| p.obj(s, "surfaces")) { p.known(s, "surfaces", &["main", "call_window", "dock", "call_inline"]); }
     let main = match surfaces.and_then(|s| s.get("main")) {
         Some(m) => p.node(m, "surfaces.main"),
         None => { p.err("surfaces.main", "missing".into()); None }
@@ -26,18 +26,21 @@ pub(crate) fn parse(v: &Value) -> Result<Layout, Vec<Error>> {
     // The call window and the calling dock (optional: the built-in ones otherwise).
     let call_window = surfaces.and_then(|s| s.get("call_window")).and_then(|n| p.node(n, "surfaces.call_window"));
     let dock = surfaces.and_then(|s| s.get("dock")).and_then(|n| p.node(n, "surfaces.dock"));
+    let call_inline = surfaces.and_then(|s| s.get("call_inline")).and_then(|n| p.node(n, "surfaces.call_inline"));
     match main {
-        Some(main) if p.errs.is_empty() => Ok(Layout { id, name, main, call_window, dock }),
+        Some(main) if p.errs.is_empty() => Ok(Layout { id, name, main, call_window, dock, call_inline }),
         _ => Err(p.errs),
     }
 }
 
-/// The two call surfaces of a `{"call_window": ..., "dock": ...}` object (the built-in ones, ui/layout/call.json).
-pub(crate) fn surfaces(v: &Value) -> Result<(Node, Node), Vec<Error>> {
+/// The three call surfaces of a `{"call_window": ..., "dock": ..., "call_inline": ...}` object (the built-in ones,
+/// ui/layout/call.json).
+pub(crate) fn surfaces(v: &Value) -> Result<(Node, Node, Node), Vec<Error>> {
     let mut p = P { errs: vec![] };
     let a = v.get("call_window").and_then(|n| p.node(n, "call_window"));
     let b = v.get("dock").and_then(|n| p.node(n, "dock"));
-    match (a, b) { (Some(a), Some(b)) if p.errs.is_empty() => Ok((a, b)), _ => Err(p.errs) }
+    let c = v.get("call_inline").and_then(|n| p.node(n, "call_inline"));
+    match (a, b, c) { (Some(a), Some(b), Some(c)) if p.errs.is_empty() => Ok((a, b, c)), _ => Err(p.errs) }
 }
 
 struct P { errs: Vec<Error> }
