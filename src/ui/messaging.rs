@@ -132,6 +132,9 @@ impl App {
                 ui.set_min_size(ui.available_size());
                 self.finish_create_space(ui.ctx());
                 self.finish_direct(ui.ctx());
+                if self.new_space.is_none() && self.tab == Tab::Messaging && !super::new_message::is_open(ui.ctx()) && !super::invite::is_open(ui.ctx()) {
+                    if let Some(id) = self.external_open() { return self.external_conversation(ui, t, &id); }
+                }
                 // Nothing selected and no other pane open: the create-space pane is the empty view (as at startup).
                 if self.selected.is_none() && self.new_space.is_none() && self.tab == Tab::Messaging && !super::new_message::is_open(ui.ctx()) && !super::invite::is_open(ui.ctx()) {
                     self.new_space = Some(String::new());
@@ -234,10 +237,12 @@ impl App {
             if flat {
                 if super::new_message::is_open(ui.ctx()) { self.new_message_row(ui, t); }
                 for &i in &list { self.space_row_at(ui, t, i) }
+                self.external_rows(ui, t);
                 return;
             }
             let (fav, other): (Vec<usize>, Vec<usize>) = list.into_iter().partition(|&i| self.spaces[i].favorite);
             if !fav.is_empty() && self.section(ui, t, "fav", "Favorites", true) { ui.add_space(3.0); for &i in &fav { self.space_row_at(ui, t, i) } }
+            self.external_rows(ui, t);
             if !other.is_empty() && (fav.is_empty() || self.section(ui, t, "other", "Other", false)) {
                 ui.add_space(3.0);
                 if super::new_message::is_open(ui.ctx()) { self.new_message_row(ui, t); } // the temporary "New message" row

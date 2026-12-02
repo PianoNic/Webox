@@ -32,6 +32,7 @@ impl App {
             sc: Default::default(),
             notify: Default::default(),
             msgx: Default::default(),
+            ext: Default::default(),
         };
         // One-time key fixes (ui/settings); offline sample / screenshot runs change them in memory only.
         if ui::settings::migrate(&mut app.settings, ui::chrome::now_ms()) && !a.sample && app.shot.is_none() { system::save_settings(&app.cfg, &app.settings); }
@@ -80,6 +81,7 @@ impl App {
             let due = CHECKED.lock().map(|mut c| { let d = now - *c >= 60.0 || now < *c; if d { *c = now; } d }).unwrap_or(false);
             if due && self.client.is_some() && crate::ui::messages::zone_changed() {
                 for l in self.messages.values_mut() { for m in l.iter_mut() { crate::ui::messages::relocalise(m); } }
+                self.plugins.chat_relocalise();
             }
         }
         let mut got = vec![];
@@ -205,6 +207,7 @@ impl App {
         self.plugins.sync_language(); // plugins' translations after a language change (extras/plugins/i18n.rs)
         let out = std::mem::take(&mut *self.plugins.out.lock().unwrap());
         for (plugin, t) in out.toasts { self.plugin_toast(plugin, t, now); }
+        for (from, e) in self.plugins.chat_errors() { self.toast(format!("{from}: {e}"), now); }
         for t in out.sends { self.send_text(t, now); }
         for (space, t) in out.sends_to { self.post_to(space, t); }
         if out.kept_changed {
@@ -245,6 +248,7 @@ impl App {
     pub(crate) fn set_tab(&mut self, t: Tab) { self.tab = t; if t == Tab::Messaging || t == Tab::Teams { self.team_sel = None } /* the Teams rail entry returns to the team list */ self.go(t, self.selected.clone()); }
 
     pub(crate) fn open_space(&mut self, id: String) {
+        if cloud::is_external(&id) { return self.open_external(id); } // a plugin's chat (ui/external.rs)
         if let Some(s) = self.spaces.iter_mut().find(|s| s.id == id) { s.unread = false; }
         if let Some(c) = &self.client { c.req(Req::Messages(id.clone())); }
         self.selected = Some(id.clone());

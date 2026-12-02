@@ -13,6 +13,7 @@ pub(crate) mod view; // declarative widgets: plugin views and theme views (docs/
 pub(crate) mod look; // look switches chosen by the active layout and theme package
 pub(crate) mod conversation;
 pub(crate) mod closed; // read-only notice of a closed chat
+pub(crate) mod external; // external chats of plugins
 pub(crate) mod welcome; // empty-chat welcome item
 pub(crate) mod create_space;
 pub(crate) mod header_plus;

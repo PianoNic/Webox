@@ -203,7 +203,7 @@ impl App {
         }
 
         // Tray: events, unread icon, close-to-tray.
-        let unread = self.spaces.iter().filter(|s| s.unread).count();
+        let unread = self.spaces.iter().filter(|s| s.unread).count() + self.plugins.chat_unread();
         #[cfg(any(target_os = "linux", target_os = "macos"))] // the panel / menu bar draws the menu itself (dbusmenu, NSMenu): hand it the same rows
         let rows: Vec<tray::MenuRow> = self.tray_entries().iter().map(|e| match e {
             ui::menu::Entry::Item(i) => tray::MenuRow { label: i.label.clone(), enabled: i.enabled, sep: false },

@@ -12,6 +12,7 @@ pub mod confirm;
 pub mod dialog;
 pub mod i18n;
 pub mod ui_views;
+pub mod chats;
 use settings::push_settings;
 use collabhost_plugin_api::{cs, unpack_contract, Accents, Decor, HostApi, Palette, PluginVTable, ThemeInfo, ABI_VERSION, CONTRACT_SYMBOL, ENTRY_SYMBOL};
 use serde_json::{Map, Value};
@@ -64,7 +65,9 @@ struct Ctx { plugin: String, name: String, out: Arc<Mutex<Outbox>>, data: Arc<Mu
     /// The data API's store (`data.*` methods), and whether the plugin listens to `data.changed`.
     hub: crate::extras::data::Hub, hub_events: bool,
     /// Declarative views (`ui.view.set`), shared with the window.
-    views: ui_views::Shared }
+    views: ui_views::Shared,
+    /// External chats (`chats.*`), shared with the window.
+    chats: chats::Shared }
 
 /// `reactions.show_avatars`: small round avatars of the people who reacted, drawn after each reaction chip's count
 /// (ui/messages/who_reacted.rs). Off until an enabled plugin turns it on.
@@ -201,6 +204,8 @@ pub struct Plugins {
     pub hub: crate::extras::data::Hub,
     /// The plugins' declarative views (`ui.view.set`, plugins/ui_views.rs).
     pub views: ui_views::Shared,
+    /// The plugins' external chats (`chats.*`, plugins/chats.rs).
+    chats: chats::Shared,
     /// The plugin views drawn in the last frame and in this one (for `ui.view.shown`).
     shown: HashSet<(String, String)>,
     drawn: HashSet<(String, String)>,
@@ -357,6 +362,11 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("ui.view.set", 1, ui_views::set),
     // `{"id"}`: removes that view; `{}` all of the plugin's views.
     ("ui.view.clear", 1, ui_views::clear),
+    // External chats (plugins/chats.rs, docs/plugins.md "External chats"): conversations of another service the plugin provides.
+    ("chats.spaces", 1, chats::spaces),
+    ("chats.messages", 1, chats::messages),
+    ("chats.status", 1, chats::status),
+    ("chats.sent", 1, chats::sent),
     // `{}` -> `{"lang", "fallbacks"}`: the active language, as the `i18n.strings` event sends it (plugins/i18n.rs).
     (i18n::METHOD, 1, |_, _| i18n::language()),
     // The data API (extras/data/, docs/plugins.md "Data API"). `{}` -> the model description.
@@ -369,6 +379,12 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("data.subscribe", 1, |c, a| c.hub.subscribe(&c.plugin, a, on_ui(c), c.hub_events)),
     // `{"id"}` -> `{}`.
     ("data.unsubscribe", 1, |c, a| c.hub.unsubscribe(&c.plugin, a)),
+    // `{}` -> `{"path"}`: the plugin's own folder (`<config>/plugin-files/<key>/`, owner-only, created if missing; deleted when the
+    // plugin is uninstalled). Any thread.
+    ("plugin.data_dir", 1, |c, _| match plugin_files(&c.data_file, &c.plugin) {
+        Some(d) => match crate::system::create_private_dir(&d) { Ok(()) => serde_json::json!({ "path": d.to_string_lossy() }), Err(e) => serde_json::json!({ "error": e.to_string() }) },
+        None => serde_json::json!({ "error": "no configuration folder" }),
+    }),
     // `{"theme": "<id>"}` -> `{"path"}`: that theme's user-assets folder (`<config>/themes-user/<id>/`, created if missing), the
     // place a plugin puts the files a theme with `"userAssets": true` names as `user:` (extras/themes). Any thread.
     ("themes.user_assets_dir", 1, themes_user_assets_dir),
@@ -378,6 +394,13 @@ const METHODS: &[(&str, u32, Method)] = &[
         Err(e) => e,
     }),
 ];
+/// The folder of the plugin `key` (`plugin.data_dir`), below the configuration folder `plugin-data.json` is in. A key is a package
+/// id or a file name; anything else is not used as a folder name.
+fn plugin_files(data_file: &Path, key: &str) -> Option<PathBuf> {
+    let config = data_file.parent().filter(|p| !p.as_os_str().is_empty())?;
+    let safe = !key.is_empty() && !key.starts_with('.') && key.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    safe.then(|| config.join("plugin-files").join(key))
+}
 /// The `theme` argument of the `themes.*` methods: a theme id (reverse-DNS, so it is one safe folder name).
 fn theme_arg(a: &Value) -> Result<&str, Value> {
     a.get("theme").and_then(Value::as_str).filter(|t| crate::extras::plugin_repo::index::valid_pkg(t))
@@ -465,6 +488,14 @@ const EVENTS: &[(&str, u32)] = &[
     ("ui.action", 1),
     // One of the plugin's views appeared on screen or went. Payload: `{"id", "visible"}`, so hidden views need no work. UI thread.
     ("ui.view.shown", 1),
+    // External chats, each sent only to the plugin that provides the chat. UI thread. A chat was opened: `{"space"}`.
+    ("chats.opened", 1),
+    // Its newest message is on screen in the active window: `{"space", "id"}`.
+    ("chats.read", 1),
+    // The person sends a text: `{"space", "id", "text"}`; answered with `chats.sent` (same `id`).
+    ("chats.send", 1),
+    // Older messages are wanted: `{"space", "before"}` (the id of the oldest one); answered with `chats.messages`.
+    ("chats.older", 1),
 ];
 /// `host.capabilities`: every method and event with its version, as one flat object.
 fn capabilities() -> Value {
@@ -518,7 +549,7 @@ impl Plugins {
         let mut p = Plugins { dirs, list: vec![], out: Default::default(), install_root, data: Arc::new(Mutex::new(read_json(&data_file))),
             state_file: config.join("plugins.json"), data_file, settings_store: ps::Store::new(config), recent: Default::default(), seen: Default::default(),
             kept: Default::default(), fired: Default::default(), view: Default::default(), fed: false, confirms: Default::default(),
-            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), shown: HashSet::new(), drawn: HashSet::new(), generation: 0 };
+            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), chats: Default::default(), shown: HashSet::new(), drawn: HashSet::new(), generation: 0 };
         store::clean(&p.install_root);
         p.rescan();
         p
@@ -532,7 +563,7 @@ impl Plugins {
 
     pub fn rescan(&mut self) {
         self.generation += 1;
-        for e in &mut self.list { self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(e) }
+        for e in &mut self.list { self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(e); lock(&self.chats).forget(&e.key) }
         self.list.clear();
         let state = read_json(&self.state_file);
         let ext = std::env::consts::DLL_EXTENSION;
@@ -627,7 +658,7 @@ impl Plugins {
         let name = if e.name.trim().is_empty() { key.to_string() } else { e.name.clone() };
         let ctx = Box::new(Ctx { plugin: key.to_string(), name, out: self.out.clone(), data: self.data.clone(), data_file: self.data_file.clone(),
             settings: e.settings.values.clone(), recent: self.recent.clone(), kept: self.kept.clone(), view: self.view.clone(), confirms: self.confirms.clone(),
-            ui_thread: Some(self.ui_thread), avatars: Mutex::new(None), strings: e.labels.strings.clone(), hub: self.hub.clone(), views: self.views.clone(),
+            ui_thread: Some(self.ui_thread), avatars: Mutex::new(None), strings: e.labels.strings.clone(), hub: self.hub.clone(), views: self.views.clone(), chats: self.chats.clone(),
             hub_events: events(v, minor).iter().any(|x| x == crate::extras::data::EVENT) });
         let host = Box::new(HostApi { ctx: &*ctx as *const Ctx as Ptr, toast: Some(h_toast), send: Some(h_send), log: Some(h_log),
             data_get: Some(h_get), data_set: Some(h_set), free_str: Some(h_free), settings_get: Some(h_settings),
@@ -659,7 +690,7 @@ impl Plugins {
             if on && !e.enabled { push_settings(l, &e.settings); (l.c.start)(l.inst, &*l.host) } else if !on && e.enabled { crate::media::camera::hook::release(&e.key); l.stop() }
         }
         e.enabled = on && (e.loaded.is_some() || e.builtin);
-        if self.list[i].enabled { self.note_data_user(&self.list[i]); } else { self.hub.forget(&self.list[i].key); lock(&self.views).forget(&self.list[i].key); }
+        if self.list[i].enabled { self.note_data_user(&self.list[i]); } else { self.hub.forget(&self.list[i].key); lock(&self.views).forget(&self.list[i].key); lock(&self.chats).forget(&self.list[i].key); }
         self.save_state();
         self.drop_kept_unless_logging();
     }
@@ -699,7 +730,7 @@ impl Plugins {
         }
         let old_i = self.list.iter().position(|e| e.source.as_ref().is_some_and(|s| s.pkg == inst.pkg));
         let enabled = old_i.map_or(true, |i| self.list[i].enabled || self.list[i].error.is_some());
-        let old = old_i.map(|i| { let mut e = self.list.remove(i); self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(&mut e); e.source.unwrap() });
+        let old = old_i.map(|i| { let mut e = self.list.remove(i); self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(&mut e); lock(&self.chats).forget(&e.key); e.source.unwrap() });
         let reload_old = |me: &mut Self| if let Some(o) = &old {
             let mut e = Self::entry(store::path_of(&me.install_root, o), &o.pkg, &Map::new(), Some(o.clone()));
             e.enabled = enabled;
@@ -732,6 +763,8 @@ impl Plugins {
         self.hub.forget(&e.key);
         lock(&self.views).forget(&e.key);
         unload(&mut e);
+        lock(&self.chats).forget(&e.key);
+        if let Some(d) = plugin_files(&self.data_file, &e.key) { let _ = std::fs::remove_dir_all(d); } // what it stored (sign-ins) goes with it
         self.drop_kept_unless_logging();
         store::remove(&self.install_root, pkg)?;
         let mut state = read_json(&self.state_file);
@@ -1086,7 +1119,7 @@ pub(super) mod tests {
         use std::ffi::CStr;
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: Default::default(), data: Default::default(), data_file: Default::default(),
             settings: std::sync::Arc::new(std::sync::Mutex::new(serde_json::json!({ "x": true }).as_object().unwrap().clone())), recent: Default::default(), kept: Default::default(),
-            view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, views: Default::default() };
+            view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |m: &str, j: &str| {
             let (m, j) = (collabhost_plugin_api::cs(m), collabhost_plugin_api::cs(j));
@@ -1153,6 +1186,14 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_plugin_folder_stays_below_the_configuration_folder() {
+        let f = |k: &str| super::plugin_files(std::path::Path::new("cfg/plugin-data.json"), k);
+        assert_eq!(f("dev.webox.plugins.x"), Some(["cfg", "plugin-files", "dev.webox.plugins.x"].iter().collect()));
+        for bad in ["", "..", ".x", "a/b", r"a\b", "C:x"] { assert_eq!(f(bad), None, "{bad}"); }
+        assert_eq!(super::plugin_files(std::path::Path::new(""), "x"), None);
+    }
+
+    #[test]
     fn space_history_and_space_send_through_call() {
         use std::ffi::CStr;
         let dir = std::env::temp_dir().join(format!("collabhost-space-{}", std::process::id()));
@@ -1161,7 +1202,7 @@ pub(super) mod tests {
         let notice = crate::cloud::Message { notice: "Anna joined".into(), ..Default::default() };
         p.note_space("s1", &[msg("Anna", false, "one"), notice, msg("Me", true, "two"), msg("Anna", false, "three")]);
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: p.out.clone(), data: Default::default(), data_file: Default::default(), settings: Default::default(), recent: p.recent.clone(), kept: Default::default(),
-            view: p.view.clone(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, views: Default::default() };
+            view: p.view.clone(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |m: &str, j: serde_json::Value| {
             let (m, j) = (collabhost_plugin_api::cs(m), collabhost_plugin_api::cs(&j.to_string()));
@@ -1342,7 +1383,7 @@ pub(super) mod tests {
         let dir = std::env::temp_dir().join(format!("collabhost-keep-{}", std::process::id()));
         let p = super::Plugins::with_root(&dir, dir.join("installed"));
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: p.out.clone(), data: Default::default(), data_file: Default::default(), settings: Default::default(),
-            recent: p.recent.clone(), kept: p.kept.clone(), view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, views: Default::default() };
+            recent: p.recent.clone(), kept: p.kept.clone(), view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |j: serde_json::Value| {
             let (m, j) = (collabhost_plugin_api::cs("message.keep"), collabhost_plugin_api::cs(&j.to_string()));

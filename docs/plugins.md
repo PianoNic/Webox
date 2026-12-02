@@ -472,6 +472,8 @@ payload version.
   ignored; set a new view or call `ui.dispatch` from here. See [Views](#reference).
 - **`ui.view.shown`** (1) — one of the plugin's views appeared on screen or went. Payload `{"id", "visible"}`, so a
   hidden view needs no updates.
+- **`chats.opened`**, **`chats.read`**, **`chats.send`**, **`chats.older`** (1) — see [External chats](#reference). Each
+  goes only to the plugin that provides the chat.
 
 </details>
 
@@ -559,6 +561,11 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
   from any thread; sets wake the window at most 30 times a second per plugin.
 - **`ui.view.clear`** (1) — `{"id": "status"}` removes that view, `{}` all of the plugin's views. They also go when the
   plugin is switched off.
+- **`chats.spaces`**, **`chats.messages`**, **`chats.status`**, **`chats.sent`** (1) — conversations of another service in
+  Webox, see [External chats](#reference). Safe from any thread.
+- **`plugin.data_dir`** (1) — `{}` → `{"path": "..."}`: the plugin's own folder (`plugin-files/<plugin key>` in Webox's
+  configuration folder), created if missing, readable only by the user on Linux and macOS. It is deleted when the plugin
+  is uninstalled (not on an update). Safe from any thread.
 - **`themes.user_assets_dir`** (1) — `{"theme": "<theme id>"}` → `{"path": "..."}`: that theme's user-assets folder (see
   [User assets](#user-assets)), created if missing. The id must be a theme id (reverse-DNS, lower case); the theme does not
   need to be installed yet. A plugin that imports files for a theme writes them below this folder and nowhere else, as
@@ -566,6 +573,53 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
 - **`themes.reload`** (1) — `{"theme": "<theme id>"}`. Loads that theme again on the next frame and applies it again if it
   is in use, so files written into its user-assets folder show at once. Does nothing for a theme that is not installed or
   open as a theme folder. Safe from any thread.
+
+</details>
+
+<details>
+<summary><b>External chats</b> (methods and events <code>chats.*</code>)</summary>
+
+A plugin can show text conversations of another service in Webox. They appear in the space list under **External chats**,
+each row and the open chat with the plugin's `label` ("Teams"). The message list is the ordinary one; the message box is a
+plain one whose text goes to the plugin. Check `host.has("chats.spaces")` first: older versions of Webox lack all of this.
+
+Methods (answer `{}` or `{"error"}`, safe from any thread):
+
+- **`chats.spaces`** — `{"label", "spaces": [{"id", "title", "direct"?, "unread"?}]}`. The plugin's whole list, in display
+  order; it replaces the previous one. Messages of chats no longer listed are dropped.
+- **`chats.messages`** — `{"space", "messages": [...], "remove"?: [ids], "replace"?: bool, "start"?: bool}`. Adds
+  messages, or replaces those with the same id, sorted by time. `remove` takes messages out, `replace` first drops what
+  was there, `start` says that nothing older exists. The space must be listed. Each message:
+  ```text
+  {"id", "author", "author_id"?, "text", "html"?, "mine"?, "published_ms", "edited"?}
+  ```
+  `html` is drawn instead of `text` by the same HTML-subset reader as Webex messages; nothing in it is ever loaded.
+- **`chats.status`** — `{"text", "error"?}`. A line above the message box of the plugin's chats (`""` clears it).
+- **`chats.sent`** — `{"id", "error"?}`. A `chats.send` is done. With an `error` it is shown and the text goes back into the
+  message box.
+
+Events (only to the plugin that provides the chat, answer ignored, UI thread: return at once):
+
+- **`chats.opened`** — `{"space"}`. The chat was opened: give its messages with `chats.messages`.
+- **`chats.read`** — `{"space", "id"}`. Its newest message is on screen in the active window. Not sent with read receipts off.
+- **`chats.send`** — `{"space", "id", "text"}`. Send this text, then call `chats.sent` with the same `id`.
+- **`chats.older`** — `{"space", "before"}`. The person scrolled to the top; answer with `chats.messages`.
+
+Limits per plugin: 500 spaces, 30 spaces with messages (the one updated longest ago is dropped and gets `chats.opened`
+again when it is opened), 1000 messages per space and per call, 50 messages being sent, 32 000 characters of text and
+64 000 bytes of HTML per message (longer HTML is left out), 300 characters per id, 120 per title or name, 24 per label.
+Control and text-direction characters are taken out.
+
+What Webox guarantees:
+
+- Nothing about an external chat reaches Webex. The chats are kept apart from the spaces, messages, drafts and the selected
+  space, and every id starts with `external:`, which `Client::req` (the one way requests enter the cloud thread,
+  `src/cloud/external.rs`) refuses for every kind of request.
+- What is typed there goes only to the chat's plugin: no send hook, slash command, `message.*` event, menu entry, draft
+  file, read-only copy or data API of another plugin sees it, and no plugin can post into it with `space.send`.
+- Calls, files, GIFs, reactions, threads, editing, forwarding, scheduled sending, link previews and desktop notifications
+  do not exist there.
+- Everything goes when the plugin is switched off. Nothing is written to disk by Webox.
 
 </details>
 
@@ -1168,6 +1222,8 @@ Run `cargo build` (it builds the example plugins), then `cargo test`.
   - table gating (a 1.4 plugin loads and gets no events), events reaching subscribers only, `call` (unknown methods
     answer null, `host.capabilities` lists the registry), panics in events and host methods;
   - `message.received` firing once per message id and only to subscribers, `space.send` / `space.history`;
+  - `chats.rs`: external chats reaching only their own plugin, limits and cleaning, everything gone when switched off
+    (`src/cloud/external.rs`: no request about one enters the cloud thread);
   - the read-only copy (made only while a plugin listens, dropped after it), `spaces.list`, `messages.search`,
     `people.search`;
   - `ui.confirm` (answered, refused, timed out, refused on the UI thread, answered "no" when the plugin is switched off so

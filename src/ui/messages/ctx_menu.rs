@@ -209,7 +209,7 @@ impl App {
             menu::menu_close(&ctx, &remind_key(&k));
             menu::menu_close(&ctx, &react_key(&k));
             menu::menu_open(&ctx, &k);
-            self.message_menu_opened(&ctx, id, m, &k);
+            if !cloud::is_external(id) { self.message_menu_opened(&ctx, id, m, &k); }
         } else {
             let _ = take_hit(&ctx, &m.id); // a part noted a click the row did not take (e.g. covered): forget it
         }
@@ -222,7 +222,11 @@ impl App {
         let total = text.chars().count();
         let sel = ctx.data(|d| d.get_temp::<(String, usize, usize)>(k_sel)).filter(|s| s.0 == m.id && s.1 != s.2).map(|s| (s.1.min(s.2), s.1.max(s.2)));
         let selected = sel.map(|(a, b)| selected_text(&text, &ct.emojis, &ct.links, a, b));
-        let items = if msel(&ctx, id).multi { self.message_entries(&ctx, id, m) } else {
+        let items = if cloud::is_external(id) { // only copying: no message action and no plugin's entry
+            let hit = match &hit { Hit::Text { .. } => hit.clone(), _ => Hit::Row };
+            let (what, label) = if msel(&ctx, id).multi { ("copy-selected", "Copy selected messages") } else { ("copy-message", "Copy message") };
+            context_entries(&hit, None, selected.is_some(), false, vec![], vec![menu::Item::new(what, tr(label)).entry()], &[])
+        } else if msel(&ctx, id).multi { self.message_entries(&ctx, id, m) } else {
             let file_items = match &hit { Hit::File { key, .. } => self.file_menu_entries(key, false), _ => vec![] };
             let plug: Vec<PluginItem> = ctx.data(|d| d.get_temp(plug_id(&k))).unwrap_or_default();
             let img_fav = match &hit { Hit::Image(a) => self.gif_ext_image_menu(&ctx, a), _ => None };
