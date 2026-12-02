@@ -82,11 +82,22 @@ pub fn run_install(rel: &Release, done: &AtomicU64, total: &AtomicU64) -> Result
     res
 }
 
-/// Starts the new bundle (a new instance through Launch Services, with `--updated`).
+/// Starts the new bundle (a new instance through Launch Services) with `args` (`--updated --wait-pid ...`, handover.rs).
+/// `open` returns once Launch Services has started it; a failure there is an error.
 pub fn restart(args: &[String]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let app = bundle_of(&exe).ok_or_else(|| crate::trq!("no app bundle").into_owned())?;
-    Command::new("/usr/bin/open").arg("-n").arg(&app).arg("--args").arg(super::UPDATED_FLAG).args(args).spawn().map(|_| ()).map_err(|e| e.to_string())
+    let mut c = Command::new("/usr/bin/open").arg("-n").arg(&app).arg("--args").args(args).env_remove(super::handover::TEST_RESTART_ENV)
+        .spawn().map_err(|e| e.to_string())?;
+    let t0 = std::time::Instant::now();
+    loop {
+        match c.try_wait() {
+            Ok(Some(st)) if st.success() => return Ok(()),
+            Ok(Some(st)) => return Err(st.to_string()),
+            Ok(None) if t0.elapsed().as_secs() < 10 => std::thread::sleep(std::time::Duration::from_millis(50)),
+            _ => return Ok(()), // still starting: Launch Services has it
+        }
+    }
 }
 
 /// Undoes a swap: the new bundle goes, `Webox.app.old` comes back.

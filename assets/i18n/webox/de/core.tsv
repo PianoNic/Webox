@@ -159,6 +159,7 @@ This version has no checksum; update canceled.	Die Prüfsumme fehlt in dieser Ve
 The checksum can't be read; update canceled.	Die Prüfsumme ist nicht lesbar; Update abgebrochen.
 No update during a call.	Während eines Anrufs wird nicht aktualisiert.
 Restart failed: {{0}}	Neustart fehlgeschlagen: {{0}}
+The new version stopped at once ({{0}})	Die neue Version wurde sofort beendet ({{0}})
 No version has been published yet.	Es wurde noch keine Version veröffentlicht.
 GitHub counted too many requests. Try again in an hour.	GitHub hat zu viele Anfragen gezählt. Versuchen Sie es in einer Stunde erneut.
 No connection to GitHub. Check your internet connection.	Keine Verbindung zu GitHub. Prüfen Sie Ihre Internetverbindung.

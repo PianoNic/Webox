@@ -403,15 +403,20 @@ fn main() -> eframe::Result<()> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     icons::prewarm(); // rasterise the first screens' icons on a worker while the window is created
     let args = system::args();
+    // The start right after a self-update (`--updated --wait-pid`): before any window, tray icon or mutex, the old program must
+    // be gone (updater/handover.rs; ended after 15 s if it hangs). Then this one takes the mutex as its only owner.
+    let old_alive = args.screenshot.is_none() && platform::updater::handover::settle();
     // Windows: one Webox at a time. A second start hands its link to the running copy (which comes to the front) and quits; test
-    // runs (--sample / --screenshot) neither hold nor check the mutex. WEBOX_MULTI_INSTANCE=1 allows several (development).
+    // runs (--sample / --screenshot) neither hold nor check the mutex, unless WEBOX_TEST_INSTANCE gives them one of their own
+    // (system::instance_name). WEBOX_MULTI_INSTANCE=1 allows several (development).
     #[cfg(windows)]
-    // The start right after a self-update (`--updated`) never hands off: the old program still holds the mutex while it closes,
-    // and handing over to it would leave no Webox running once it is gone.
-    if args.screenshot.is_none() && !args.sample && system::hold_app_mutex() && std::env::var_os("WEBOX_MULTI_INSTANCE").is_none()
-        && !std::env::args().any(|a| a == platform::updater::UPDATED_FLAG) && platform::tray::hand_off(args.protocol_uri.as_deref()) {
+    // An old program that could not be ended still holds the mutex: never hand over to it (that would leave no Webox running).
+    if args.screenshot.is_none() && (!args.sample || system::test_instance().is_some()) && system::hold_app_mutex()
+        && std::env::var_os("WEBOX_MULTI_INSTANCE").is_none() && !old_alive && platform::tray::hand_off(args.protocol_uri.as_deref()) {
         return Ok(());
     }
+    #[cfg(not(windows))]
+    let _ = old_alive;
     // Linux: a second start hands its link to the running copy (D-Bus) and quits; test runs (--sample / --screenshot) never do.
     #[cfg(target_os = "linux")]
     if args.screenshot.is_none() && !args.sample && std::env::var_os("WEBOX_MULTI_INSTANCE").is_none() && platform::linux::instance::hand_off(args.protocol_uri.as_deref()) {

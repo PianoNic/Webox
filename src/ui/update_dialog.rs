@@ -26,6 +26,20 @@ impl App {
                 if v != "available" { menu::menu_open(ctx, KEY); }
             }
         }
+        // WEBOX_TEST_RESTART=<seconds> (test hook, updater::test_ready): a made-up finished install, then the real restart below.
+        static TEST_AT: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+        if let Some(at) = *TEST_AT.get_or_init(|| std::env::var(updater::handover::TEST_RESTART_ENV).ok().and_then(|v| v.trim().parse().ok())) {
+            static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if now >= at && !DONE.swap(true, std::sync::atomic::Ordering::Relaxed) { if let Err(e) = updater::test_ready() { self.toast(e, now); } }
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        // The new version is in place: restart (also when automatic checks are off, the install was started by hand).
+        if !in_call && updater::status().phase == Phase::Ready {
+            match updater::restart(self.window_state()) {
+                Ok(()) => self.exit_for_update(),
+                Err(e) => self.toast(e, now),
+            }
+        }
         if updater::NO_AUTO_CHECK.load(std::sync::atomic::Ordering::Relaxed) || std::env::var_os("WEBOX_NO_UPDATE_CHECK").is_some() || updater::from_nix_store() { return; }
         let n = crate::ui::chrome::now_ms();
         let last = self.settings["update_checked"].as_i64().unwrap_or(0);
@@ -34,12 +48,26 @@ impl App {
             system::save_settings(&self.cfg, &self.settings);
             updater::check(true);
         }
-        if !in_call && updater::status().phase == Phase::Ready {
-            match updater::restart() {
-                Ok(()) => { self.notify.quitting = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
-                Err(e) => self.toast(e, now),
-            }
-        }
+    }
+
+    /// Where the main window is, handed to the restarted program (Windows; elsewhere it opens in its default place).
+    fn window_state(&self) -> Option<updater::handover::WinState> {
+        #[cfg(windows)]
+        return self.hwnd.and_then(crate::platform::tray::main_state);
+        #[cfg(not(windows))]
+        None
+    }
+
+    /// The new program is started and waits for this one: save, take the tray icon and the windows away, flush the logs
+    /// (bounded) and end the process. Closing the window instead would leave the next frame to run (which started the
+    /// update a second time), the tray, a plugin or a library's shutdown to keep this process alive.
+    fn exit_for_update(&mut self) -> ! {
+        if !self.call.sample && self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
+        self.notify.remove_tray(); // removes the icon (no ghost icon in the notification area)
+        #[cfg(windows)]
+        crate::platform::tray::hide_all();
+        crate::platform::telemetry::shutdown(); // at most a couple of seconds, the window is already gone
+        std::process::exit(0)
     }
 
     /// The rail's update button (24 pt `update_24` in green), shown while a newer version is known and no call runs.

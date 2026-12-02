@@ -26,13 +26,31 @@ const HAND_OFF_TAG: usize = 0x5745_4258;
 #[repr(C)]
 struct CopyData { tag: usize, len: u32, data: *const c_void }
 
+/// The tray window's class (`WeboxTrayWindow`, or `WeboxTrayWindow-<tag>` in a test instance, system::instance_name), NUL-ended.
+fn class_name() -> &'static [u16] {
+    static C: OnceLock<Vec<u16>> = OnceLock::new();
+    C.get_or_init(|| crate::platform::system::instance_name("WeboxTrayWindow").encode_utf16().chain([0]).collect())
+}
+fn find_tray() -> Option<HWND> {
+    unsafe { FindWindowW(PCWSTR(class_name().as_ptr()), PCWSTR::null()) }.ok().filter(|h| !h.is_invalid())
+}
+
+/// The process of another running Webox (its tray window), if any: after an update started by an older Webox (only
+/// `--updated`, no `--wait-pid`) that is the old program the new one waits for.
+pub fn running_pid() -> Option<u32> {
+    let h = find_tray()?;
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    (pid != 0 && pid != std::process::id()).then_some(pid)
+}
+
 /// A second start: finds the running Webox's tray window, lets it come to the front and hands it the link (or nothing). True
 /// when this start should quit. Waits up to 5 s for a copy that is itself still starting.
 pub fn hand_off(uri: Option<&str>) -> bool {
     unsafe {
         let mut win = None;
         for _ in 0..50 {
-            if let Ok(h) = FindWindowW(w!("WeboxTrayWindow"), PCWSTR::null()) { if !h.is_invalid() { win = Some(h); break } }
+            if let Some(h) = find_tray() { win = Some(h); break }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         // Without a tray window there is nothing to hand to; the running copy still owns the account, so this start quits anyway.
@@ -132,7 +150,7 @@ impl Tray {
         std::thread::spawn(move || unsafe {
             let Ok(module) = GetModuleHandleW(None) else { let _ = tx.send(0); return };
             let inst = HINSTANCE(module.0);
-            let class = w!("WeboxTrayWindow");
+            let class = PCWSTR(class_name().as_ptr());
             let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst, lpszClassName: class, ..Default::default() };
             RegisterClassW(&wc);
             TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
@@ -225,6 +243,40 @@ pub fn restore_from_tray(main: isize) -> bool {
         let _ = SetForegroundWindow(hw);
         true
     }
+}
+
+/// Where the main window is, for the program an update starts: its normal rectangle (GetWindowPlacement, workspace pixels),
+/// maximised, hidden in the tray. While hidden it lies off-screen, so the rectangle saved by `hide_to_tray` counts.
+pub fn main_state(main: isize) -> Option<crate::platform::updater::handover::WinState> {
+    use crate::platform::updater::handover::WinState;
+    let tray = crate::platform::tray::HIDDEN.load(Ordering::Relaxed);
+    if tray { if let Some((x, y, w, h)) = *SAVED.lock().unwrap() { return Some(WinState { x, y, w, h, max: false, tray }); } }
+    let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    unsafe { GetWindowPlacement(hwnd(main), &mut wp) }.ok()?;
+    let r = wp.rcNormalPosition;
+    let max = wp.showCmd == SW_SHOWMAXIMIZED.0 as u32 || unsafe { IsZoomed(hwnd(main)) }.as_bool();
+    Some(WinState { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, max, tray })
+}
+
+/// Puts the main window where `main_state` found the old one, before its first frame is shown. A window that would be
+/// off every screen (a monitor gone) keeps the default place. Hidden in the tray: only the rectangle; hub.rs hides it.
+pub fn place_main(main: isize, s: &crate::platform::updater::handover::WinState) {
+    let r = RECT { left: s.x, top: s.y, right: s.x + s.w, bottom: s.y + s.h };
+    if unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) }.is_invalid() { return; }
+    let show = if s.tray { SW_HIDE } else if s.max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL };
+    let wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, showCmd: show.0 as u32, rcNormalPosition: r, ..Default::default() };
+    unsafe { let _ = SetWindowPlacement(hwnd(main), &wp); }
+}
+
+/// Hides every window of this process at once (the restart after an update: the old window goes before the new one comes).
+pub fn hide_all() {
+    unsafe extern "system" fn hide(h: HWND, _: LPARAM) -> BOOL {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == GetCurrentProcessId() && IsWindowVisible(h).as_bool() { let _ = ShowWindowAsync(h, SW_HIDE); }
+        BOOL(1)
+    }
+    unsafe { let _ = EnumWindows(Some(hide), LPARAM(0)); }
 }
 
 // Toast windows.
