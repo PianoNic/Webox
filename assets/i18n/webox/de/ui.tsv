@@ -495,3 +495,8 @@ Allow unsigned repositories under Settings > Plugins to install it.	Erlauben Sie
 # Settings navigation groups (settings_nav style: groups)
 User Settings	Benutzereinstellungen
 App Settings	App-Einstellungen
+# External chats (plugins)
+External chats	Externe Chats
+Write a message to %1 (%2)	Nachricht an %1 schreiben (%2)
+The message could not be sent.	Die Nachricht konnte nicht gesendet werden.
+Sending…	Wird gesendet…

@@ -18,7 +18,7 @@ impl App {
         for r in msgs.iter().filter(|r| !r.parent.is_empty()) { replies_of.entry(r.parent.as_str()).or_default().push(r); }
         let force_hover: Option<usize> = if self.shot.is_some() { std::env::var("WEBOX_SHOT_HOVER_MSG").ok().and_then(|v| v.parse().ok()) } else { None };
         let mut counter = 0usize;
-        let seen = self.seen_by(id, msgs);
+        let seen = if cloud::is_external(id) { None } else { self.seen_by(id, msgs) };
         // People typing join the "Seen by" row with the typing overlay (ui/typing.rs).
         let seen = {
             let mut list = seen.unwrap_or_default();

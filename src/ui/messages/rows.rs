@@ -283,8 +283,10 @@ impl App {
         // Unique per row and frame-stable (the n-th row of the list): ids built from the message id alone clash when the same
         // message / reaction / file shows up twice, which egui reports as "First use of widget ID".
         let seq = next_seq(ui.ctx());
+        // An external chat's (ui/external.rs): no message actions, and no other plugin sees its text.
+        let external = cloud::is_external(id);
         // A plugin may rewrite what is shown; without one the message's own text is used as is (no copy per row and frame).
-        let rewritten = self.plugins.rewrites_messages().then(|| self.plugins.on_message(&m.author, &m.text));
+        let rewritten = (!external && self.plugins.rewrites_messages()).then(|| self.plugins.on_message(&m.author, &m.text));
         let shown: &str = rewritten.as_deref().unwrap_or(m.text.as_str());
         let width = ui.available_width();
         let cozy = self.cozy_messages();
@@ -371,8 +373,8 @@ impl App {
                 } else {
                     // Chat-app themes (presence "dots": WebCord, Discord) show presence in lists and profiles, not on message avatars.
                     // ponytail: keyed on the dots style; a separate theme value when a theme wants dots in lists and in the chat.
-                    let st = if crate::ui::look::get().presence_dots { None } else { self.people.iter().find(|q| q.email == m.email).map(|q| q.status.clone()) };
-                    let (pid, pem) = self.people.iter().find(|q| q.email == m.email || q.name == m.author).map(|q| (q.id.clone(), q.email.clone())).unwrap_or((String::new(), m.email.clone()));
+                    let st = if external || crate::ui::look::get().presence_dots { None } else { self.people.iter().find(|q| q.email == m.email).map(|q| q.status.clone()) };
+                    let (pid, pem) = self.people.iter().find(|q| !external && (q.email == m.email || q.name == m.author)).map(|q| (q.id.clone(), q.email.clone())).unwrap_or((String::new(), m.email.clone()));
                     let ph = self.photo_for(ui.ctx(), &pid, &pem);
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(ar));
                     avatar_photo(&mut child, &mut self.icons, t, &m.author, av, false, None, st.as_deref(), ph);
@@ -440,7 +442,8 @@ impl App {
                 } else if resp.clicked() {
                     // Only web links are opened; a plain click just clears the selection.
                     if let Some(u) = resp.interact_pointer_pos().and_then(|pp| link_at(g, &ct.links, pp - origin)) {
-                        if u == html::JUMP { if let Some(q) = &ct.jump { ctx.data_mut(|d| d.insert_temp(Id::new("msg-jump"), (m.id.clone(), q.clone()))); } }
+                        if external { open_web(&u) }
+                        else if u == html::JUMP { if let Some(q) = &ct.jump { ctx.data_mut(|d| d.insert_temp(Id::new("msg-jump"), (m.id.clone(), q.clone()))); } }
                         else if let Some(r) = u.strip_prefix(html::MENTION) { self.mention_open(&ctx, r); }
                         else { open_web(&u); }
                     }
@@ -519,7 +522,7 @@ impl App {
         self.row_context_menu(ui, t, id, m, &ct, row);
         // A closed (read-only) chat has no reply / react / edit toolbar (ui/closed.rs).
         // Nor has a deleted message a plugin keeps: it is gone on the service.
-        if hovered && !self.space_closed(id) && m.deleted == 0 { self.message_toolbar(ui, t, c, id, m, boxr, head, bar_key, ui.clip_rect().top()); }
+        if hovered && !external && !self.space_closed(id) && m.deleted == 0 { self.message_toolbar(ui, t, c, id, m, boxr, head, bar_key, ui.clip_rect().top()); }
         // Cozy rows: a grouped message shows its time in the gutter while hovered (the header has it for the first one).
         if hovered && !head && vis && cozy && !m.time.is_empty() {
             let font = FontId::new(11.0, egui::FontFamily::Name("semibold".into()));

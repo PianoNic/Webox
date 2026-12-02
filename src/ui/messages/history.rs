@@ -33,6 +33,7 @@ pub(super) fn sample_page(space: &str, page: u32, size: u32, me: &Person) -> Vec
 impl App {
     /// (loading older messages, the start of the conversation is loaded) of a space.
     pub(super) fn history(&self, ctx: &egui::Context, id: &str) -> (bool, bool) {
+        if cloud::is_external(id) { let h = self.plugins.chat_history(id); return (h.0, h.1); }
         if self.client.is_some() { let h = self.history_state(id); return (h.loading, h.reached_start); }
         let now = ctx.input(|i| i.time);
         let (until, pages) = ctx.data(|d| d.get_temp::<(f64, u32)>(Id::new(("msg-hist", id)))).unwrap_or((0.0, 0));
@@ -41,12 +42,14 @@ impl App {
 
     /// How many older pages have arrived in this space (real: the history generation, sample: the page count).
     pub(super) fn history_generation(&self, ctx: &egui::Context, id: &str) -> u32 {
+        if cloud::is_external(id) { return self.plugins.chat_history(id).2; }
         if self.client.is_some() { return self.history_state(id).generation; }
         ctx.data(|d| d.get_temp::<u32>(Id::new(("msg-hist-updates", id)))).unwrap_or(0)
     }
 
     /// Asks for the page before the oldest loaded message (once: ignored while a request is running).
     pub(super) fn request_older(&mut self, ctx: &egui::Context, id: &str) {
+        if cloud::is_external(id) { return self.plugins.chat_older(id); }
         if self.client.is_some() { self.load_older_messages(id); return; } // no-op while loading / after the start
         let now = ctx.input(|i| i.time);
         let k = Id::new(("msg-hist", id));
