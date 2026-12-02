@@ -108,6 +108,9 @@ impl App {
     pub(crate) fn youtube_tick(&mut self, ctx: &egui::Context) {
         let Some(p) = &self.msgx.youtube else { return };
         if p.player.closed() { self.msgx.youtube = None; return; }
+        // Closing the window (Linux / macOS) and fullscreen changes (Windows) happen in the webview: look again soon even
+        // while the app itself is idle.
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
         if !platform::webview::EMBEDDED { return; }
         let screen = ctx.screen_rect();
         let ppp = ctx.pixels_per_point();
@@ -119,7 +122,7 @@ impl App {
         }
         const BAR: f32 = 40.0;
         let avail = screen.shrink(48.0);
-        let w = avail.width().min((avail.height() - BAR) * 16.0 / 9.0).min(1280.0).max(160.0);
+        let w = avail.width().min((avail.height() - BAR) * 16.0 / 9.0).clamp(160.0, 1280.0);
         let frame = Rect::from_center_size(screen.center(), Vec2::new(w, w * 9.0 / 16.0 + BAR));
         let video = Rect::from_min_max(pos2(frame.left(), frame.top() + BAR), frame.max);
         let (x, y, vw, vh) = px(video);

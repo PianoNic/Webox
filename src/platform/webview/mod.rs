@@ -1,5 +1,5 @@
 //! Embedded, in-window sign-in — the webview part of the native OAuth flow in `auth.rs`.
-//! Each platform module also has `Player`, the YouTube player of `ui/youtube.rs` (no scraper, a throwaway profile).
+//! Each platform module also has `Player`, the YouTube player of `ui/youtube.rs` (no scraper; a non-persistent profile on Linux / macOS, its own profile folder on Windows).
 //!
 //! Its only job: drive the Webex sign-in page and scrape back the one-time OOB **authorization
 //! code**. `webox` keeps the PKCE verifier and does the token exchange (`auth::exchange`). No

@@ -16,6 +16,7 @@
 //! - Image: only jpg / png / gif, else the card has no picture.
 //! - YouTube video links take their card from YouTube's oEmbed endpoint and video thumbnail instead (`fetch_youtube`), so
 //!   videos with a short description still get one; the card plays the video (ui/youtube.rs).
+//!
 //! Never runs with --sample (offline).
 use crate::*;
 use std::sync::mpsc::{channel, Receiver, Sender};
