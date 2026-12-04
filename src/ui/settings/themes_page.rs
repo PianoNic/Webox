@@ -19,6 +19,31 @@ pub(crate) const THEME_SOUNDS: &str = "ui_theme_sounds";
 pub(crate) const THEME_SETTINGS: &str = "ui_theme_settings";
 /// WebCord's home-icon choices: (value, label).
 const HOME_ICONS: [(&str, &str); 2] = [("chat", "Chat bubble"), ("webex", "Webex logo (monochrome)")];
+/// The Discord theme's setting (under [`THEME_SETTINGS`]): its colour scheme's id (extras/themes/discord_schemes.rs).
+pub(crate) const SCHEME: &str = "scheme";
+/// The colour-scheme picker's tiles: side, gap, corner radius; Discord's blurple for the chosen one's ring and check.
+const SWATCH: f32 = 48.0;
+const SWATCH_GAP: f32 = 12.0;
+const SWATCH_RADIUS: f32 = 12.0;
+const BLURPLE: Color32 = Color32::from_rgb(0x58, 0x65, 0xF2);
+
+/// The scheme the picker shows as chosen: the stored one when Discord's client has it, else Discord's "Dark" (what the
+/// Discord theme looks like without a choice), else none.
+pub(crate) fn chosen_scheme<'a>(stored: Option<&'a str>, schemes: &'a [crate::extras::themes::discord_schemes::Scheme]) -> Option<&'a str> {
+    stored.filter(|id| schemes.iter().any(|s| s.id == *id)).or_else(|| schemes.iter().find(|s| s.id == "dark").map(|s| s.id.as_str()))
+}
+
+/// A scheme's tile as a small texture (made once per scheme and kept): its gradient, or a standard theme's backgrounds.
+fn swatch_texture(ctx: &egui::Context, s: &crate::extras::themes::discord_schemes::Scheme) -> egui::TextureId {
+    use crate::extras::themes::discord_schemes::Gradient;
+    let id = egui::Id::new(("discord-swatch", &s.id, s.swatch().iter().map(|(c, k)| (c.to_array(), k.to_bits())).collect::<Vec<_>>()));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) { return t.id(); }
+    let g = match &s.gradient { Some((g, _)) => g.clone(), None => Gradient { stops: s.swatch(), angle: 180.0, midpoint: 50.0 } };
+    let tex = ctx.load_texture(format!("discord-swatch-{}", s.id), crate::ui::theme::backdrop::picture(&g, SWATCH, SWATCH, 24, 24), egui::TextureOptions::LINEAR);
+    let tid = tex.id();
+    ctx.data_mut(|d| d.insert_temp(id, tex));
+    tid
+}
 
 enum Do { HomeIcon(&'static str), Import, RemoveImport, Use(Option<String>), Patch(String, bool), MovePatch(usize, bool), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
 
@@ -103,6 +128,72 @@ impl App {
         self.themes.import_looked = true;
         if self.repos.sample || self.shot.is_some() { return; }
         self.start_discord_import(false, now);
+    }
+
+    /// The Discord theme's chosen colour scheme as an index into `themes.discord_schemes`: only while the Discord theme is
+    /// active and when the stored scheme was found in Discord's client ([`chosen_scheme`]).
+    pub(crate) fn discord_scheme_pick(&self) -> Option<usize> {
+        use crate::extras::themes::DISCORD;
+        if self.themes.active.as_deref() != Some(DISCORD) { return None }
+        let stored = self.settings[THEME_SETTINGS][DISCORD][SCHEME].as_str()?;
+        self.themes.discord_schemes.iter().position(|s| s.id == stored)
+    }
+
+    /// Screenshot runs: `WEBOX_SHOT_DISCORD_SCHEMES=<file>` gives the Discord theme the schemes of that file (a hand-made
+    /// fixture in the parity scenes; no Discord data), `WEBOX_SHOT_DISCORD_SCHEME=<id>` chooses one (not saved).
+    pub(crate) fn shot_discord_scheme(&mut self) {
+        use crate::extras::themes::discord_schemes;
+        if let Some(v) = std::env::var_os("WEBOX_SHOT_DISCORD_SCHEMES").and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
+            self.themes.discord_schemes = std::sync::Arc::new(discord_schemes::from_json(&v));
+        }
+        if let Ok(id) = std::env::var("WEBOX_SHOT_DISCORD_SCHEME") { self.set_discord_scheme(&id, false); }
+    }
+
+    /// Stores the Discord theme's colour scheme and resolves the theme again.
+    fn set_discord_scheme(&mut self, id: &str, save: bool) {
+        if !self.settings[THEME_SETTINGS].is_object() { self.settings[THEME_SETTINGS] = json!({}); }
+        if !self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD].is_object() { self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD] = json!({}); }
+        self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD][SCHEME] = json!(id);
+        self.theme_cache = None;
+        self.applied = None;
+        if save && self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
+    }
+
+    /// Discord's colour-scheme picker (Settings > Appearance while the Discord theme is active, and its card on the Themes
+    /// page): the standard themes, then the gradient themes, as rounded tiles in Discord's grid; the chosen one has a blurple
+    /// ring and a check. Shows nothing while no scheme was found in Discord's client.
+    pub(crate) fn discord_scheme_picker(&mut self, ui: &mut egui::Ui, t: &Th) {
+        let schemes = self.themes.discord_schemes.clone();
+        if schemes.is_empty() { return }
+        let stored = self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD][SCHEME].as_str().map(String::from);
+        let cur = chosen_scheme(stored.as_deref(), &schemes).map(String::from);
+        let mut pick = None;
+        for (title, gradient) in [(tr("Default"), false), (tr("Color"), true)] {
+            let group: Vec<&crate::extras::themes::discord_schemes::Scheme> = schemes.iter().filter(|s| s.gradient.is_some() == gradient).collect();
+            if group.is_empty() { continue }
+            ui.add_space(6.0);
+            ui.label(RichText::new(title).size(kit::SECOND).color(t.text2));
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(SWATCH_GAP);
+                for s in group {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
+                    let tex = swatch_texture(ui.ctx(), s);
+                    egui::Image::new((tex, r.size())).corner_radius(SWATCH_RADIUS).paint_at(ui, r);
+                    ui.painter().rect_stroke(r, SWATCH_RADIUS, Stroke::new(1.0_f32, t.ink_a(0.12)), egui::StrokeKind::Inside);
+                    if cur.as_deref() == Some(s.id.as_str()) {
+                        ui.painter().rect_stroke(r.expand(3.0), SWATCH_RADIUS + 3.0, Stroke::new(2.0_f32, BLURPLE), egui::StrokeKind::Inside);
+                        let c = pos2(r.right() - 2.0, r.top() + 2.0);
+                        ui.painter().circle_filled(c, 9.0, BLURPLE);
+                        self.icons.paint(ui, "check-bold", Rect::from_center_size(c, Vec2::splat(11.0)), Color32::WHITE);
+                    } else if resp.hovered() {
+                        ui.painter().rect_stroke(r.expand(3.0), SWATCH_RADIUS + 3.0, Stroke::new(2.0_f32, t.ink_a(0.3)), egui::StrokeKind::Inside);
+                    }
+                    if resp.on_hover_text(&s.name).clicked() { pick = Some(s.id.clone()); }
+                }
+            });
+        }
+        if let Some(id) = pick.filter(|id| Some(id) != cur.as_ref()) { self.set_discord_scheme(&id, true); }
     }
 
     /// WebCord's home-icon choice.
@@ -241,6 +332,7 @@ impl App {
                                 ui.add_space(8.0);
                                 if kit::pill(ui, t, tr("Remove imported files"), true, true).clicked() { act = Some(Do::RemoveImport); }
                             });
+                            if on { self.discord_scheme_picker(ui, t); }
                         }
                         let Some(id) = id.clone().filter(|_| !builtin) else { return };
                         ui.add_space(6.0);
@@ -390,5 +482,24 @@ impl App {
         let tex = ctx.load_texture(key, egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], &rgba), Default::default());
         ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
         Some(tex)
+    }
+}
+
+#[cfg(test)]
+mod scheme_tests {
+    use super::*;
+    use crate::extras::themes::discord_schemes::from_json;
+
+    /// The picker shows the stored scheme while Discord's client has it, else Discord's "Dark" (the theme's own look), and
+    /// nothing while no scheme was found.
+    #[test]
+    fn the_picker_shows_the_stored_scheme_or_discords_dark() {
+        let s = from_json(&serde_json::from_str(include_str!("../../../tests/fixtures/discord/schemes.json")).unwrap());
+        assert_eq!(chosen_scheme(Some("test_ember"), &s), Some("test_ember"));
+        assert_eq!(chosen_scheme(None, &s), Some("dark"));
+        assert_eq!(chosen_scheme(Some("gone_since"), &s), Some("dark"), "a scheme Discord dropped: the default");
+        assert_eq!(chosen_scheme(Some("light"), &[]), None);
+        let no_dark: Vec<_> = s.iter().filter(|x| x.id != "dark").cloned().collect();
+        assert_eq!(chosen_scheme(None, &no_dark), None);
     }
 }

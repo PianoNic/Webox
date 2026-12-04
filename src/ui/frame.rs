@@ -124,6 +124,7 @@ impl eframe::App for App {
                 if !self.themes.started { self.start_themes(ctx); }
                 let id = if v == "discord" { crate::extras::themes::DISCORD } else { crate::extras::themes::NIGHT_CHAT };
                 self.use_theme(Some(id.into()), 0.0);
+                self.shot_discord_scheme(); // WEBOX_SHOT_DISCORD_SCHEMES / WEBOX_SHOT_DISCORD_SCHEME (ui/settings/themes_page.rs)
             } }
         // A theme package may bring its density (Night Chat: compact); otherwise the person's choice. The packages start first,
         // so the very first frame already has the stored theme's density.
@@ -157,7 +158,8 @@ impl eframe::App for App {
         } else {
         if self.login_sized { self.login_sized = false; ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(MAIN_SIZE.into())); }
         // The window's own background: theme-gradient-primary (dark #1A1A1A -> #0F0F0F, light #F0F0F0 -> #FFFFFF).
-        vquad(&ctx.layer_painter(egui::LayerId::background()), ctx.screen_rect(), t.win, t.win_b);
+        // A Discord gradient scheme paints its gradient and overlay instead (ui/theme/backdrop.rs).
+        if !crate::ui::theme::backdrop::paint(ctx) { vquad(&ctx.layer_painter(egui::LayerId::background()), ctx.screen_rect(), t.win, t.win_b); }
         // a design plugin's wash over the window (behind rail and header; ui/theme/decor.rs)
         if let Some(w) = crate::ui::theme::decor::get().and_then(|d| d.window.clone()) {
             crate::ui::theme::decor::paint_wash(&ctx.layer_painter(egui::LayerId::background()), ctx.screen_rect(), 0.0, &w);
