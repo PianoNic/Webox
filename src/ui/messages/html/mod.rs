@@ -157,12 +157,19 @@ pub(super) fn reply_ref(html: &str) -> Option<QuoteRef> {
     let (mut depth, mut texts, mut q) = (0usize, Vec::new(), QuoteRef::default());
     for e in &ev[i + 1..] {
         match e {
-            Ev::Open(n, _) if n == "blockquote" => depth += 1,
-            Ev::Close(n) if n == "blockquote" => { if depth == 0 { break; } depth -= 1; }
+            Ev::Close(n) if n == "blockquote" && depth == 0 => break,
             Ev::Text(t) if !t.trim().is_empty() => texts.push(t.as_str()),
             Ev::Text(t) => if !texts.is_empty() { texts.push(t.as_str()) },
             _ => {}
         }
+        match e {
+            Ev::Open(n, _) if n == "blockquote" => depth += 1,
+            Ev::Close(n) if n == "blockquote" => depth -= 1,
+            _ => {}
+        }
+        // A line break or block boundary (<br>, </p>, list items, ...) is a space on the one line (whitespace-only pieces
+        // never count as the author or the summary line).
+        if let Ev::Open(n, _) | Ev::Close(n) = e { if !texts.is_empty() && breaks_line(n) { texts.push(" "); } }
     }
     let mut it = texts.into_iter();
     q.author = collapse(it.next()?).trim().to_string();
@@ -172,6 +179,11 @@ pub(super) fn reply_ref(html: &str) -> Option<QuoteRef> {
     let skip = if q.shared.is_some() { first.map_or(0, |f| f + 1) } else { 0 };
     q.text = collapse(&rest[skip..].concat()).trim().to_string();
     Some(q)
+}
+
+/// Whether element `n` starts or ends a line (`Doc::open` / `Doc::end`): on one line, a space stands for it.
+fn breaks_line(n: &str) -> bool {
+    matches!(n, "br" | "hr" | "p" | "div" | "section" | "table" | "tr" | "td" | "th" | "ul" | "ol" | "li" | "blockquote" | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
 
 fn is_message_quote(attrs: &[(String, String)]) -> bool { attrs.iter().any(|(k, v)| k == "class" && v.split_whitespace().any(|c| c == "messageQuote")) }
@@ -318,6 +330,7 @@ impl Doc<'_> {
     fn raw_plain_sized(&mut self, s: &str) { let size = self.b.st.size; let st = std::mem::take(&mut self.b.st); self.b.st.size = size; self.b.raw(s, self.c.body, false); self.b.st = st; }
 
     fn open(&mut self, name: &str, attrs: &[(String, String)]) {
+        self.reply_gap(name);
         let attr = |k: &str| attrs.iter().find(|a| a.0 == k).map(|a| a.1.as_str()).unwrap_or("");
         let saved = (name.to_string(), self.b.st.clone(), self.color);
         let block = |s: &mut Self| s.nls = s.nls.max(1);
@@ -365,7 +378,13 @@ impl Doc<'_> {
         if !VOID.contains(&name) { self.stack.push(saved); }
     }
 
+    /// A line break / block boundary inside the reply's quote is a space in its text (`QuoteRef::text`, one line).
+    fn reply_gap(&mut self, n: &str) {
+        if breaks_line(n) && self.reply_depth > 0 && self.quote_depth >= self.reply_depth && !self.reply_text.is_empty() { self.reply_text.push(' '); }
+    }
+
     fn end(&mut self, n: &str) {
+        self.reply_gap(n);
         match n {
             "p" | "div" | "section" | "table" | "tr" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => self.nls = self.nls.max(1),
             "ul" | "ol" => { self.lists.pop(); self.nls = self.nls.max(1); }

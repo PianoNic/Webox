@@ -19,6 +19,28 @@ pub(crate) fn react_picker_active(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<String>(Id::new("react-picker-target"))).is_some() && ctx.data(|d| d.get_temp::<bool>(Id::new("emoji-open"))).unwrap_or(false)
 }
 
+/// The keys (person id, e-mail) of the picture of a reply quote's author (`App::photo_for`), the ones the message avatars
+/// use: mine for my name; else the person of that name; else the author's latest message in `msgs` (mine: my keys, else its
+/// e-mail and the person with that e-mail). The people list has no entry for me, so a lookup by name alone found no picture
+/// for a quote of my own message.
+pub(crate) fn quote_author_keys(author: &str, me: &cloud::Person, people: &[cloud::Person], msgs: &[Message]) -> (String, String) {
+    let author = author.trim();
+    let same = |n: &str| !author.is_empty() && n.trim().eq_ignore_ascii_case(author);
+    let mine = || (me.id.clone(), me.email.clone());
+    if same(&me.name) { return mine(); }
+    if let Some(p) = people.iter().find(|p| same(&p.name)) { return (p.id.clone(), p.email.clone()); }
+    match msgs.iter().rev().find(|m| m.notice.is_empty() && same(&m.author)) {
+        Some(m) if m.mine => mine(),
+        Some(m) => (people.iter().find(|p| !m.email.is_empty() && p.email == m.email).map(|p| p.id.clone()).unwrap_or_default(), m.email.clone()),
+        None => Default::default(),
+    }
+}
+
+/// The layer of the hover toolbar of message `msg` in `space` (`seq`: the row's number, `next_seq`). `Middle`: above the list,
+/// below every popup (`Foreground`: emoji picker, menus, tooltips). egui moves a newly shown area to the top of its order, so a
+/// `Foreground` toolbar appearing while the picker was open covered the picker and took the pointer from it.
+pub(crate) fn toolbar_layer(space: &str, msg: &str, seq: u32) -> egui::LayerId { egui::LayerId::new(egui::Order::Middle, Id::new(("msg-toolbar", space, msg, seq))) }
+
 /// Row counter of the current frame (reset by `message_list`); `next_seq` numbers a row, `cur_seq` is that number for the helpers
 /// drawing parts of the same row.
 pub(super) fn next_seq(ctx: &egui::Context) -> u32 {
@@ -37,7 +59,8 @@ pub(crate) struct QuoteRef { pub author: String, pub shared: Option<cloud::Share
 ///   * a quote with text: one whose text equals the quoted text (whitespace-insensitive), else one that contains it;
 ///   * only the author (a picture quoted by an older Webox): the author's last message that shared something.
 pub(super) fn jump_target(msgs: &[Message], from: &str, q: &QuoteRef) -> Option<String> {
-    let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Without any whitespace: a quote has a space where the quoted HTML broke a line, the displayName may have nothing there.
+    let norm = |s: &str| s.split_whitespace().collect::<String>();
     let upto = msgs.iter().position(|m| m.id == from).unwrap_or(msgs.len());
     let above = || msgs[..upto].iter().rev().filter(|m| m.notice.is_empty());
     let author = q.author.trim();
@@ -393,6 +416,52 @@ pub(super) fn image_box(a: &Attachment, avail: f32, tex: Option<[usize; 2]>) -> 
 #[cfg(test)]
 mod file_card_tests {
     use super::*;
+
+    /// The reply line's tiny avatar uses the message avatars' photo keys: mine (I am not in the people list) for a quote
+    /// of my own message, a person's by name, else the author's e-mail from their messages.
+    #[test]
+    fn quote_author_photo_keys() {
+        let p = |id: &str, name: &str, email: &str| cloud::Person { id: id.into(), name: name.into(), email: email.into(), ..Default::default() };
+        let me = p("me-id", "Niclas Erismann", "ne@x.example");
+        let people = vec![p("u-a", "Andrin Monn", "am@x.example")];
+        let msg = |author: &str, email: &str, mine: bool| Message { author: author.into(), email: email.into(), mine, ..Default::default() };
+        let msgs = vec![msg("Lina Roth", "lr@x.example", false), msg("NE Alias", "ne@x.example", true)];
+        let k = |a: &str| quote_author_keys(a, &me, &people, &msgs);
+        assert_eq!(k("Niclas Erismann"), ("me-id".into(), "ne@x.example".into()));
+        assert_eq!(k(" niclas erismann "), ("me-id".into(), "ne@x.example".into()));
+        assert_eq!(k("Andrin Monn"), ("u-a".into(), "am@x.example".into()));
+        assert_eq!(k("Lina Roth"), (String::new(), "lr@x.example".into()));
+        assert_eq!(k("NE Alias"), ("me-id".into(), "ne@x.example".into())); // my message under another display name
+        assert_eq!(k("Nobody"), (String::new(), String::new()));
+        assert_eq!(k(""), (String::new(), String::new()));
+    }
+
+    /// A message's hover toolbar that appears under an open emoji picker stays below it: the picker keeps the pointer (no
+    /// "Forward" tooltip from inside the picker), while over the list alone the toolbar is on top.
+    #[test]
+    fn hover_toolbar_stays_below_an_open_picker() {
+        let ctx = egui::Context::default();
+        let bar = toolbar_layer("s1", "m1", 3);
+        let picker = Id::new("emoji-picker-test");
+        let frame = |toolbar: bool| {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(800.0, 600.0))), ..Default::default() };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| { ui.allocate_space(ui.available_size()); });
+                egui::Area::new(picker).order(egui::Order::Foreground).fixed_pos(egui::pos2(100.0, 100.0)).show(ctx, |ui| { ui.allocate_space(Vec2::splat(300.0)); });
+                if toolbar {
+                    egui::Area::new(bar.id).order(bar.order).fixed_pos(egui::pos2(300.0, 150.0)).show(ctx, |ui| { ui.allocate_space(Vec2::new(200.0, 32.0)); });
+                }
+            });
+        };
+        frame(false);
+        frame(true); // newly shown: egui moves it to the top of its order
+        frame(true);
+        let inside = egui::pos2(320.0, 160.0);
+        assert_eq!(ctx.layer_id_at(inside).map(|l| l.id), Some(picker));
+        // Outside the picker, the toolbar is above the message list.
+        assert_eq!(ctx.layer_id_at(egui::pos2(450.0, 160.0)), Some(bar));
+        assert!(bar.order > egui::Order::Background && bar.order < egui::Order::Foreground);
+    }
 
     /// File cards: 300 wide side by side with 8 between, wrapping when the message is narrower.
     #[test]

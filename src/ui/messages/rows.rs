@@ -320,7 +320,7 @@ impl App {
         // Layer-aware: nothing on top of the row (image viewer, dialog, menu, ...) may be hovering it; the row's own toolbar (its own
         // layer, above the row) keeps it hovered.
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        let bar_layer = egui::LayerId::new(egui::Order::Foreground, Id::new(("msg-toolbar", id, &m.id, seq)));
+        let bar_layer = toolbar_layer(id, &m.id, seq);
         let inside = super::super::widgets::hover_ok(ui, row);
         let on_bar = pointer.is_some_and(|p| prev_bar.is_some_and(|b| b.contains(p)) && ui.ctx().layer_id_at(p) == Some(bar_layer));
         let overlay = ui.ctx().data(|d| d.get_temp::<String>(Id::new("lightbox"))).is_some(); // the screenshot-only forced hover obeys overlays too
@@ -384,7 +384,7 @@ impl App {
             let mut y = row.top() + top_pad;
             if let (true, Some(q)) = (reply_h > 0.0, ct.jump.clone()) {
                 let r = Rect::from_min_size(pos2(tx, y), Vec2::new((origin.x + width - SB_W - COZY_RIGHT - tx).max(0.0), reply_h));
-                self.reply_line(ui, t, c, m, &q, r, origin.x + indent + COZY_AVATAR_X + COZY_AVATAR / 2.0, y + reply_h + COZY_PAD, seq);
+                self.reply_line(ui, t, c, id, m, &q, r, origin.x + indent + COZY_AVATAR_X + COZY_AVATAR / 2.0, y + reply_h + COZY_PAD, seq);
                 y += reply_h;
             }
             if let Some((name, time, edited)) = hdr {
@@ -546,7 +546,7 @@ impl App {
     /// to the text column, the quoted author's 16 pt picture and name, and what they wrote (or the summary of what they
     /// shared), cut to the line. A click goes to the quoted message.
     #[allow(clippy::too_many_arguments)]
-    fn reply_line(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, m: &Message, q: &QuoteRef, r: Rect, spine_x: f32, avatar_top: f32, seq: u32) {
+    fn reply_line(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, space: &str, m: &Message, q: &QuoteRef, r: Rect, spine_x: f32, avatar_top: f32, seq: u32) {
         let p = ui.painter().clone();
         let cy = r.center().y;
         let spine = Stroke::new(2.0_f32, crate::alpha(t.text2, 0.45));
@@ -556,8 +556,8 @@ impl App {
             .chain(std::iter::once(pos2(r.left() - 4.0, cy))).collect();
         p.add(egui::Shape::line(pts, spine));
         let mut x = r.left();
-        let person = self.people.iter().find(|x| x.name == q.author).cloned();
-        let photo = person.as_ref().and_then(|p| self.photo_for(ui.ctx(), &p.id, &p.email));
+        let (pid, pem) = quote_author_keys(&q.author, &self.me, &self.people, self.messages.get(space).map_or(&[][..], |v| v.as_slice()));
+        let photo = self.photo_for(ui.ctx(), &pid, &pem);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x, cy - 8.0), Vec2::splat(16.0))));
         avatar_photo(&mut child, &mut self.icons, t, &q.author, 16.0, false, None, None, photo);
         x += 16.0 + 4.0;
