@@ -39,6 +39,8 @@ mod files; // uploads (share), downloads
 mod external; // external chats of plugins: the guard that keeps them away from the service
 pub use external::{is_external, PREFIX as EXTERNAL_PREFIX};
 pub use files::SendFiles;
+mod search;
+pub use search::{SearchQuery, SEARCH_LIMIT};
 mod msg_ops;
 pub use msg_ops::{quote_preview_html, shared_names, Shared};
 pub mod meetcall;
@@ -203,6 +205,8 @@ pub enum Req {
     Group { title: Option<String>, who: Vec<String>, text: String },
     // People search in the directory (read-only); answered with `Resp::Directory`.
     DirectorySearch(String),
+    /// Message search over the whole history (read-only); answered with `Resp::Found`. See cloud/search.rs.
+    SearchMessages(SearchQuery),
     /// Share a Giphy GIF in `space` (picked in the composer's GIF picker): a `share` activity whose file item is
     /// `{objectType:"file", displayName: <title>, mimeType:"image/gif", url:"https://giphy.com", fileSize, scr:{loc: url},
     /// image:{url:"https://giphy.com", scr:{loc: still}, width, height}}` (see `activities::gif_share_body`):
@@ -302,6 +306,8 @@ pub enum Resp {
     CallVideo(locus::video::VideoInfo),
     /// Directory people for a search query (query, people, last batch).
     Directory(String, Vec<Person>, bool),
+    /// Messages found by `Req::SearchMessages`: (its request id, (space, message), last batch).
+    Found(String, Vec<(String, Message)>, bool),
     /// All my flags: (space id or "" when the flag doesn't say, message id, flag url).
     Flags(Vec<(String, String, String)>),
     /// One flag changed: (space, message, Some(flag url) = flagged / None = unflagged).
@@ -321,6 +327,8 @@ pub enum Resp {
 enum Job { Ui(Req), Activity(Value), Presence(Value), Locus(Value),
     /// A Mercury `directory.search` event.
     Directory(Value),
+    /// A Mercury `search.response` event (message search).
+    Search(Value),
     /// The socket is back after a drop (Unix ms when it went down): fetch what was missed (`Session::catchup`).
     Catchup(i64),
     /// A Mercury `status.start_typing` / `status.stop_typing` event (cloud/typing.rs).

@@ -33,17 +33,19 @@ pub(crate) struct NewMsg { pub open: bool, pub prev: Option<String>, pub query: 
     pub loaded: String }
 
 /// Directory results per query (Resp::Directory; the most recent queries only).
-static DIR: std::sync::Mutex<Vec<(String, Vec<Person>)>> = std::sync::Mutex::new(Vec::new());
+static DIR: std::sync::Mutex<Vec<(String, Vec<Person>, bool)>> = std::sync::Mutex::new(Vec::new());
 
 /// Called by app.rs for `Resp::Directory`: adds a batch of directory people for `q`.
-pub(crate) fn directory_results(q: &str, people: Vec<Person>, _finished: bool) {
+pub(crate) fn directory_results(q: &str, people: Vec<Person>, finished: bool) {
     let mut d = DIR.lock().unwrap();
-    match d.iter_mut().find(|(k, _)| k == q) {
-        Some((_, v)) => for p in people { if !v.iter().any(|x| x.id == p.id) { v.push(p); } },
-        None => { d.push((q.to_string(), people)); let n = d.len(); if n > 12 { d.drain(..n - 12); } }
+    match d.iter_mut().find(|(k, _, _)| k == q) {
+        Some((_, v, done)) => { *done |= finished; for p in people { if !v.iter().any(|x| x.id == p.id) { v.push(p); } } }
+        None => { d.push((q.to_string(), people, finished)); let n = d.len(); if n > 12 { d.drain(..n - 12); } }
     }
 }
-fn directory_for(q: &str) -> Vec<Person> { DIR.lock().unwrap().iter().find(|(k, _)| k == q).map(|(_, v)| v.clone()).unwrap_or_default() }
+pub(crate) fn directory_for(q: &str) -> Vec<Person> { DIR.lock().unwrap().iter().find(|d| d.0 == q).map(|d| d.1.clone()).unwrap_or_default() }
+/// Whether the directory search for `q` has been answered completely.
+pub(crate) fn directory_done(q: &str) -> bool { DIR.lock().unwrap().iter().any(|d| d.0 == q && d.2) }
 
 /// The people offered for a query: the known people first, then directory people not already known (same id or e-mail).
 pub(crate) fn merged_people(known: &[Person], dir: &[Person]) -> Vec<Person> {

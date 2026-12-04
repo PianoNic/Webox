@@ -114,6 +114,10 @@ impl App {
                     for p in people.iter().filter(|p| !self.people.iter().any(|x| x.id == p.id)) { self.photos.outside_status.insert(p.id.clone(), p.status.clone()); }
                     crate::ui::new_message::directory_results(&q, people, done)
                 }
+                Resp::Found(rid, mut hits, done) => {
+                    for (_, m) in hits.iter_mut() { crate::ui::messages::prepare_arrived(std::slice::from_mut(m)); }
+                    crate::ui::search_results::found(&rid, hits, done)
+                }
                 Resp::Meetings(m) => self.meetings = m,
                 Resp::Messages(id, mut m) => {
                     self.list_arrived(&id, &mut m); // plugins: message.deleted / message.edited, kept messages

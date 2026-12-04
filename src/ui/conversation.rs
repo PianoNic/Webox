@@ -193,9 +193,9 @@ impl App {
                 let gear = self.icons.button(ui, "settings-regular", 28.0, 17.0, t.text1, t.tab_on).on_hover_text(tr("Space settings"));
                 if gear.clicked() { super::menu::menu_toggle(ui.ctx(), "gear"); }
                 gear_rect = gear.rect;
-                // search = in-conversation search (ui/space_tabs/), pin list = "Pinned messages" popover
+                // search = the search field with "In: <space>" (ui/search_results.rs), pin list = "Pinned messages" popover
                 let sbtn = self.icons.button(ui, "search-regular", 28.0, 17.0, t.text1, t.tab_on).on_hover_text(tr("Search in space"));
-                if sbtn.clicked() { self.conv_tab = ConvTab::Messages; super::space_tabs::find_toggle(ui.ctx(), &space.id); }
+                if sbtn.clicked() { self.find_in_space(ui.ctx(), &space.id); }
                 let pbtn = self.icons.button(ui, "pin-list-regular", 28.0, 17.0, t.text1, t.tab_on).on_hover_text(tr("View pinned messages"));
                 if pbtn.clicked() { super::space_tabs::pins_toggle(ui.ctx(), &space.id); }
                 pin_rect = pbtn.rect;
@@ -287,7 +287,7 @@ impl App {
         let gear_rect = gear.rect;
         if gear.on_hover_text(tr("Space settings")).clicked() { super::menu::menu_toggle(ui.ctx(), "gear"); }
         if button(self, ui, &mut x, "search-regular", "search", true, false, None).on_hover_text(tr("Search in space")).clicked() {
-            self.conv_tab = ConvTab::Messages; super::space_tabs::find_toggle(ui.ctx(), &space.id);
+            self.find_in_space(ui.ctx(), &space.id);
         }
         let pins = button(self, ui, &mut x, "pin-list-regular", "pins", true, false, None);
         let pin_rect = pins.rect;

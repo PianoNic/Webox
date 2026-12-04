@@ -53,6 +53,7 @@ pub(crate) mod emoji_autocomplete;
 pub(crate) mod mention_popup;
 pub(crate) mod space_tabs;
 pub(crate) mod global_search;
+pub(crate) mod search_results;
 pub(crate) mod profile;
 pub(crate) mod profile_menu;
 pub(crate) mod profile_card; // the status menu as a profile card (header variant `profile: card`)

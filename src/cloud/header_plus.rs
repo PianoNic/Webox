@@ -63,7 +63,7 @@ pub(super) fn is_not_found(e: &str) -> bool { e.contains("  404") }
 
 impl Session {
     /// A person (uuid, the composer's `Person.id` or an e-mail) → uuid; `create` invites unknown e-mail addresses.
-    fn direct_uuid(&self, who: &str, create: bool) -> Result<String, String> {
+    pub(super) fn direct_uuid(&self, who: &str, create: bool) -> Result<String, String> {
         if who.len() == 36 && who.matches('-').count() == 4 { return Ok(who.to_string()); }
         if let Some(u) = self.uuids.get(who) { return Ok(u.clone()); }
         if !who.contains('@') { return Err("unknown person".into()); }
