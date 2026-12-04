@@ -16,6 +16,7 @@ pub(super) fn blocked(r: &Req) -> bool {
     let mentions = |l: &[crate::richtext::MentionRef]| l.iter().any(|m| is_external(&m.id));
     match r {
         Req::Spaces | Req::Meetings | Req::Flags | Req::CallHistory | Req::Calendar | Req::PersonalRoom => false,
+        Req::PersonInfo { id, email } => any(&[id, email]),
         Req::Messages(a) | Req::FullImage(a) | Req::MessagesBefore(a) | Req::Hide(a) | Req::Leave(a) | Req::Typing(a) | Req::DirectorySearch(a) => any(&[a]),
         Req::Send(a, _) | Req::Favorite(a, _) | Req::Rename(a, _) => any(&[a]),
         Req::Delete(a, b) | Req::Ack(a, b) | Req::ReactorNames(a, b) | Req::AddPerson(a, b) | Req::React(a, b, _) | Req::Unreact(a, b) => any(&[a, b]),

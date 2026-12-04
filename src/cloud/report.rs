@@ -7,7 +7,7 @@ use super::{Job, Req};
 pub(super) fn user_started(job: &Job) -> bool {
     match job {
         Job::Ui(r) => !matches!(r, Req::Spaces | Req::Messages(_) | Req::Meetings | Req::Ack(..) | Req::FullImage(_) | Req::MessagesBefore(_)
-            | Req::DirectorySearch(_) | Req::SearchMessages(_) | Req::Flags | Req::CallHistory | Req::Calendar | Req::Token { .. } | Req::Typing(_)),
+            | Req::DirectorySearch(_) | Req::SearchMessages(_) | Req::Flags | Req::CallHistory | Req::Calendar | Req::Token { .. } | Req::Typing(_) | Req::PersonInfo { .. }),
         _ => false,
     }
 }
@@ -40,7 +40,7 @@ pub(super) fn job_name(job: &Job) -> (String, &'static str) {
             Req::SetPresence { .. } => "set presence", Req::SetFeature { .. } => "set feature toggle", Req::SendFiles(_) => "send files",
             Req::DownloadFile { .. } => "download file", Req::Flag { .. } => "flag message", Req::Flags => "load flags", Req::MarkUnread { .. } => "mark unread",
             Req::PostQuote { .. } => "post quote", Req::CallHistory => "load call history", Req::DeleteCalls(_) => "delete call history",
-            Req::Calendar => "load calendar", Req::Schedule(_) => "schedule meeting", Req::PersonalRoom => "load personal room",
+            Req::Calendar => "load calendar", Req::Schedule(_) => "schedule meeting", Req::PersonalRoom => "load personal room", Req::PersonInfo { .. } => "load person details",
             Req::SpaceOp(_) => "space operation", Req::Token { .. } => "renew token", Req::Typing(_) => "send typing",
         }.into(),
     };
@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(ui, format!("Call failed: {}", crate::trq!("Webex answered with error {{0}}.", 400)));
         assert_eq!(friendly("https://conv-a.example.com/x: Connection Failed: tls"), crate::trq!("No connection to Webex."));
         assert_eq!(friendly("A call is already in progress."), "A call is already in progress.");
-        for s in [ui.as_str()] { assert!(!s.contains("http") && !s.contains("tracking")); }
+        assert!(!ui.contains("http") && !ui.contains("tracking"));
         assert!(log_safe("GET https://x/people/a@example.com → 404").contains("<addr>"));
     }
 }

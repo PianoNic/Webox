@@ -41,15 +41,32 @@ impl App {
         let editing = matches!(self.compose, Compose::Edit { .. }) && !space.closed && !space.announcement;
         let composer_h = if space.closed || space.announcement { super::closed::CLOSED_BAR_H } else if editing { self.composer_idle_height() } else { self.composer_height(ui.ctx()) }; // grows with text rows / chips
         if space.closed && self.conv_tab == ConvTab::Profile { self.conv_tab = ConvTab::Messages; }
+        // A layout's profile panel beside a 1:1 conversation (`profile_panel: side`, WebCord): a card floating below the header;
+        // the rest of the conversation narrows to its left, in a child whose box and clip end at the panel.
+        if let Some(pr) = self.profile_panel_rect(&space, full, banner.bottom()) {
+            self.profile_panel(ui, t, &space, person.as_ref(), pr, now);
+            let rest = Rect::from_min_max(full.min, pos2(pr.left() - super::profile_panel::GAP, full.bottom()));
+            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rest).layout(*ui.layout()));
+            c.set_clip_rect(rest.intersect(ui.clip_rect()));
+            self.conversation_rest(&mut c, t, &space, person.as_ref(), &id, banner, pin_rect, composer_h, editing, now);
+            return;
+        }
+        self.conversation_rest(ui, t, &space, person.as_ref(), &id, banner, pin_rect, composer_h, editing, now);
+    }
+
+    /// The conversation below its header in `ui`'s box: the inline call stage, the messages or the open tab, the composer.
+    fn conversation_rest(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, id: &str, banner: Rect, pin_rect: Rect, composer_h: f32, editing: bool, now: f64) {
+        let full = ui.max_rect();
+        let space = space.clone();
         // A layout that shows the call inside its conversation (`conversation` variant `call: inline`, WebCord): the stage
         // under the header, the messages below it (all of the conversation while the stage is in full screen).
         let mut top = banner.bottom();
-        if self.inline_call_space() == Some(id.as_str()) {
+        if self.inline_call_space() == Some(id) {
             top += self.inline_call_stage(ui, t, Rect::from_min_max(pos2(full.left(), top), full.max), now);
             if self.call.win.inline.full { self.space_dialogs(ui.ctx(), t, &space); return; }
         }
         let body = Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), full.bottom() - composer_h));
-        self.conversation_body(ui, t, &space, person.as_ref(), &id, body, pin_rect, now);
+        self.conversation_body(ui, t, &space, person, id, body, pin_rect, now);
         self.composer_area(ui, t, &space, Rect::from_min_max(pos2(full.left(), top), full.max), composer_h, editing, now);
         self.space_dialogs(ui.ctx(), t, &space);
     }
@@ -78,7 +95,7 @@ impl App {
         self.icons.paint(ui, if space.favorite { "favorite-filled" } else { "favorite-regular" }, Rect::from_center_size(sr.center(), Vec2::splat(17.0)), if space.favorite { t.star } else { t.text2 });
         if sresp.on_hover_text(crate::shortcuts::native_hint(&format!("{} (Ctrl+Shift+F)", tr("Favorite")))).clicked() { self.act(Act::SpaceFavorite(space.id.clone(), !space.favorite), ui.ctx()) }
         let line = person.as_ref().map(|p| self.person_line(p, super::chrome::now_ms()));
-        let (sub, sub_col) = header_subline(t, line, &space, &self.teams, t.text2);
+        let (sub, sub_col) = header_subline(t, line, space, &self.teams, t.text2);
         if !sub.is_empty() && !bar { ui.painter().text(pos2(banner.left() + 21.0, banner.top() + dm.banner_sub_y), egui::Align2::LEFT_CENTER, sub, F::Secondary.font(), sub_col); }
         // Top-right actions: a group space shows the calendar button and the grey "Meet" pill; a direct space shows the round
         // action buttons.
@@ -95,7 +112,7 @@ impl App {
                 let resp = ui.interact(r, ui.id().with(("banner-btn", which)), if closed { Sense::hover() } else { Sense::click() });
                 let (icon, fill, ring, glyph): (&'static str, Option<[Color32; 3]>, Color32, Color32) = match which {
                     // Closed: ink 20 % / 40 %.
-                    0 | 1 | 2 if closed => (["video-regular", "handset-regular", "share-screen-regular"][which as usize], Some([t.ink_a(0.2); 3]), Color32::TRANSPARENT, t.ink_a(0.4)),
+                    0..=2 if closed => (["video-regular", "handset-regular", "share-screen-regular"][which as usize], Some([t.ink_a(0.2); 3]), Color32::TRANSPARENT, t.ink_a(0.4)),
                     3 if closed => ("calendar-add-regular", None, t.ink_a(0.2), t.ink_a(0.4)),
                     4 if closed => ("start-chat-regular", None, t.ink_a(0.2), t.ink_a(0.4)),
                     0 => ("video-regular", Some([t.c(C::CallButton), t.c(C::CallButtonHover), t.c(C::CallButtonDown)]), Color32::TRANSPARENT, Color32::WHITE),
@@ -150,7 +167,7 @@ impl App {
             let text = if in_call { t.at(tok!("button-primary-text:disabled")) } else if space.meeting { Color32::WHITE } else { t.white_btn_text };
             ui.painter().text(pill.center(), egui::Align2::CENTER_CENTER, label, F::BodyLarge.font(), text);
             if presp.hovered() && !in_call { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-            if presp.on_hover_text(if in_call { tr("A call is already in progress.") } else { tip }).clicked() { self.join_space_meeting(&space, now); }
+            if presp.on_hover_text(if in_call { tr("A call is already in progress.") } else { tip }).clicked() { self.join_space_meeting(space, now); }
             // A 28 pt round S button, 6 pt before the pill.
             let cal = Rect::from_center_size(pos2(pill.left() - 6.0 - 14.0, cy), Vec2::splat(28.0));
             let cresp = ui.interact(cal, ui.id().with("cal-btn"), Sense::click());
@@ -203,16 +220,16 @@ impl App {
         });
 
         // The gear menu (German items), caret pointing up at the gear.
-        let gear_items = self.gear_entries(&space);
-        if let Some(a) = super::menu::webex_menu(ui.ctx(), &mut self.icons, t, "gear", gear_rect, super::menu::Side::Below, super::menu::Align::Right, true, &gear_items) { self.space_action(ui.ctx(), &a, &space, now); }
+        let gear_items = self.gear_entries(space);
+        if let Some(a) = super::menu::webex_menu(ui.ctx(), &mut self.icons, t, "gear", gear_rect, super::menu::Side::Below, super::menu::Align::Right, true, &gear_items) { self.space_action(ui.ctx(), &a, space, now); }
         pin_rect
     }
 
     /// The conversation's body in `body`: the message list (`message_list`) with its find, loading and welcome states, or
     /// the open space tab's page.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn conversation_body(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, id: &String, body: Rect, pin_rect: Rect, now: f64) {
-        let (space, id) = (space.clone(), id.clone());
+    pub(crate) fn conversation_body(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, id: &str, body: Rect, pin_rect: Rect, now: f64) {
+        let (space, id) = (space.clone(), id.to_string());
         let mut b = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
         let msgs = self.messages.get(&id).cloned().unwrap_or_default();
         // the tabs' bodies live in ui/space_tabs/ + ui/profile.rs

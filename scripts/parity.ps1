@@ -93,6 +93,11 @@ $Scenes = [ordered]@{
     # Night Chat (the built-in theme package themes/night-chat): the server bar, one-line rows, the header bar, its palette.
     'night_chat'            = @{ WEBOX_SHOT_NIGHT = '1' }
     'night_chat_direct'     = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2' }
+    # The profile panel beside a direct chat: with the person's cover (dark and light), and without one (the banner takes
+    # the colour of their picture).
+    'night_chat_profile'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_PROFILE_PANEL = '1' }
+    'night_chat_profile_light' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_PROFILE_PANEL = '1'; WEBOX_SHOT_THEME = 'light' }
+    'night_chat_profile_tint'  = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's9'; WEBOX_SHOT_PROFILE_PANEL = '1' }
     'night_chat_menu'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'status' }
     'night_chat_settings'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'appearance' }
     'night_chat_set_general'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general' }
