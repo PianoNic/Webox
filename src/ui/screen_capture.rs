@@ -335,7 +335,7 @@ mod tests {
         use ashpd::{desktop::ResponseError, Error};
         assert!(matches!(portal_outcome(Err(Error::Response(ResponseError::Cancelled))), Some(Grab::Cancelled)));
         assert!(matches!(portal_outcome(Err(Error::Response(ResponseError::Other))), Some(Grab::Failed(DENIED))));
-        assert!(matches!(portal_outcome(Err(Error::Zbus(zbus::Error::InvalidReply))), None)); // no portal: X11 fallback or toast
+        assert!(portal_outcome(Err(Error::Zbus(zbus::Error::InvalidReply))).is_none()); // no portal: X11 fallback or toast
         assert!(matches!(portal_outcome(Ok(None)), Some(Grab::Failed(FAILED))));
         let mut jpg = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(8, 4).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
