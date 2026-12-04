@@ -120,6 +120,7 @@ pub(super) fn show(ctx: &egui::Context, t: &Th, k: &str, title: &str, body: &str
         if x.clicked() { result = Some("cancel".into()); }
     });
     if result.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) { result = Some("cancel".into()); }
+    super::dialog_drawn(ctx, k, &result);
     result
 }
 
