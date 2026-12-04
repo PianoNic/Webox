@@ -23,13 +23,13 @@ Webox looks and sounds like the official Webex desktop app because it can use th
 
 The full list of the local files is `scripts/cisco-assets.txt` (names only).
 
-The icons count as Momentum when their name is in one of the two repositories. A spot check of 20 of them shows the same drawing as upstream, minified like the published `@momentum-design/icons` build, so they are the MIT icons. Brand logos are never embedded (`build.rs` filters them by name), with one exception: `icons/webex_log_24.svg` goes into the asset table (not the icon table, so no layout or theme can name it) for WebCord's home-icon choice "Webex logo".
+The icons count as Momentum when their name is in one of the two repositories. A spot check of 20 of them shows the same drawing as upstream, minified like the published `@momentum-design/icons` build, so they are the MIT icons. Brand logos are never embedded (`crates/assets/build.rs` filters them by name), with one exception: `icons/webex_log_24.svg` goes into the asset table (not the icon table, so no layout or theme can name it) for WebCord's home-icon choice "Webex logo".
 
 Webex and Cisco are trademarks of Cisco Systems, Inc.; Webox is not affiliated with Cisco.
 
 ## How the app finds them
 
-1. **Build time.** `build.rs` adds `assets/cisco/icons` to the icon table and embeds every other file under `assets/cisco/` into a table that `src/assets/cisco_assets.rs` reads (`cisco_assets::get("sounds/Delight.wav")`). It watches `assets/`, so adding or removing the folder triggers a rebuild.
+1. **Build time.** `crates/assets/build.rs` adds `assets/cisco/icons` to the icon table and embeds every other file under `assets/cisco/` into a table that `src/assets/cisco_assets.rs` reads (`cisco_assets::get("sounds/Delight.wav")`). It watches `assets/`, so adding or removing the folder triggers a rebuild.
 2. **Run time.** A file that is not embedded comes from the installed official app where it is a loose file: the sounds in `%LOCALAPPDATA%\CiscoSparkLauncher\dynamic_dependencies\{ringtones,momentum_ringtones,sounds}` (Windows). Translations of the user's language come from `...\dynamic_dependencies\translations\*.qm` through `i18n::pack_dirs`, as before.
 3. **Fallback.**
 

@@ -7,7 +7,7 @@
     -FromCommit <rev>   a commit of a private checkout that still had them at their old paths under assets/
     -FromFolder <dir>   another assets/cisco folder (e.g. from a different checkout or a backup)
     -FromInstall        the sounds from the installed official app (Windows, %LOCALAPPDATA%\CiscoSparkLauncher)
-  Existing files are kept unless -Force. Afterwards `cargo build` embeds them (build.rs watches assets/).
+  Existing files are kept unless -Force. Afterwards `cargo build` embeds them (crates/assets/build.rs watches assets/).
 
 .EXAMPLE
   pwsh scripts/restore-cisco-assets.ps1 -FromCommit d12f9b0
