@@ -241,10 +241,10 @@ impl App {
         let pos = pos2(boxr.right() - 2.0 * RADIUS - w, top);
         let ctx = ui.ctx().clone();
         ctx.data_mut(|d| d.insert_temp(bar_key, Rect::from_min_size(pos, Vec2::new(w, TB_H)).expand(2.0)));
-        let bar_layer = egui::LayerId::new(egui::Order::Foreground, Id::new(("msg-toolbar", id, &m.id, cur_seq(ui.ctx()))));
+        let bar_layer = toolbar_layer(id, &m.id, cur_seq(ui.ctx()));
         crate::ui::scroll_route::scroll_passthrough(&ctx, bar_layer); // the wheel over the bar scrolls the list
         crate::ui::type_focus::passive(&ctx, bar_layer); // not a popup: typing still goes to the composer
-        egui::Area::new(bar_layer.id).fixed_pos(pos).order(egui::Order::Foreground).show(&ctx, |ui| {
+        egui::Area::new(bar_layer.id).fixed_pos(pos).order(bar_layer.order).show(&ctx, |ui| {
             let (bar, _) = ui.allocate_exact_size(Vec2::new(w, TB_H), Sense::hover());
             let half = (TB_H / 2.0) as u8;
             ui.painter().rect_filled(bar, half, c.pill_bg);
