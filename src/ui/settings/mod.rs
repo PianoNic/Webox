@@ -85,17 +85,18 @@ impl App {
         use crate::ui::layout::Component as Cp;
         // The layout's look: the controls (`controls: pill`) and the frame (`frame: overlay`, a layer over the window).
         pill::set(self.layout.variant(Cp::SettingsPage, "controls") == "pill");
+        // Whether a menu, list or dialog is open before this pass draws anything: Esc is then theirs.
+        let popup = crate::ui::menu::esc_owned(ctx) || ctx.memory(|m| m.any_popup_open());
         if self.layout.variant(Cp::SettingsPage, "frame") == "overlay" {
             egui::CentralPanel::default().frame(egui::Frame::default()).show(ctx, |ui| {
                 let full = ui.available_rect_before_wrap();
                 let _ = ui.allocate_rect(full, Sense::hover());
                 let mut s: SUi = ctx.data(|d| d.get_temp(egui::Id::new("settings-ui"))).unwrap_or_default();
                 if let Some(p) = ctx.data_mut(|d| d.remove_temp::<Page>(egui::Id::new("settings-goto"))) { s.page = p; if let Some(par) = nav::parent(p) { if !s.open.contains(&par) { s.open.push(par); } } }
+                let searching = !s.search.is_empty();
                 self.settings_overlay(ctx, t, &mut s, full, now);
                 let close = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("settings-close-now"))).unwrap_or(false);
-                if close || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-                    if close || s.search.is_empty() { self.act(Act::Back, ctx); } else { s.search.clear(); s.applied.clear(); }
-                }
+                if close { self.close_settings(ctx); } else { self.settings_esc(ctx, &mut s, popup, searching); }
                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("settings-ui"), s));
             });
             pill::set(false);
@@ -112,11 +113,10 @@ impl App {
             vgrad(ui.painter(), page_r, L::CardRadius.get(), t.card, t.card_b); crate::ui::theme::decor::card(ui.painter(), page_r, L::CardRadius.get(), false);
             let mut s: SUi = ctx.data(|d| d.get_temp(egui::Id::new("settings-ui"))).unwrap_or_default();
             if let Some(p) = ctx.data_mut(|d| d.remove_temp::<Page>(egui::Id::new("settings-goto"))) { s.page = p; if let Some(par) = nav::parent(p) { if !s.open.contains(&par) { s.open.push(par); } } }
+            let searching = !s.search.is_empty();
             self.settings_nav(ui, t, &mut s, nav_r);
             self.settings_content(ui, t, &mut s, page_r, now);
-            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) { // combo boxes / search consume Esc before this runs (they are drawn first)
-                if s.search.is_empty() { self.act(Act::Back, ctx); } else { s.search.clear(); s.applied.clear(); }
-            }
+            self.settings_esc(ctx, &mut s, popup, searching);
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("settings-ui"), s));
         });
         pill::set(false);
@@ -269,8 +269,42 @@ impl App {
             s.page = p; if let Some(par) = nav::parent(p) { if !s.open.contains(&par) { s.open.push(par); } } s.search.clear(); s.applied.clear(); }
     }
 
+    /// Esc on the Settings page, in this order: it closes an open menu, list or dialog (which handle it themselves), else
+    /// clears the search, else closes Settings. `popup` and `searching`: the state before this pass drew anything (the
+    /// search field clears itself on Esc while it is focused).
+    fn settings_esc(&mut self, ctx: &egui::Context, s: &mut SUi, popup: bool, searching: bool) {
+        if !ctx.input(|i| i.key_pressed(Key::Escape)) { return }
+        match esc_step(popup, searching) {
+            Esc::Popup => {}
+            Esc::ClearSearch => { ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)); s.search.clear(); s.applied.clear(); }
+            Esc::Close => { ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)); self.close_settings(ctx); }
+        }
+    }
+
+    /// Leaves Settings for where you were before it (the history's last place that is not Settings); with nothing before it
+    /// (Settings opened right after the start), for the chats.
+    pub(crate) fn close_settings(&mut self, ctx: &egui::Context) {
+        if let Some(i) = close_target(&self.history, self.hpos) {
+            for _ in i..self.hpos { self.act(Act::Back, ctx); }
+        }
+        if self.tab == Tab::Settings { self.set_tab(Tab::Messaging); }
+    }
+
     /// Kept for `pages.rs` (Tab::Settings is intercepted in `settings_window`, this only runs if something draws the tab directly).
     pub(crate) fn settings_page(&mut self, _ui: &mut egui::Ui, _t: &Th, _now: f64) {} // drawn by settings_tab (frame.rs)
+}
+
+/// What Esc does on the Settings page.
+#[derive(Debug, PartialEq, Eq)]
+enum Esc { Popup, ClearSearch, Close }
+/// Esc's order: an open popup (menu, list, dialog) first, then the search, then Settings itself.
+fn esc_step(popup: bool, searching: bool) -> Esc {
+    if popup { Esc::Popup } else if searching { Esc::ClearSearch } else { Esc::Close }
+}
+
+/// The history entry closing Settings goes back to: the last one before `hpos` that is not Settings.
+fn close_target(history: &[(Tab, Option<String>)], hpos: usize) -> Option<usize> {
+    history.iter().take(hpos.min(history.len())).rposition(|(t, _)| *t != Tab::Settings)
 }
 
 const SEARCH_HINT: &str = "Search the settings"; // Webox wording: the pack's "Search settings" reads "Sucheinstellungen" in German
@@ -299,6 +333,32 @@ pub(crate) fn migrate(s: &mut serde_json::Value, now_ms: i64) -> bool {
     }
     if !o.get(CALLS_SEEN_MS).is_some_and(|v| v.is_i64()) { o.insert(CALLS_SEEN_MS.into(), json!(now_ms)); changed = true; }
     changed
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+
+    #[test]
+    fn esc_closes_a_popup_first_then_clears_the_search_then_closes_settings() {
+        assert_eq!(esc_step(true, true), Esc::Popup);
+        assert_eq!(esc_step(true, false), Esc::Popup);
+        assert_eq!(esc_step(false, true), Esc::ClearSearch);
+        assert_eq!(esc_step(false, false), Esc::Close);
+    }
+
+    #[test]
+    fn closing_settings_returns_to_where_you_were() {
+        let h = |v: &[(Tab, Option<&str>)]| v.iter().map(|(t, s)| (*t, s.map(str::to_string))).collect::<Vec<_>>();
+        // A chat, then Settings: back to the chat.
+        assert_eq!(close_target(&h(&[(Tab::Messaging, Some("s1")), (Tab::Settings, Some("s1"))]), 1), Some(0));
+        // Settings opened right after the start (nothing before it): no entry; close_settings opens the chats.
+        assert_eq!(close_target(&h(&[(Tab::Settings, None)]), 0), None);
+        // Settings, a page from inside it (Settings again), a tab before: back past every Settings entry.
+        assert_eq!(close_target(&h(&[(Tab::Calling, None), (Tab::Messaging, Some("s2")), (Tab::Settings, Some("s2")), (Tab::Settings, None)]), 3), Some(1));
+        // Back and forward moved hpos: only what lies before it counts.
+        assert_eq!(close_target(&h(&[(Tab::Messaging, None), (Tab::Settings, None), (Tab::Calling, None)]), 1), Some(0));
+    }
 }
 
 #[cfg(test)]

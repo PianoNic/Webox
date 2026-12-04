@@ -104,6 +104,22 @@ pub(crate) fn menu_close(ctx: &egui::Context, k: &str) { ctx.data_mut(|d| d.inse
 pub(crate) fn menu_item_rect(ctx: &egui::Context, k: &str, id: &str) -> Option<Rect> {
     ctx.data(|d| d.get_temp::<Vec<(String, Rect)>>(egui::Id::new(("webex-menu-rects", k)))).and_then(|v| v.into_iter().find(|(i, _)| i == id).map(|(_, r)| r))
 }
+/// Menus and dialogs that take Esc for themselves note it while they stay open after a pass (key -> pass number), so a page
+/// that closes on Esc (Settings) can leave the key to them: Esc first closes the open popup.
+fn esc_owners() -> egui::Id { egui::Id::new("webex-esc-owners") }
+fn note_esc_owner(ctx: &egui::Context, k: &str, open: bool) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let m = d.get_temp_mut_or_default::<std::collections::HashMap<String, u64>>(esc_owners());
+        if open { m.insert(k.to_string(), pass); } else { m.remove(k); }
+        m.retain(|_, p| *p + 1 >= pass);
+    });
+}
+/// Whether a menu or dialog was open at the end of the previous pass (or is in this one): it gets the next Esc.
+pub(crate) fn esc_owned(ctx: &egui::Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<std::collections::HashMap<String, u64>>(esc_owners())).is_some_and(|m| m.values().any(|p| *p + 1 >= pass))
+}
 pub(crate) fn menu_toggle(ctx: &egui::Context, k: &str) { let o = menu_is_open(ctx, k); ctx.data_mut(|d| d.insert_temp(key(k), !o)); }
 
 // Minimum item width 264 + the panel padding 8 on each side = 280.
@@ -362,6 +378,7 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
     if picked.is_some() && !slid { close = true; }
     ctx.data_mut(|d| match sel { Some(s) => d.insert_temp(sel_id, s), None => d.remove::<usize>(sel_id) });
     if close { menu_close(ctx, k); ctx.data_mut(|d| d.remove::<usize>(sel_id)); }
+    note_esc_owner(ctx, k, !close);
     picked
 }
 
@@ -446,6 +463,8 @@ impl Button {
 pub(crate) fn webex_dialog(ctx: &egui::Context, t: &Th, k: &str, title: &str, body: &str, content: Option<&mut dyn FnMut(&mut egui::Ui)>, buttons: &[Button]) -> Option<String> {
     webex_dialog_bg(ctx, t, k, title, body, content, buttons, None)
 }
+/// A dialog was drawn: while it gives no answer it stays open and owns Esc ([`esc_owned`]).
+pub(super) fn dialog_drawn(ctx: &egui::Context, k: &str, result: &Option<String>) { note_esc_owner(ctx, &format!("dialog:{k}"), result.is_none()); }
 
 /// `background-primary` of a plain dialog: #121212 dark, white light.
 pub(crate) fn background_primary(t: &Th) -> Color32 { t.at(tok!("background-primary")) }
@@ -465,3 +484,26 @@ pub(crate) mod footer_dialog;
 pub(crate) mod flat;
 #[allow(unused_imports)]
 pub(crate) use dialog::*;
+
+#[cfg(test)]
+mod esc_owner_tests {
+    use super::*;
+
+    /// One pass with `f` in it; then whether Esc belongs to a popup.
+    fn pass(ctx: &egui::Context, f: impl FnMut(&egui::Context)) -> bool {
+        let _ = ctx.run(egui::RawInput::default(), f);
+        esc_owned(ctx)
+    }
+
+    #[test]
+    fn an_open_menu_or_dialog_takes_esc_until_it_closes() {
+        let ctx = egui::Context::default();
+        assert!(!pass(&ctx, |_| {}));
+        assert!(pass(&ctx, |c| note_esc_owner(c, "dropdown-x", true)), "open menu");
+        assert!(!pass(&ctx, |c| note_esc_owner(c, "dropdown-x", false)), "closed by a click: the next Esc is the page's");
+        assert!(pass(&ctx, |c| dialog_drawn(c, "sc-sign-out", &None)), "open dialog");
+        assert!(esc_owned(&ctx), "open at the end of the previous pass: the Esc of this one is the dialog's");
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        assert!(!pass(&ctx, |_| {}), "a dialog no longer drawn lets Esc go");
+    }
+}
