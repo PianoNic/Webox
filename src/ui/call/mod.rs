@@ -80,9 +80,43 @@ pub(crate) struct CallUi {
     pub(crate) reply_open: bool,
     /// The caller whose ringing call was declined because of the block list (once per call; cleared when it ends).
     blocked: Option<String>,
-    /// The space whose meeting this call is (set when it was joined from there), for the call's conversation (`call.space`).
-    /// A 1:1 call finds its direct space by the other side's address instead.
+    /// The conversation the call belongs to (`call.space`), fixed when the call starts: the space it was started from
+    /// (a header's call button, a space meeting), else the direct space with the other side, else for an incoming call the
+    /// caller's direct space. Kept for the whole call, so the address the locus reports later (empty while the other side
+    /// isn't listed yet, or another of their addresses) can't move the call out of its conversation.
     pub(crate) space: Option<String>,
+    /// The conversation a call is being started from (`call.start_in`), for the dial that follows (taken there).
+    pub(crate) dial_from: Option<String>,
+}
+
+impl CallUi {
+    /// A new call comes on screen: it belongs to `space`, and it starts in its conversation again (not popped out, not
+    /// full screen), even when the last call's end screen is still showing.
+    pub(crate) fn begin(&mut self, space: Option<String>) {
+        self.space = space;
+        self.win.inline.call_gone();
+    }
+
+    /// Our outgoing call to `email` comes on screen ("Connecting..."): its conversation is the one it was started from
+    /// (`dial_from`, while that space is in the list), else the direct space with `email`.
+    pub(crate) fn dial(&mut self, spaces: &[Space], email: &str, name: &str, now: f64) {
+        let from = self.dial_from.take().filter(|id| spaces.iter().any(|s| &s.id == id));
+        self.begin(from.or_else(|| direct_space_with(spaces, email)));
+        self.muted = false;
+        self.cur = Some(Shown { state: CallState::Dialing, name: name.to_string(), email: email.to_string(), since: now, confirmed: false, ended_at: None });
+    }
+
+    /// A call event from the cloud thread, before it replaces what is on screen: a call that is new here (nothing on screen,
+    /// or only the last call's end screen) starts fresh and belongs to the caller's direct space. Returns the address to
+    /// show: the event's, or the one already on screen when the event carries none.
+    pub(crate) fn on_event_space(&mut self, spaces: &[Space], email: &str, state: &CallState) -> String {
+        let new = self.cur.as_ref().is_none_or(|c| c.ended_at.is_some());
+        if new && !matches!(state, CallState::Ended(_)) { self.begin(direct_space_with(spaces, email)); }
+        match self.cur.as_ref() {
+            Some(c) if email.is_empty() && !new => c.email.clone(),
+            _ => email.to_string(),
+        }
+    }
 }
 
 /// Quick replies of "Decline call and reply with a text". The official desktop app has the action (keyboard
@@ -176,9 +210,7 @@ impl App {
         self.prime_video(video);
         let Some(c) = &self.client else { return };
         c.req(Req::Call(CallReq::Dial(email.trim().to_string(), choice)));
-        self.call.muted = false;
-        self.call.space = None;
-        self.call.cur = Some(Shown { state: CallState::Dialing, name: name.to_string(), email: email.trim().to_string(), since: now, confirmed: false, ended_at: None });
+        self.call.dial(&self.spaces, email.trim(), name, now);
     }
 
     pub(crate) fn hang_up(&mut self) {
@@ -302,6 +334,7 @@ impl App {
         let known = self.people.iter().chain(self.spaces.iter().flat_map(|s| s.participants.iter())).find(|p| !ev.email.is_empty() && p.email.eq_ignore_ascii_case(&ev.email)).map(|p| p.name.clone());
         let name = [known, Some(ev.name.clone()).filter(|n| !n.is_empty()), self.call.cur.as_ref().map(|c| c.name.clone()).filter(|n| !n.is_empty()), Some(ev.email.clone())]
             .into_iter().flatten().find(|n| !n.is_empty()).unwrap_or_else(|| tr("Unknown").into());
+        let email = self.call.on_event_space(&self.spaces, &ev.email, &ev.state);
         let prev = self.call.cur.take();
         let (mut since, was_connected) = prev.as_ref().map_or((now, false), |p| (p.since, p.state == CallState::Connected));
         if ev.state == CallState::Connected && !was_connected { since = now; }
@@ -335,7 +368,7 @@ impl App {
             }
             Some(now)
         } else { None };
-        self.call.cur = Some(Shown { state: ev.state, name, email: ev.email, since, confirmed: true, ended_at });
+        self.call.cur = Some(Shown { state: ev.state, name, email, since, confirmed: true, ended_at });
     }
 
     /// Ringtone (incoming) / ringback (outgoing, until the callee answers) on the right output device.
@@ -482,7 +515,7 @@ impl App {
 
     /// `--screenshot` helper: shows the call UI with made-up data so the layout can be compared (nothing is sent anywhere).
     pub(crate) fn preview_call(&mut self, kind: &str, now: f64) {
-        let state = match kind { "incoming" => CallState::Incoming, "ringing" => CallState::Ringing, _ => CallState::Connected };
+        let state = match kind { "incoming" => CallState::Incoming, "ringing" => CallState::Ringing, "connecting" => CallState::Connecting, _ => CallState::Connected };
         self.call.open_menu = kind == "menu";
         self.call.cur = Some(Shown { state, name: "Max Muster".into(), email: String::new(), since: now - 83.0, confirmed: true, ended_at: None });
     }

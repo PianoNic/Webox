@@ -424,7 +424,7 @@ impl App {
         let Some(c) = &self.client else { return };
         c.req(Req::Call(crate::cloud::locus::CallReq::JoinSpace(space.id.clone(), choice)));
         self.call.muted = false;
-        self.call.space = Some(space.id.clone());
+        self.call.begin(Some(space.id.clone()));
         self.call.cur = Some(super::call::Shown { state: crate::cloud::locus::CallState::Connecting, name: space.title.clone(), email: String::new(), since: now, confirmed: false, ended_at: None });
     }
 

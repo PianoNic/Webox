@@ -237,7 +237,12 @@ impl App {
                     let peer = self.direct_person(&s).filter(|p| !p.email.is_empty()).map(|p| (p.email, p.name))
                         .or_else(|| s.participants.iter().find(|p| !p.email.is_empty() && !p.email.eq_ignore_ascii_case(&self.me.email)).map(|p| (p.email.clone(), p.name.clone())));
                     match peer {
-                        Some((email, name)) => { let _ = self.dispatch(Act::CallStart { email, name, video }, Origin::Ui, ctx); }
+                        // The call belongs to this conversation, whatever address the locus reports for the other side.
+                        Some((email, name)) => {
+                            self.call.dial_from = Some(s.id.clone());
+                            let _ = self.dispatch(Act::CallStart { email, name, video }, Origin::Ui, ctx);
+                            self.call.dial_from = None;
+                        }
                         None => self.toast(crate::cloud::locus::call_allowed("", None).err().unwrap_or_default(), now),
                     }
                 } else { self.join_space_meeting(&s, now) }
