@@ -90,11 +90,12 @@ impl Decode {
     /// Starts a decoder thread whose pictures go to `slot` (the share's `SHARE`, the camera's `video_rx::MAIN`); it ends
     /// when the `Decode` is dropped. `what` names the thread and its log lines; `decoded` counts the pictures (the call's
     /// counter, kept across streams).
-    pub fn start_into(slot: &'static Slot, what: &'static str, decoded: Arc<AtomicU64>) -> Decode {
+    /// `ssrc`: the RTP stream the pictures come from (the call log).
+    pub fn start_into(slot: &'static Slot, what: &'static str, decoded: Arc<AtomicU64>, ssrc: u32) -> Decode {
         let (tx, rx) = sync_channel::<bytes::Bytes>(3);
         let keyframe = Arc::new(AtomicBool::new(true)); // a key frame first
         let (k, n) = (keyframe.clone(), decoded.clone());
-        let _ = std::thread::Builder::new().name(format!("webox-{what}-decode")).spawn(move || decode_loop(rx, k, n, slot, what));
+        let _ = std::thread::Builder::new().name(format!("webox-{what}-decode")).spawn(move || decode_loop(rx, k, n, slot, what, ssrc));
         Decode { tx, keyframe, decoded }
     }
     /// One access unit (Annex B). A full queue drops it and asks for a key frame: the UI shows the newest picture only.
@@ -107,9 +108,9 @@ impl Decode {
     }
 }
 
-fn decode_loop(rx: Receiver<bytes::Bytes>, keyframe: Arc<AtomicBool>, decoded: Arc<AtomicU64>, slot: &'static Slot, what: &str) {
+fn decode_loop(rx: Receiver<bytes::Bytes>, keyframe: Arc<AtomicBool>, decoded: Arc<AtomicU64>, slot: &'static Slot, what: &str, ssrc: u32) {
     let mut dec = match openh264::decoder::Decoder::new() { Ok(d) => d, Err(e) => { dbg_conn(&format!("call: {what} decoder failed to start: {e}")); return } };
-    let mut rgba: Vec<u8> = vec![];
+    let (mut rgba, mut size): (Vec<u8>, Option<(usize, usize)>) = (vec![], None);
     while let Ok(au) = rx.recv() {
         let mut got = None;
         let mut failed = false;
@@ -130,6 +131,8 @@ fn decode_loop(rx: Receiver<bytes::Bytes>, keyframe: Arc<AtomicBool>, decoded: A
         if failed { keyframe.store(true, Ordering::SeqCst); }
         if let Some((w, h)) = got {
             if decoded.fetch_add(1, Ordering::Relaxed) == 0 { dbg_conn(&format!("call: {what}: first picture decoded ({w}x{h})")); }
+            // shows which stream the far end's pictures are (the server may send one before the far end's camera is on)
+            if size.replace((w, h)) != Some((w, h)) { dbg_conn(&format!("call: {what}: far end picture {w}x{h} (ssrc {ssrc})")); }
             slot.publish(w, h, &rgba);
         }
     }

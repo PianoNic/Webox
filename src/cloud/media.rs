@@ -317,7 +317,7 @@ async fn receive_video(track: Track, receiver: Receiver, newest: Arc<AtomicU32>,
     use webrtc::rtp::codecs::h264::H264Packet;
     let ssrc = track.ssrc();
     dbg_conn(&format!("call: {what}: video from the far end arrives"));
-    let dec = super::share_rx::Decode::start_into(slot, what, decoded);
+    let dec = super::share_rx::Decode::start_into(slot, what, decoded, ssrc);
     let mut sb = SampleBuilder::new(128, H264Packet::default(), 90_000);
     let (mut last_pli, mut last_seq): (Option<Instant>, Option<u16>) = (None, None);
     let (mut errs, mut own, mut heard) = (ReadErrs::default(), 0u32, Instant::now());
