@@ -22,6 +22,7 @@ mod sdp_compat; // remote descriptions rewritten into what webrtc-rs accepts
 mod ice_socket; // the call's own ICE socket (survives Windows' ICMP errors)
 mod webrtc_log; // webrtc-rs log lines about DTLS in the call log
 mod backoff; // 429 / 503: Retry-After and exponential backoff per host
+pub mod http_meter; // every HTTP request counted per endpoint family, a rate guard per Webex host, 429 back-off for all agents
 mod report; // which job errors the user sees, in which words
 mod mercury;
 pub mod chat_watch; // periodic / focus catch-up: chat events the socket never delivered are loaded, a deaf socket reconnects
