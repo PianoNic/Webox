@@ -368,6 +368,11 @@ What keeps the boundary stable:
   the host callbacks. A panic in an `extern "C"` function would otherwise abort Webox.
 - A plugin must not keep threads running after `stop` returns. Webox may unload the library afterwards (uninstall,
   update, "Reload").
+- "Reload" (and the start) do not block the window: the old instances' `stop` and `destroy` run on a worker thread, which
+  also hashes and opens the libraries (the library's own initialisers run there). Only the new instance and its `start`
+  are made on the UI thread, a frame later. So `stop` must not need the UI thread, and `start` must return at once:
+  start processes, write files and wait on a thread of your own. Switching a plugin off still calls `stop` on the UI
+  thread, so keep it short there too (end your threads and processes without long waits).
 
 </details>
 

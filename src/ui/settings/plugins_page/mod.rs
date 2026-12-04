@@ -44,6 +44,8 @@ fn set_pui(ctx: &egui::Context, s: PUi) { ctx.data_mut(|d| d.insert_temp(egui::I
 impl App {
     /// Per frame (settings_window): finished index fetches and downloads, the daily update check.
     pub(crate) fn repo_tick(&mut self, ctx: &egui::Context, now: f64) {
+        // While the plugins are being found again (the start, "Reload") the list does not say what is installed: wait for it.
+        if self.plugins.reloading() { return; }
         let installed = self.repo_installed();
         for ev in self.repos.tick(&installed) {
             match ev {
@@ -151,7 +153,11 @@ impl App {
                     update_all = kit::pill(ui, t, &crate::trq!("Update all (%1)", all.len()), true, true).clicked();
                     ui.add_space(8.0);
                 }
-                if kit::pill(ui, t, tr("Reload"), true, true).clicked() { self.plugins.rescan(); self.applied = None; self.toast(tr("Plugins reloaded"), now); }
+                // Reload runs on a worker (extras/plugins/reload.rs): the button waits with a spinner, the toast comes when it is done.
+                if self.plugins.reloading() {
+                    kit::pill(ui, t, &crate::trq!("Reloading…"), true, false);
+                    ui.add(egui::Spinner::new().size(16.0).color(t.text2));
+                } else if kit::pill(ui, t, tr("Reload"), true, true).clicked() { self.plugins.start_reload(true); }
                 ui.add_space(8.0);
                 if kit::pill(ui, t, tr("Open plugin folder"), true, true).clicked() { system::open_folder(&dir); }
             });
