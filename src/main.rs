@@ -124,6 +124,8 @@ enum Act {
     PanelToggle(app::bus::Panel),
     /// Opens the built-in status menu (`menu.status`).
     MenuStatus,
+    /// Opens the microphone (true) or speaker menu at the widget that asked (`menu.audio`, ui/audio_menu.rs).
+    MenuAudio(bool),
     /// Opens a space's row menu at the widget that asked (`menu.space`).
     SpaceMenu(String),
     /// Opens a person's profile card (`profile.open`).

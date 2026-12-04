@@ -21,7 +21,10 @@ pub(crate) struct Item { pub id: String, pub icon: Option<&'static str>, pub lab
     /// The dark rounded fill of a prompt row (e.g. "Set a status").
     pub boxed: bool,
     /// A second, dimmer line under the label (the avatar menu's "Availability" / "<presence>"); makes the row 48 high.
-    pub sub: Option<String> }
+    pub sub: Option<String>,
+    /// A radio row (one choice of several, e.g. a device): `Some(selected)`. The flat look draws a radio circle at the right,
+    /// Webex's look a check on the selected one.
+    pub radio: Option<bool> }
 
 /// The avatar menu's header card: cover banner, big avatar on its lower edge, name and e-mail centred. Drawn edge to edge
 /// at the top of the balloon.
@@ -29,7 +32,9 @@ pub(crate) struct Item { pub id: String, pub icon: Option<&'static str>, pub lab
 pub(crate) struct ProfileCard { pub name: String, pub email: String, pub photo: Option<egui::TextureId>, pub cover: Option<(egui::TextureId, [usize; 2])> }
 
 #[derive(Clone)]
-pub(crate) enum Entry { Item(Item), Sep, Title(String), Profile(ProfileCard) }
+pub(crate) enum Entry { Item(Item), Sep, Title(String), Profile(ProfileCard),
+    /// A labelled slider (0 to 1), e.g. a volume: dragging or clicking it reports `<id>=<value>` and keeps the menu open.
+    Slider { id: String, label: String, value: f32 } }
 
 /// Profile card geometry (pt): card height, banner height, avatar size and the name / e-mail / first item positions.
 const CARD_H: f32 = 236.0;
@@ -38,7 +43,8 @@ const CARD_AVATAR: f32 = 87.0;
 const CARD_GAP: f32 = 7.0;
 
 impl Item {
-    pub(crate) fn new(id: &str, label: impl Into<String>) -> Self { Item { id: id.into(), icon: None, label: label.into(), enabled: true, danger: false, checked: false, shortcut: None, submenu: false, avatar: None, dot: None, boxed: false, sub: None } }
+    pub(crate) fn new(id: &str, label: impl Into<String>) -> Self { Item { id: id.into(), icon: None, label: label.into(), enabled: true, danger: false, checked: false, shortcut: None, submenu: false, avatar: None, dot: None, boxed: false, sub: None, radio: None } }
+    pub(crate) fn radio(mut self, on: bool) -> Self { self.radio = Some(on); self }
     pub(crate) fn sub(mut self, s: impl Into<String>) -> Self { self.sub = Some(s.into()); self }
     pub(crate) fn icon(mut self, icon: &'static str) -> Self { self.icon = Some(icon); self }
     pub(crate) fn disabled(mut self) -> Self { self.enabled = false; self }
@@ -107,6 +113,8 @@ const SEP_H: f32 = 11.0;
 const TITLE_H: f32 = 32.0;
 const PAD: f32 = 8.0;
 const CARET: f32 = 12.0;
+/// A slider row: its label, then the track.
+const SLIDER_H: f32 = 52.0;
 
 /// The new scroll offset after a wheel / touch pad delta (positive delta = content moves down = offset decreases), kept in 0..=max.
 pub(crate) fn wheel_offset(off: f32, delta: f32, max: f32) -> f32 { (off - delta).clamp(0.0, max.max(0.0)) }
@@ -122,9 +130,9 @@ pub(crate) fn scroll_into_view(off: f32, row_top: f32, row_h: f32, view_h: f32, 
 fn entry_h(e: &Entry, flat: bool) -> f32 {
     if flat { // rows menu.item.height, two-line rows 12 more, separators 1 pt with 4 above and below
         let ih = L::MenuItemHeight.get();
-        return match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { ih + 12.0 } else { ih }, Entry::Sep => 9.0, Entry::Title(_) => 28.0, Entry::Profile(_) => CARD_H - PAD + CARD_GAP };
+        return match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { ih + 12.0 } else { ih }, Entry::Sep => 9.0, Entry::Title(_) => 28.0, Entry::Profile(_) => CARD_H - PAD + CARD_GAP, Entry::Slider { .. } => SLIDER_H };
     }
-    let dm = crate::ui::theme::density::m(); match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { dm.menu_item2_h } else { dm.menu_item_h }, Entry::Sep => SEP_H, Entry::Title(_) => TITLE_H,
+    let dm = crate::ui::theme::density::m(); match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { dm.menu_item2_h } else { dm.menu_item_h }, Entry::Sep => SEP_H, Entry::Title(_) => TITLE_H, Entry::Slider { .. } => SLIDER_H,
     Entry::Profile(_) => CARD_H - PAD + CARD_GAP } }
 
 /// A menu anchored at `anchor`. Returns the id of the picked item (the menu closes itself on a pick, Esc, or a click elsewhere).
@@ -190,6 +198,7 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
     let mut open_at: Option<usize> = None;
     if combo && sel.is_none() { if let Some(c) = items.iter().position(|e| matches!(e, Entry::Item(it) if it.checked)) { sel = Some(c); open_at = Some(c); } }
     let mut picked: Option<String> = None;
+    let mut slid = false; // a slider moved: reported, the menu stays
     let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
     // Keyboard: Up / Down move the highlight over the enabled items, Enter picks it.
     let sel_ok = |i: usize| matches!(&items[i], Entry::Item(it) if it.enabled);
@@ -248,6 +257,12 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
             match e {
                 Entry::Sep => { pt.hline((row.left() + 4.0)..=(row.right() - 4.0), row.center().y, Stroke::new(1.0_f32, p.sep)); }
                 Entry::Title(s) => { pt.text(pos2(row.left() + 12.0, row.center().y), egui::Align2::LEFT_CENTER, s, F::Secondary.font(), p.text2); }
+                Entry::Slider { id, label, value } => {
+                    if let Some(v) = slider_row(ui, t, &p, egui::Id::new(("webex-menu-slider", k, i)), row, label, *value, fl) {
+                        picked = Some(format!("{id}={v:.3}"));
+                        slid = true;
+                    }
+                }
                 Entry::Profile(c) => { // the avatar menu's header card, edge to edge from the balloon top
                     let card = Rect::from_min_size(pos2(body.left(), yy - pad), Vec2::new(body.width(), CARD_H));
                     let banner = Rect::from_min_size(card.min, Vec2::new(card.width(), CARD_BANNER));
@@ -304,7 +319,8 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
                     }
                     if let Some(c) = it.dot { pt.circle_filled(pos2(row.left() + 12.0 + 12.0, row.center().y), 6.0, c); tx = row.left() + 12.0 + 24.0 + 12.0; }
                     if let Some(ic) = it.icon { icons.paint(ui, ic, Rect::from_center_size(pos2(row.left() + 12.0 + 12.0, row.center().y), Vec2::splat(16.0)), col); tx = row.left() + 12.0 + 24.0 + 12.0; }
-                    let right_pad = if it.checked || it.submenu { 36.0 } else if let Some(s) = &it.shortcut { ctx.fonts(|f| f.layout_no_wrap(s.clone(), F::Secondary.font(), p.text2).size().x) + 24.0 } else { 8.0 };
+                    let checked = it.checked || it.radio == Some(true); // Webex's look marks the chosen radio row with the check
+                    let right_pad = if checked || it.submenu { 36.0 } else if let Some(s) = &it.shortcut { ctx.fonts(|f| f.layout_no_wrap(s.clone(), F::Secondary.font(), p.text2).size().x) + 24.0 } else { 8.0 };
                     match &it.sub { // two-line row: label #F3F3F3, sub-line text2
                         Some(s) => {
                             super::chrome::fit_text(&pt, tx, row.center().y - 9.0, &it.label, F::Title.font(), col, row.right() - right_pad - tx);
@@ -315,7 +331,7 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
                     if let Some(sc) = &it.shortcut { pt.text(pos2(row.right() - 10.0, row.center().y), egui::Align2::RIGHT_CENTER, sc, F::Secondary.font(), p.text2); }
                     if it.submenu { icons.paint(ui, "arrow-right-regular", Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), Vec2::splat(14.0)), col); }
                     rects.push((it.id.clone(), row));
-                    if it.checked { icons.paint(ui, "check-bold", Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), Vec2::splat(16.0)), col); }
+                    if checked { icons.paint(ui, "check-bold", Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), Vec2::splat(16.0)), col); }
                     if resp.clicked() { picked = Some(it.id.clone()); }
                 }
             }
@@ -343,7 +359,7 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
     if let Some(pos) = ctx.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None }) {
         if !outer.expand(2.0).contains(pos) && !anchor.contains(pos) { close = true; }
     }
-    if picked.is_some() { close = true; }
+    if picked.is_some() && !slid { close = true; }
     ctx.data_mut(|d| match sel { Some(s) => d.insert_temp(sel_id, s), None => d.remove::<usize>(sel_id) });
     if close { menu_close(ctx, k); ctx.data_mut(|d| d.remove::<usize>(sel_id)); }
     picked
@@ -370,7 +386,8 @@ fn flat_item(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, it: &Item, row
         rx = r.left() - 8.0;
     }
     let slot = |rx: f32| Rect::from_center_size(pos2(rx - 9.0, row.center().y), Vec2::splat(18.0));
-    if it.checked && combo { round_check(ui, icons, t, slot(rx).center(), 10.0); rx -= 20.0 + 8.0; }
+    if let Some(on) = it.radio { radio_mark(ui, t, slot(rx).center(), on, col); rx -= 20.0 + 8.0; }
+    else if it.checked && combo { round_check(ui, icons, t, slot(rx).center(), 10.0); rx -= 20.0 + 8.0; }
     else if it.checked { icons.paint(ui, "check-bold", slot(rx).shrink(1.0), col); rx -= 18.0 + 8.0; }
     else if it.submenu { icons.paint(ui, "arrow-right-regular", slot(rx).shrink(3.0), col); rx -= 18.0 + 8.0; }
     if !combo { if let Some(ic) = it.icon { icons.paint(ui, ic, slot(rx), col); rx -= 18.0 + 8.0; } }
@@ -383,6 +400,31 @@ fn flat_item(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, it: &Item, row
         }
         None => { super::chrome::fit_text(&pt, tx, row.center().y, &it.label, font, col, fw); }
     }
+}
+
+/// A radio mark at `c`: a ring in the row's text colour, or when selected a filled accent circle with a white dot.
+fn radio_mark(ui: &mut egui::Ui, t: &Th, c: egui::Pos2, on: bool, col: Color32) {
+    let p = ui.painter();
+    if on { p.circle_filled(c, 9.0, t.c(C::MenuHover)); p.circle_stroke(c, 9.0, Stroke::new(1.0_f32, Color32::WHITE)); p.circle_filled(c, 4.0, Color32::WHITE); }
+    else { p.circle_stroke(c, 8.0, Stroke::new(2.0_f32, col)); }
+}
+
+/// A slider row: the label at the top, a track under it filled up to `value` in the accent with a knob; returns the new value
+/// while it is dragged or clicked.
+#[allow(clippy::too_many_arguments)]
+fn slider_row(ui: &mut egui::Ui, t: &Th, p: &Pal, id: egui::Id, row: Rect, label: &str, value: f32, fl: bool) -> Option<f32> {
+    let pt = ui.painter().clone();
+    pt.text(pos2(row.left() + if fl { 8.0 } else { 12.0 }, row.top() + 12.0), egui::Align2::LEFT_CENTER, label, F::Caption.font(), p.text2);
+    let track = Rect::from_min_max(pos2(row.left() + if fl { 8.0 } else { 12.0 }, row.top() + 30.0), pos2(row.right() - if fl { 8.0 } else { 12.0 }, row.top() + 38.0));
+    let resp = ui.interact(track.expand2(Vec2::new(4.0, 8.0)), id, Sense::click_and_drag());
+    let v = match resp.interact_pointer_pos() { Some(pos) if resp.dragged() || resp.clicked() || resp.is_pointer_button_down_on() => ((pos.x - track.left()) / track.width().max(1.0)).clamp(0.0, 1.0), _ => value };
+    let accent = if fl { t.c(C::MenuHover) } else { t.accent };
+    pt.rect_filled(track, 4.0, alpha(p.text, 0.25));
+    pt.rect_filled(Rect::from_min_max(track.min, pos2(track.left() + track.width() * v, track.bottom())), 4.0, accent);
+    let knob = Rect::from_center_size(pos2(track.left() + track.width() * v, track.center().y), Vec2::new(10.0, 20.0));
+    pt.rect_filled(knob, 3.0, Color32::WHITE);
+    if resp.hovered() || resp.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+    ((v - value).abs() > 1e-4).then_some(v)
 }
 
 /// Discord's selected mark: a filled accent circle of radius `r` with a white tick.

@@ -361,7 +361,7 @@ impl App {
             Act::CopyInfo => if let Some(s) = self.spaces.iter().find(|s| Some(&s.id) == self.selected.as_ref()) { ctx.copy_text(format!("{} ({})", s.title, s.id)) },
             // Guarded actions run in `bus::App::run`.
             Act::SpaceOpen(_) | Act::SpaceFavorite(..) | Act::CallStart { .. } | Act::CallHangUp | Act::CallMute | Act::CallVideo | Act::PanelToggle(_)
-            | Act::MenuStatus | Act::SpaceMenu(_) | Act::ProfileOpen(_) | Act::OpenDirect(_) | Act::CallJoin(_) | Act::SettingsAt(_)
+            | Act::MenuStatus | Act::MenuAudio(_) | Act::SpaceMenu(_) | Act::ProfileOpen(_) | Act::OpenDirect(_) | Act::CallJoin(_) | Act::SettingsAt(_)
             | Act::ConvTab(_) | Act::SpacePins(_) | Act::SpaceFind(_) | Act::SpaceSettingsMenu(_) | Act::CallIn { .. } | Act::ComposerTool(_) | Act::CallShare | Act::CallPopout => {}
         }
     }
