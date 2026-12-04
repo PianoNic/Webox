@@ -80,8 +80,9 @@ fn kind_icon(kind: SysKind, t: &Th, c: &Mc) -> (&'static str, Color32, f32) {
         SysKind::Call => ("handset-filled", t.green, 0.0),
         // Discord's missed call: the phone grey and tilted.
         SysKind::MissedCall => ("handset-filled", t.text2, std::f32::consts::FRAC_PI_4 * 3.0),
-        SysKind::Join => ("arrow-right-bold", t.green, 0.0),
-        SysKind::Leave => ("arrow-left-bold", c.danger, 0.0),
+        // Discord's join / leave arrows: Momentum's tailed arrow turned to point right (in) or left (out).
+        SysKind::Join => ("arrow-tail-down-bold", t.green, -std::f32::consts::FRAC_PI_2),
+        SysKind::Leave => ("arrow-tail-down-bold", c.danger, std::f32::consts::FRAC_PI_2),
         SysKind::Rename => ("edit-filled", t.text2, 0.0),
         SysKind::Other => ("info-circle-regular", t.text2, 0.0),
     }
@@ -115,7 +116,7 @@ impl App {
             job.append(&p.text, 0.0, egui::TextFormat { font_id: font.clone(), color: col, line_height: Some(line(&font)), ..Default::default() });
         }
         let small = FontId::proportional(12.0 * super::super::widgets::msg_scale());
-        job.append(&sys_time(&m.date, &m.time, &today, &yesterday), 4.0, egui::TextFormat { font_id: small.clone(), color: t.text2, line_height: Some(line(&muted)), valign: egui::Align::Center, ..Default::default() });
+        job.append(&sys_time(&m.date, &m.time, &today, &yesterday), 4.0, egui::TextFormat { font_id: small, color: t.text2, line_height: Some(line(&muted)), ..Default::default() });
         let tx = COZY_TEXT_X;
         job.wrap.max_width = (w - SB_W - COZY_RIGHT - tx).max(40.0);
         let g = ui.fonts(|f| f.layout_job(job));

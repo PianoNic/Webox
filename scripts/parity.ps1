@@ -120,10 +120,9 @@ $Scenes = [ordered]@{
     'night_chat_gif_extras' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'home-favs'; WEBOX_SHOT_GIF_EXTRAS = '1' }
     'night_chat_gif_search' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'search' }
     'night_chat_react_picker' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '700,444'; WEBOX_SHOT_REACT_PICKER = '1' }
-    # System rows in the chat-app look (calls, missed call, add / remove / join, rename, the space's start), one hovered.
+    # System rows in the chat-app look (calls, missed call, add / remove / join, rename, the space's start), one hovered (WebCord keeps its dark palette, so no light scene).
     'night_chat_system'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8' }
     'night_chat_system_hover' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8'; WEBOX_SHOT_POINTER = '900,420' }
-    'night_chat_system_light' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8'; WEBOX_SHOT_THEME = 'light' }
     'discord_system'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's8' }
     # WebCord's call inside the conversation (made-up call, nothing is called): a 1:1 audio call, a group call of three, a video
     # call, and the voice panel over the self panel while another conversation is open.
