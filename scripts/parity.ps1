@@ -54,6 +54,9 @@ $Scenes = [ordered]@{
     'pins'                  = @{ WEBOX_SHOT_TABS = 'pins' }
     'search_empty'          = @{ WEBOX_SHOT_SEARCH = '1' }
     'search_q'              = @{ WEBOX_SHOT_SEARCH = 'an' }
+    'search_people'         = @{ WEBOX_SHOT_SEARCH = 'ma' }
+    'search_messages'       = @{ WEBOX_SHOT_SEARCH = 'the'; WEBOX_SHOT_SEARCH_FULL = 'messages' }
+    'search_files'          = @{ WEBOX_SHOT_SEARCH = 'report'; WEBOX_SHOT_SEARCH_FULL = 'files' }
     'card'                  = @{ WEBOX_SHOT_CARD = '1' }
     'page_meetings'         = @{ WEBOX_SHOT_TAB = 'meetings' }
     'page_contacts'         = @{ WEBOX_SHOT_TAB = 'contacts' }

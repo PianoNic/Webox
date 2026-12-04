@@ -7,7 +7,7 @@ use super::{Job, Req};
 pub(super) fn user_started(job: &Job) -> bool {
     match job {
         Job::Ui(r) => !matches!(r, Req::Spaces | Req::Messages(_) | Req::Meetings | Req::Ack(..) | Req::FullImage(_) | Req::MessagesBefore(_)
-            | Req::DirectorySearch(_) | Req::Flags | Req::CallHistory | Req::Calendar | Req::Token { .. } | Req::Typing(_)),
+            | Req::DirectorySearch(_) | Req::SearchMessages(_) | Req::Flags | Req::CallHistory | Req::Calendar | Req::Token { .. } | Req::Typing(_)),
         _ => false,
     }
 }
@@ -26,6 +26,7 @@ pub(super) fn job_name(job: &Job) -> (String, &'static str) {
         Job::Locus(d) if d["tick"] == true => "locus keepalive".into(),
         Job::Locus(d) => format!("locus {}", word(&d["eventType"])),
         Job::Directory(_) => "directory search results".into(),
+        Job::Search(_) => "message search results".into(),
         Job::Catchup(_) => "catch up after reconnect".into(),
         Job::Typing(_) => "typing event".into(),
         Job::TypingTtl(..) => "typing registration".into(),
@@ -35,7 +36,7 @@ pub(super) fn job_name(job: &Job) -> (String, &'static str) {
             Req::ReactorNames(..) => "load reactors", Req::FullImage(_) => "load full image", Req::MessagesBefore(_) => "load older messages",
             Req::Favorite(..) => "favorite space", Req::Hide(_) => "hide space", Req::Leave(_) => "leave space", Req::Rename(..) => "rename space",
             Req::AddPerson(..) => "add person", Req::Call(_) => "call", Req::Direct { .. } => "start direct chat", Req::Group { .. } => "create group space",
-            Req::DirectorySearch(_) => "directory search", Req::SendGif { .. } => "send gif", Req::Post { .. } => "post message",
+            Req::DirectorySearch(_) => "directory search", Req::SearchMessages(_) => "message search", Req::SendGif { .. } => "send gif", Req::Post { .. } => "post message",
             Req::SetPresence { .. } => "set presence", Req::SetFeature { .. } => "set feature toggle", Req::SendFiles(_) => "send files",
             Req::DownloadFile { .. } => "download file", Req::Flag { .. } => "flag message", Req::Flags => "load flags", Req::MarkUnread { .. } => "mark unread",
             Req::PostQuote { .. } => "post quote", Req::CallHistory => "load call history", Req::DeleteCalls(_) => "delete call history",

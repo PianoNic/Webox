@@ -391,6 +391,7 @@ These are based on your local time zone, set in the %1 settings.	Diese basieren 
 These options apply when you join a meeting, unless the Webex site settings override them.	Diese Optionen gelten, wenn Sie einem Meeting beitreten, sofern sie nicht von den Einstellungen der Webex-Seite überschrieben werden.
 This list is only saved in Webox; the Webex service is not told about it.	Diese Liste wird nur in Webox gespeichert; der Webex-Dienst wird nicht informiert.
 This meeting has no link	Für dieses Meeting gibt es keinen Link
+This message isn't available.	Diese Nachricht ist nicht verfügbar.
 This plugin has no settings.	Dieses Plugin hat keine Einstellungen.
 This plugin is not from the official Webox repository but from “%1”:	Dieses Plugin kommt nicht aus dem offiziellen Webox-Repository, sondern aus „%1“:
 This repository is not the official Webox repository. Whoever runs it can offer any plugins.	Dieses Repository ist nicht das offizielle Webox-Repository. Wer es betreibt, kann beliebige Plugins anbieten.

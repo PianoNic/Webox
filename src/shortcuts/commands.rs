@@ -11,7 +11,7 @@ impl App {
         match id {
             "OpenHelpCenter" => system::open(LEARN_MORE_URL),
             "ToggleAssistantPanel" => self.toast(format!("Cisco AI Assistant: {}", crate::trq!("unavailable")), now), // placeholder: Webox has no assistant panel
-            "SearchInConversation" => { self.set_tab(Tab::Messaging); self.focus_search = true }
+            "SearchInConversation" => { self.set_tab(Tab::Messaging); match self.selected.clone() { Some(id) => self.find_in_space(ctx, &id), None => self.focus_search = true } }
             "SignOut" => if self.client.is_some() { self.sc.sign_out_ask = true } else { self.toast(crate::trq!("You are not signed in."), now) },
             "ShowAll" => { self.set_tab(Tab::Messaging); self.list_tab = ListTab::All; self.filter = Filter::None }
             // The open list jumps to its newest message (ui/messages/jump_button.rs).

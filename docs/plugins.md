@@ -509,8 +509,8 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
   ```
 - **`messages.search`** (1) — `{"query": "...", "space": "...", "limit": n}` (`space` optional; limit 20, at most 200).
   Returns `{"messages": [...]}` as `space.history` plus `"space"` / `"space_title"`, newest first: the loaded messages
-  whose text contains `query`, case-insensitive. Webex's server-side search is not used; Webox's own global search
-  works the same way. From the read-only copy.
+  whose text contains `query`, case-insensitive. Webex's server-side search (which Webox's own message
+  search uses) is not asked. From the read-only copy.
 - **`people.search`** (1) — `{"query": "...", "limit": n}` (limit 20, at most 200). Contacts, then the people of the
   loaded spaces, each once, `query` matched in name or e-mail. `status` is the presence Webox follows, as the service
   names it ("active", "inactive", "dnd"; `""` = unknown). From the read-only copy.

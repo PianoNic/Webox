@@ -171,6 +171,7 @@ fn handle<S: std::io::Read + std::io::Write>(t: &str, sock: &mut tungstenite::We
         // Someone typing (cloud/typing.rs): straight to the window, not behind the job loop's requests.
         "status.start_typing" | "status.stop_typing" => if !typing::fast(&v["data"], out) { let _ = jobs.send(Job::Typing(v["data"].clone())); },
         e if e.starts_with("locus.") => { let _ = jobs.send(Job::Locus(v["data"].clone())); }
+        "search.response" => { let _ = jobs.send(Job::Search(v["data"].clone())); } // message search results
         "directory.search" => { let _ = jobs.send(Job::Directory(v["data"].clone())); } // people search results
         // A toggle changed for this user.
         "featureToggle_update" => { if features::live_update(&v["data"]["featureToggle"]) { dbg_conn("feature toggle updated live"); } }

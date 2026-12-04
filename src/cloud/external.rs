@@ -28,6 +28,7 @@ pub(super) fn blocked(r: &Req) -> bool {
             locus::CallReq::Answer(_) | locus::CallReq::HangUp | locus::CallReq::Mute(_) | locus::CallReq::Devices(_) | locus::CallReq::SmartMic(_)
             | locus::CallReq::Audit | locus::CallReq::Cleanup | locus::CallReq::Dtmf(_) | locus::CallReq::Share(_) | locus::CallReq::Video(_) => false,
         },
+        Req::SearchMessages(super::SearchQuery { rid: _, text: _, spaces, from, files: _, before: _ }) => list(spaces) || list(from),
         Req::Direct { who, text: _, invite: _ } => any(&[who]),
         Req::Group { title: _, who, text: _ } => list(who),
         Req::SendGif { space, url: _, title: _, width: _, height: _ } => any(&[space]),
@@ -78,6 +79,8 @@ mod tests {
             Req::React(s(), o(), o()), Req::React(o(), s(), o()), Req::Unreact(s(), o()), Req::Unreact(o(), s()), Req::ReactorNames(s(), o()), Req::ReactorNames(o(), s()),
             Req::FullImage(s()), Req::MessagesBefore(s()), Req::Favorite(s(), true), Req::Hide(s()), Req::Leave(s()), Req::Rename(s(), o()),
             Req::AddPerson(s(), o()), Req::AddPerson(o(), s()), Req::Typing(s()), Req::DirectorySearch(s()),
+            Req::SearchMessages(crate::cloud::SearchQuery { spaces: vec![o(), s()], ..Default::default() }),
+            Req::SearchMessages(crate::cloud::SearchQuery { from: vec![o(), s()], ..Default::default() }),
             Req::Direct { who: s(), text: o(), invite: false }, Req::Group { title: None, who: vec![o(), s()], text: o() },
             Req::SendGif { space: s(), url: o(), title: o(), width: 1, height: 1 },
             post(s(), vec![], PostKind::New), post(s(), vec![], PostKind::Reply(o())), post(s(), vec![], PostKind::Edit(o())),

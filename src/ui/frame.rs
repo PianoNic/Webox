@@ -263,7 +263,7 @@ impl eframe::App for App {
                         "profile" => self.conv_tab = ConvTab::Profile, "people" => self.conv_tab = ConvTab::People, "meetings" => self.conv_tab = ConvTab::Meetings,
                         "content" | "links" | "whiteboards" => { self.conv_tab = ConvTab::Content; if let Some(id) = self.selected.clone() { super::space_tabs::set_content(ctx, &id, match k.as_str() { "links" => 1, "whiteboards" => 2, _ => 0 }); } }
                         "apps" => self.conv_tab = ConvTab::Apps,
-                        "find" => { if let Some(id) = self.selected.clone() { super::space_tabs::find_toggle(ctx, &id); } }
+                        "find" => { if let Some(id) = self.selected.clone() { self.find_in_space(ctx, &id); } }
                         "pins" => { if let Some(id) = self.selected.clone() { super::space_tabs::pins_toggle(ctx, &id); } }
                         _ => {}
                     }

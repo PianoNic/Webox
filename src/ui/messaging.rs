@@ -158,6 +158,7 @@ impl App {
     }
 
     pub(crate) fn space_list(&mut self, ui: &mut egui::Ui, t: &Th) {
+        if self.search_results(ui, t) { return; }
         let dm = crate::ui::theme::density::m();
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
         use crate::ui::layout::Component as Cp;

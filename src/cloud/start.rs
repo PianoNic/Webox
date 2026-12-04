@@ -103,6 +103,8 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 Job::Ui(Req::Group { title, who, text }) => s.group_with(title.as_deref(), &who, &text).map(|_| ()),
                 Job::Ui(Req::DirectorySearch(q)) => s.directory_search(&q),
                 Job::Directory(d) => { s.directory_event(&d); Ok(()) }
+                Job::Ui(Req::SearchMessages(q)) => s.search_messages(&q),
+                Job::Search(d) => { s.search_event(&d); Ok(()) }
                 Job::Activity(a) => s.incoming(&a),
                 Job::Presence(d) => { s.presence_event(&d); Ok(()) }
                 Job::Ui(Req::Call(c)) => s.call_req(c),
