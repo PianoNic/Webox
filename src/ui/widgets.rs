@@ -149,14 +149,17 @@ impl BadgeGeom {
     pub fn dots(size: f32) -> BadgeGeom { BadgeGeom { cx: 27.0 / 32.0, cy: 27.0 / 32.0, d: 10.0 / 32.0, ring: size * 3.0 / 32.0, always: false } }
 }
 
-/// Presence dots: available a plain green dot, inactive / quiet / out of office a yellow one with a crescent cut,
-/// do not disturb a red one with a bar cut; the other states keep their badge glyph. The cut is drawn in `cut`.
-fn dot_badge(t: &Th, status: &str, badge: Option<(&'static str, Color32)>) -> (Option<(&'static str, Color32)>, u8) {
+/// Presence dots, Discord's shapes (the masks `svg-mask-status-*` of its web client): available a plain green dot; away,
+/// quiet hours and out of office a yellow one with a crescent cut (idle); do not disturb a red one with a bar cut; inactive
+/// and unknown / offline (`""`) a grey ring (Discord's offline, also its unknown and invisible). Call, meeting, presenting,
+/// busy and the other states Discord has no shape for keep their badge glyph. The cut is drawn in the list's colour.
+pub(crate) fn dot_badge(t: &Th, status: &str, badge: Option<(&'static str, Color32)>) -> (Option<(&'static str, Color32)>, u8) {
     use crate::ui::theme::values::C;
     match status {
         "active" => (Some(("", t.c(C::PresenceOnline))), 0),
-        "inactive" | "quiet" | "OutOfOffice" => (Some(("", t.c(C::PresenceIdle))), 1),
+        "away" | "quiet" | "OutOfOffice" => (Some(("", t.c(C::PresenceIdle))), 1),
         "DoNotDisturb" => (Some(("", t.c(C::PresenceDnd))), 2),
+        "inactive" | "" => (Some(("", t.c(C::PresenceOffline))), 3),
         _ => (badge, 0),
     }
 }
@@ -172,7 +175,8 @@ pub(crate) fn avatar_photo_with(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th
     let status = if geom.always || PRESENCE_SHOWN.load(std::sync::atomic::Ordering::Relaxed) { status } else { None };
     let badge = presence_badge(status.unwrap_or(""));
     let dots = crate::ui::look::get().presence_dots && !geom.always;
-    let (badge, shape) = if dots { dot_badge(t, status.unwrap_or(""), badge) } else { (badge, 0) };
+    // Only an avatar that shows presence (`status` given) gets a dot; `Some("")` is an unknown / offline person.
+    let (badge, shape) = match status { Some(s) if dots => dot_badge(t, s, badge), _ => (badge, 0) };
     let dot = badge.map(|_| g.badge(size, geom));
     let cut = dot.map(|(x, y, d)| round::Cut { cx: x, cy: y, r: d / 2.0 + geom.ring * g.ppp });
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -198,11 +202,13 @@ pub(crate) fn avatar_photo_with(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th
                 None => { ui.painter().circle_filled(dr.center(), dr.width() / 2.0, col); }
             }
         } else { ic.paint_exact(ui, icon, dr, col) }
-        // Night Chat's idle crescent and do-not-disturb bar, in the list's colour.
+        // Discord's idle crescent, do-not-disturb bar and offline hole, in the list's colour (circle r .5 minus: a circle at
+        // (.25, .25) r .375; a rect at (.125, .375) .75 x .25 rx .125; a circle at the centre r .25).
         let w = dr.width();
         match shape {
             1 => { ui.painter().circle_filled(dr.min + Vec2::splat(0.25 * w), 0.375 * w, t.card); }
             2 => { ui.painter().rect_filled(Rect::from_min_size(dr.min + Vec2::new(0.125 * w, 0.375 * w), Vec2::new(0.75 * w, 0.25 * w)), 0.125 * w, t.card); }
+            3 => { ui.painter().circle_filled(dr.center(), 0.25 * w, t.card); }
             _ => {}
         }
         if crate::ui::theme::decor::on(collabhost_plugin_api::deco::PRESENCE_RING) { crate::ui::theme::decor::ring(ui.painter(), dr.center(), dr.width() / 2.0 + 0.8, 1.4, &crate::ui::theme::decor::stripes()); }
@@ -308,6 +314,20 @@ mod presence_badge_tests {
     #[test] fn inactive_is_the_grey_clock() { assert_eq!(badge("inactive"), Some(("recents-presence-badge-filled", hex(GREY)))); }
     #[test] fn out_of_office_is_the_grey_plane() { assert_eq!(badge("OutOfOffice"), Some(("pto-presence-filled", hex(GREY)))); }
     #[test] fn quiet_hours_is_the_grey_moon() { assert_eq!(badge("quiet"), Some(("quiet-hours-presence-filled", hex(GREY)))); }
+
+    /// Presence dots (Discord, WebCord): Discord's shapes where it has the state, Webex's badge where it has none.
+    #[test]
+    fn presence_dots_take_discords_shapes() {
+        use crate::ui::theme::values::C;
+        let t = Th::of(crate::ui::theme::ThemeId::Dark);
+        let dot = |s: &str| dot_badge(&t, s, presence_badge(s));
+        assert_eq!(dot("active"), (Some(("", t.c(C::PresenceOnline))), 0));
+        for s in ["away", "quiet", "OutOfOffice"] { assert_eq!(dot(s), (Some(("", t.c(C::PresenceIdle))), 1), "{s}: idle crescent"); }
+        assert_eq!(dot("DoNotDisturb"), (Some(("", t.c(C::PresenceDnd))), 2));
+        for s in ["inactive", ""] { assert_eq!(dot(s), (Some(("", t.c(C::PresenceOffline))), 3), "{s}: offline ring"); }
+        for s in ["call", "meeting", "presenting", "busy", "calendar"] { assert_eq!(dot(s), (presence_badge(s), 0), "{s}: Webex's badge"); }
+        assert_eq!(t.c(C::PresenceOffline), hex(0x84858D));
+    }
     #[test] fn on_hold_is_grey_pause() { assert_eq!(badge("hold"), Some(("pause-filled", hex(GREY)))); }
     #[test] fn joined_by_mobile_is_a_grey_phone() { assert_eq!(badge("mobile"), Some(("phone-filled", hex(GREY)))); }
     #[test] fn joined_by_device_is_a_grey_video_device() { assert_eq!(badge("device"), Some(("generic-device-video-filled", hex(GREY)))); }
