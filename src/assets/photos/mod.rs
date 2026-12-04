@@ -258,9 +258,30 @@ pub struct Photos {
     collected: Option<u64>,
     /// Profile-picture textures replaced by new bytes: their round textures (round.rs) are dropped on the next `texture` call.
     forget_round: Vec<egui::TextureId>,
+    /// The average colour of each decoded profile picture (made while decoding it), for banners without a cover.
+    avg: HashMap<String, egui::Color32>,
+    /// Profile details by person id, uuid and lower-case e-mail (`Resp::PersonInfo`), and the people already asked for.
+    pub person_info: HashMap<String, crate::cloud::PersonInfo>,
+    pub info_asked: std::collections::HashSet<String>,
+}
+
+/// The average colour of a picture's opaque pixels; `None` for a fully transparent one.
+pub(crate) fn average_color(img: &image::RgbaImage) -> Option<egui::Color32> {
+    let (mut sum, mut n) = ([0u64; 3], 0u64);
+    for p in img.pixels() {
+        if p[3] < 128 { continue }
+        for i in 0..3 { sum[i] += p[i] as u64; }
+        n += 1;
+    }
+    (n > 0).then(|| egui::Color32::from_rgb((sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8))
 }
 
 impl Photos {
+    /// The average colour of a person's profile picture (once it was decoded by `texture`).
+    pub fn avg_color(&self, key: &str) -> Option<egui::Color32> {
+        if key.is_empty() { return None }
+        self.avg.get(key).or_else(|| self.avg.get(&key.to_lowercase())).copied()
+    }
     /// The window went to the tray or was minimised: every decoded message picture's texture is dropped (decoded again from the
     /// bytes kept here when the window is back), so a window nobody looks at holds no texture memory for them. Profile
     /// pictures stay: the notification toasts show them.
@@ -441,6 +462,7 @@ impl Photos {
             let t = match decode_limited(&self.bytes[&key], AVATAR_SIDE, AVATAR_ALLOC) {
                 Ok(img) => {
                     let img = img.to_rgba8();
+                    if let Some(c) = average_color(&image::imageops::thumbnail(&img, 16, 16)) { self.avg.insert(key.clone(), c); }
                     // The avatars are drawn from round.rs textures, rendered from the full picture registered below; this texture
                     // is only the stand-in for the frame or two before one is rendered (and the key of the picture's round
                     // textures), so a small copy does: 196 KB of texture memory per 192 px picture became 22 KB.
@@ -475,7 +497,7 @@ impl crate::App {
     #[allow(dead_code)]
     pub(crate) fn history_state(&self, space: &str) -> HistoryState {
         match self.photos.history.get(space) {
-            Some(h) => HistoryState { loading: h.requested.map_or(false, |t| t.elapsed().as_secs() < 30), reached_start: h.reached_start, last_prepended: h.last_prepended, generation: h.generation },
+            Some(h) => HistoryState { loading: h.requested.is_some_and(|t| t.elapsed().as_secs() < 30), reached_start: h.reached_start, last_prepended: h.last_prepended, generation: h.generation },
             None => HistoryState::default(),
         }
     }
@@ -557,8 +579,9 @@ impl crate::App {
 }
 
 // Regression guard: these accessors are called by the UI; the build fails if one of them disappears or changes signature.
-const _: fn(&mut crate::App, &egui::Context, &str) -> Option<(egui::TextureId, [usize; 2])> = crate::App::space_avatar;
-const _: fn(&mut crate::App, &egui::Context, &str) -> Option<(egui::TextureId, [usize; 2])> = crate::App::space_cover;
+type Picture = Option<(egui::TextureId, [usize; 2])>;
+const _: fn(&mut crate::App, &egui::Context, &str) -> Picture = crate::App::space_avatar;
+const _: fn(&mut crate::App, &egui::Context, &str) -> Picture = crate::App::space_cover;
 const _: fn(&crate::App, &str) -> HistoryState = crate::App::history_state;
 const _: fn(&mut crate::App, &str) = crate::App::load_older_messages;
 

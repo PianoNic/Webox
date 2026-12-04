@@ -45,7 +45,7 @@ impl eframe::App for App {
             if t - l.0 > 5.0 {
                 let mut m: std::collections::BTreeMap<String, u32> = Default::default();
                 for k in l.2.drain(..) { *m.entry(k).or_default() += 1; }
-                let mut v: Vec<_> = m.into_iter().collect(); v.sort_by(|a, b| b.1.cmp(&a.1));
+                let mut v: Vec<_> = m.into_iter().collect(); v.sort_by_key(|x| std::cmp::Reverse(x.1));
                 let (n, bytes) = ctx.tex_manager().read().allocated().fold((0usize, 0usize), |(n, b), (_, m)| (n + 1, b + m.size[0] * m.size[1] * m.bytes_per_pixel));
                 let heap = crate::platform::memprobe::heap().map(|(live, _)| format!(" heap_mb={:.1}", live as f64 / 1048576.0)).unwrap_or_default();
                 let atlas = ctx.fonts(|f| f.font_image_size());
@@ -237,6 +237,8 @@ impl eframe::App for App {
             if self.frames == 1 { if let Ok(p) = std::env::var("WEBOX_SHOT_LAYOUT") { self.load_layout_file(&p); } }
             // WEBOX_SHOT_THEME=light|dark|<theme id, e.g. MomentumJadeLight> renders that theme (not saved).
             if self.frames == 1 { if let Ok(v) = std::env::var("WEBOX_SHOT_THEME") { self.settings["theme"] = json!(v); } }
+            // WEBOX_SHOT_PROFILE_PANEL=1 opens the profile panel beside a 1:1 conversation (layouts that have one; not saved).
+            if self.frames == 1 && std::env::var("WEBOX_SHOT_PROFILE_PANEL").is_ok_and(|v| v == "1") { self.settings["profile_panel"] = json!(true); }
             // WEBOX_SHOT_MENU=gear|status|filters|more|row opens that menu (row needs the first list row's dots; opens for s1).
             if self.frames == 40 {
                 if let Ok(m) = std::env::var("WEBOX_SHOT_MENU") {

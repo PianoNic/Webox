@@ -27,14 +27,15 @@ pub(crate) const TOOL_ANCHOR: &str = "composer-tool-anchor";
 /// The composer tool asked for and not yet run.
 pub(crate) const TOOL_PENDING: &str = "composer-tool";
 
-/// Panels a layout can open and close (`panel.toggle`). The built-in layout has one: the space list.
+/// Panels a layout can open and close (`panel.toggle`): the space list, and the profile panel beside a 1:1 conversation
+/// (`conversation` variant `profile_panel: side`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Panel { List }
+pub(crate) enum Panel { List, Profile }
 
 #[allow(dead_code)]
 impl Panel {
-    pub(crate) fn id(self) -> &'static str { match self { Panel::List => "list" } }
-    pub(crate) fn parse(s: &str) -> Option<Panel> { match s { "list" => Some(Panel::List), _ => None } }
+    pub(crate) fn id(self) -> &'static str { match self { Panel::List => "list", Panel::Profile => "profile" } }
+    pub(crate) fn parse(s: &str) -> Option<Panel> { match s { "list" => Some(Panel::List), "profile" => Some(Panel::Profile), _ => None } }
 }
 
 fn tab_id(t: Tab) -> &'static str {
@@ -144,6 +145,8 @@ pub(crate) fn theme_tier(id: &str) -> Option<(&'static str, Option<&'static str>
 #[allow(dead_code)] // state() and state_bits() serve the layout engine (theming phase 4) and theme bindings
 impl App {
     fn call_active(&self) -> bool { self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none()) }
+    /// Whether the profile panel beside a 1:1 conversation is open (a setting; closed until first opened).
+    pub(crate) fn profile_panel_open(&self) -> bool { self.settings["profile_panel"].as_bool().unwrap_or(false) }
 
     /// The one way UI changes app state. Checks the same guards for every caller and shows a refusal as a toast.
     pub(crate) fn dispatch(&mut self, a: Act, origin: Origin, ctx: &egui::Context) -> Result<(), Refusal> {
@@ -193,6 +196,11 @@ impl App {
             Act::CallShare => self.call_share_pressed(now),
             Act::CallPopout => self.call_popout(),
             Act::PanelToggle(Panel::List) => self.list_hidden = !self.list_hidden,
+            // Kept across conversations and restarts, as chat apps keep their profile panel.
+            Act::PanelToggle(Panel::Profile) => {
+                self.settings["profile_panel"] = serde_json::json!(!self.profile_panel_open());
+                crate::platform::system::save_settings(&self.cfg, &self.settings);
+            }
             Act::MenuStatus => {
                 // The status menu opens at the widget that asked (Night Chat's self panel), else at the header's avatar.
                 let at = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor")));
@@ -257,6 +265,7 @@ impl App {
             StateKey::CallActive => StateVal::Bool(self.call_active()),
             StateKey::UiRailWide => StateVal::Bool(self.rail_wide),
             StateKey::UiListHidden => StateVal::Bool(self.list_hidden),
+            StateKey::UiProfilePanel => StateVal::Bool(self.profile_panel_open()),
             StateKey::UnreadCount => StateVal::Num(self.spaces.iter().filter(|s| s.unread).count() as f64),
             StateKey::CallMuted => StateVal::Bool(self.call.muted),
             StateKey::NavCanBack => StateVal::Bool(self.hpos > 0),
@@ -288,13 +297,15 @@ pub(crate) enum StateKey { NavPage, SpaceSelected, SpaceSelectedDirect, SpaceSel
     /// The call's state (`call.state`): incoming, connecting, ringing, connected, reconnecting or ended; none without a call.
     CallState,
     /// The conversation the call belongs to (`call.space`), the call's name (`call.name`), our camera and our share on.
-    CallSpace, CallName, CallCamera, CallSharing }
+    CallSpace, CallName, CallCamera, CallSharing,
+    /// The profile panel beside a 1:1 conversation is open (`ui.profile_panel`; `panel.toggle` with `profile`).
+    UiProfilePanel }
 
 #[allow(dead_code)]
 impl StateKey {
-    pub(crate) const ALL: [StateKey; 16] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
+    pub(crate) const ALL: [StateKey; 17] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
         StateKey::CallActive, StateKey::UiRailWide, StateKey::UiListHidden, StateKey::UnreadCount, StateKey::CallMuted, StateKey::NavCanBack, StateKey::NavCanForward,
-        StateKey::CallState, StateKey::CallSpace, StateKey::CallName, StateKey::CallCamera, StateKey::CallSharing];
+        StateKey::CallState, StateKey::CallSpace, StateKey::CallName, StateKey::CallCamera, StateKey::CallSharing, StateKey::UiProfilePanel];
     pub(crate) fn id(self) -> &'static str {
         match self {
             StateKey::NavPage => "nav.page", StateKey::SpaceSelected => "space.selected", StateKey::SpaceSelectedDirect => "space.selected.direct",
@@ -302,7 +313,7 @@ impl StateKey {
             StateKey::UiListHidden => "ui.list_hidden", StateKey::UnreadCount => "unread.count", StateKey::CallMuted => "call.muted",
             StateKey::NavCanBack => "nav.can_back", StateKey::NavCanForward => "nav.can_forward",
             StateKey::CallState => "call.state", StateKey::CallSpace => "call.space", StateKey::CallName => "call.name",
-            StateKey::CallCamera => "call.camera", StateKey::CallSharing => "call.sharing",
+            StateKey::CallCamera => "call.camera", StateKey::CallSharing => "call.sharing", StateKey::UiProfilePanel => "ui.profile_panel",
         }
     }
     pub(crate) fn parse(s: &str) -> Option<StateKey> { Self::ALL.into_iter().find(|k| k.id() == s) }
@@ -343,7 +354,7 @@ mod tests {
             (Act::SpaceFavorite("s1".into(), true), json!({"space": "s1", "on": true})),
             (Act::CallStart { email: "a@b.c".into(), name: "A".into(), video: true }, json!({"email": "a@b.c", "name": "A", "video": true})),
             (Act::CallHangUp, json!({})), (Act::CallMute, json!({})), (Act::CallVideo, json!({})),
-            (Act::PanelToggle(Panel::List), json!({"panel": "list"})), (Act::List(ListTab::Direct), json!({"tab": "direct"})),
+            (Act::PanelToggle(Panel::List), json!({"panel": "list"})), (Act::PanelToggle(Panel::Profile), json!({"panel": "profile"})), (Act::List(ListTab::Direct), json!({"tab": "direct"})),
             (Act::MenuStatus, json!({})), (Act::SpaceMenu("s1".into()), json!({"space": "s1"})), (Act::ProfileOpen("p".into()), json!({"person": "p"})),
             (Act::OpenDirect("p".into()), json!({"person": "p"})), (Act::CallJoin("s1".into()), json!({"space": "s1"})),
             (Act::SettingsAt(crate::ui::settings::nav::Page::Audio), json!({"page": "audio"})),
