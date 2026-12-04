@@ -313,6 +313,6 @@ fn software_encoder_forces_key_frames() {
     drop(e);
     unsafe { let _ = ::windows::Win32::Media::MediaFoundation::MFShutdown(); }
     assert!(keys.first().is_some_and(|k| k.1), "{keys:?}");
-    assert!(keys.iter().any(|&(i, k)| i >= 10 && i <= 12 && k), "key frame after the request: {keys:?}");
+    assert!(keys.iter().any(|&(i, k)| (10..=12).contains(&i) && k), "key frame after the request: {keys:?}");
     assert_eq!(keys.iter().filter(|k| k.1).count(), 2, "{keys:?}");
 }
