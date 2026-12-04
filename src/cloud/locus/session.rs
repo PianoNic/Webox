@@ -8,6 +8,7 @@ impl Session {
             CallReq::Answer(c) => self.answer(&c),
             CallReq::HangUp => self.hang_up(),
             CallReq::Mute(m) => self.set_mute(m),
+            CallReq::Volume(v) => { if let Some(e) = &self.calls.engine { e.io.set_volume(v); } Ok(()) }
             CallReq::Devices(c) => {
                 if self.calls.cur.is_some() { if let Some(e) = &self.calls.engine { c.apply_smart(&e.io); e.open(&c.input, &c.output)?; e.io.set_volume(c.volume); } }
                 Ok(())

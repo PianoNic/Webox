@@ -230,6 +230,8 @@ fn discord_live_import() {
 /// Icons Webox draws that keep Webox's own (Momentum / Webex) icon in the Discord theme, drawn in the theme's colours like the
 /// Discord ones. Every other icon Webox draws has a Discord icon in the manifest ([`every_icon_webox_draws_is_mapped_or_kept`]).
 const KEPT: &[&str] = &[
+    // The message menu's thread entry: the importer has no Discord thread icon.
+    "reply-list-regular",
     // Illustrations, empty states and pictures in their own colours (not one-colour icons).
     "Callhistory_empty_space", "Contacts_empty_space", "call-192-cobalt-lime", "call-voicemail-192-cobalt-lime", "campfire-gather-192-cobalt-lime",
     "cisco-ai-assistant-color-gradient", "color-sparkle-filled", "color-sparkle-regular", "contacts-320", "desert-open-results-192-cobalt-lime",

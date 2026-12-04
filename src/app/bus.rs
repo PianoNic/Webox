@@ -70,7 +70,7 @@ impl Act {
             Act::ToggleRail => "ui.rail_wide", Act::AddPeople => "space.add_people", Act::LeaveSpace => "space.leave", Act::Reload => "space.reload",
             Act::CopyInfo => "space.copy_info", Act::Composer(_) => "composer.command", Act::SpaceOpen(_) => "space.open",
             Act::SpaceFavorite(..) => "space.favorite", Act::CallStart { .. } => "call.start", Act::CallHangUp => "call.hang_up",
-            Act::CallMute => "call.mute", Act::CallVideo => "call.video", Act::PanelToggle(_) => "panel.toggle",
+            Act::CallMute => "call.mute", Act::CallVideo => "call.video", Act::VoiceMute => "voice.mute", Act::VoiceDeafen => "voice.deafen", Act::PanelToggle(_) => "panel.toggle",
             Act::MenuStatus => "menu.status", Act::MenuAudio(_) => "menu.audio", Act::SpaceMenu(_) => "menu.space", Act::ProfileOpen(_) => "profile.open",
             Act::OpenDirect(_) => "space.open_direct", Act::CallJoin(_) => "call.join", Act::SettingsAt(_) => "settings.open",
             Act::ConvTab(_) => "conv.tab", Act::SpacePins(_) => "space.pins", Act::SpaceFind(_) => "space.find",
@@ -99,6 +99,7 @@ impl Act {
             "space.favorite" => Act::SpaceFavorite(s("space")?.to_string(), b("on")?),
             "call.start" => Act::CallStart { email: s("email")?.to_string(), name: s("name").unwrap_or_default().to_string(), video: b("video").unwrap_or(false) },
             "call.hang_up" => Act::CallHangUp, "call.mute" => Act::CallMute, "call.video" => Act::CallVideo,
+            "voice.mute" => Act::VoiceMute, "voice.deafen" => Act::VoiceDeafen,
             "call.share" => Act::CallShare, "call.popout" => Act::CallPopout,
             "panel.toggle" => Act::PanelToggle(Panel::parse(s("panel")?)?),
             "menu.status" => Act::MenuStatus, "menu.space" => Act::SpaceMenu(s("space")?.to_string()),
@@ -138,7 +139,7 @@ pub(crate) fn theme_tier(id: &str) -> Option<(&'static str, Option<&'static str>
         "shortcuts.toggle", "space.new", "contacts.open", "space.open", "list.tab", "ui.rail_wide", "panel.toggle", "space.copy_info",
         "menu.status", "menu.space", "profile.open", "space.open_direct", "conv.tab", "space.pins", "space.find", "menu.space_settings",
         "composer.tool", "call.popout", "message.new"];
-    const WRITE: [(&str, &str); 8] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
+    const WRITE: [(&str, &str); 10] = [("voice.mute", "write.calls"), ("voice.deafen", "write.calls"), ("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
         ("call.mute", "write.calls"), ("call.video", "write.calls"), ("call.join", "write.calls"), ("call.start_in", "write.calls"), ("call.share", "write.calls")];
     FREE.iter().find(|x| **x == id).map(|x| (*x, None)).or_else(|| WRITE.iter().find(|x| x.0 == id).map(|x| (x.0, Some(x.1))))
 }
@@ -200,6 +201,8 @@ impl App {
             // The call controls do what the call window's buttons do, on the same path (`finish_call_actions`: the offline sample
             // acts on its made-up call only), wherever the button sits: the call window, the inline stage, a theme's panel.
             Act::CallHangUp | Act::CallMute | Act::CallVideo => if let Some(c) = call_control(&a) { self.finish_call_actions(ctx, c, "") },
+            Act::VoiceMute => self.toggle_mic_mute(),
+            Act::VoiceDeafen => self.toggle_deafen(),
             Act::CallShare => self.call_share_pressed(now),
             Act::CallPopout => self.call_popout(),
             Act::PanelToggle(Panel::List) => self.list_hidden = !self.list_hidden,
@@ -276,6 +279,7 @@ impl App {
             StateKey::UiProfilePanel => StateVal::Bool(self.profile_panel_open()),
             StateKey::UnreadCount => StateVal::Num(self.spaces.iter().filter(|s| s.unread).count() as f64),
             StateKey::CallMuted => StateVal::Bool(self.call.muted),
+            StateKey::VoiceDeafened => StateVal::Bool(self.voice().deafened),
             StateKey::NavCanBack => StateVal::Bool(self.hpos > 0),
             StateKey::NavCanForward => StateVal::Bool(self.hpos + 1 < self.history.len()),
             StateKey::CallState => self.call_state_id().map_or(StateVal::None, StateVal::Str),
@@ -307,11 +311,13 @@ pub(crate) enum StateKey { NavPage, SpaceSelected, SpaceSelectedDirect, SpaceSel
     /// The conversation the call belongs to (`call.space`), the call's name (`call.name`), our camera and our share on.
     CallSpace, CallName, CallCamera, CallSharing,
     /// The profile panel beside a 1:1 conversation is open (`ui.profile_panel`; `panel.toggle` with `profile`).
-    UiProfilePanel }
+    UiProfilePanel,
+    /// The speaker output is silenced and the microphone muted (`voice.deafened`; `voice.deafen`).
+    VoiceDeafened }
 
 #[allow(dead_code)]
 impl StateKey {
-    pub(crate) const ALL: [StateKey; 17] = [StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
+    pub(crate) const ALL: [StateKey; 18] = [StateKey::VoiceDeafened, StateKey::NavPage, StateKey::SpaceSelected, StateKey::SpaceSelectedDirect, StateKey::SpaceSelectedClosed,
         StateKey::CallActive, StateKey::UiRailWide, StateKey::UiListHidden, StateKey::UnreadCount, StateKey::CallMuted, StateKey::NavCanBack, StateKey::NavCanForward,
         StateKey::CallState, StateKey::CallSpace, StateKey::CallName, StateKey::CallCamera, StateKey::CallSharing, StateKey::UiProfilePanel];
     pub(crate) fn id(self) -> &'static str {
@@ -322,6 +328,7 @@ impl StateKey {
             StateKey::NavCanBack => "nav.can_back", StateKey::NavCanForward => "nav.can_forward",
             StateKey::CallState => "call.state", StateKey::CallSpace => "call.space", StateKey::CallName => "call.name",
             StateKey::CallCamera => "call.camera", StateKey::CallSharing => "call.sharing", StateKey::UiProfilePanel => "ui.profile_panel",
+            StateKey::VoiceDeafened => "voice.deafened",
         }
     }
     pub(crate) fn parse(s: &str) -> Option<StateKey> { Self::ALL.into_iter().find(|k| k.id() == s) }
@@ -361,7 +368,7 @@ mod tests {
             (Act::ToggleRail, json!({})), (Act::SpaceOpen("s1".into()), json!({"space": "s1"})),
             (Act::SpaceFavorite("s1".into(), true), json!({"space": "s1", "on": true})),
             (Act::CallStart { email: "a@b.c".into(), name: "A".into(), video: true }, json!({"email": "a@b.c", "name": "A", "video": true})),
-            (Act::CallHangUp, json!({})), (Act::CallMute, json!({})), (Act::CallVideo, json!({})),
+            (Act::CallHangUp, json!({})), (Act::CallMute, json!({})), (Act::CallVideo, json!({})), (Act::VoiceMute, json!({})), (Act::VoiceDeafen, json!({})),
             (Act::PanelToggle(Panel::List), json!({"panel": "list"})), (Act::PanelToggle(Panel::Profile), json!({"panel": "profile"})), (Act::List(ListTab::Direct), json!({"tab": "direct"})),
             (Act::MenuStatus, json!({})), (Act::SpaceMenu("s1".into()), json!({"space": "s1"})), (Act::ProfileOpen("p".into()), json!({"person": "p"})),
             (Act::OpenDirect("p".into()), json!({"person": "p"})), (Act::CallJoin("s1".into()), json!({"space": "s1"})),

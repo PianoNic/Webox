@@ -107,14 +107,18 @@ Convert emoticons such as :) or xD to emoji	Emoticons wie :) oder xD in Emojis u
 Convert emoticons to emoji	Emoticons in Emojis umwandeln
 Copy image	Bild kopieren
 Copy message	Nachricht kopieren
+Copy message link	Nachrichtenlink kopieren
 Copy selected messages	Ausgewählte Nachrichten kopieren
+Copy text	Text kopieren
 Couldn't connect automatically	Verbindung konnte nicht automatisch hergestellt werden
 Create team	Team erstellen
+Create thread	Thread erstellen
 Ctrl+F	Strg+F
 Custom sound…	Benutzerdefinierter Ton…
 Customize the interface	Oberfläche anpassen
 Date and time	Datum und Uhrzeit
 Date: DD.MM.YYYY	Datum: TT.MM.JJJJ
+Deafen	Ton aus
 Decrease indent	Einzug verkleinern
 Default Dark, Light	Standard Dunkel, Hell
 Default, Compact	Standard, Kompakt
@@ -155,6 +159,7 @@ Fit to window	An Fenster anpassen
 Floating mini window for a call or meeting	Unverankertes Minifenster für Anruf oder Meeting
 Folder for downloaded files	Ordner für heruntergeladene Dateien
 Food & Drink	Essen & Trinken
+Forward	Weiterleiten
 From repository: %1	Aus Repository: %1
 Hang up	Auflegen
 Headsets and accessories	Headsets und Zubehör
@@ -199,6 +204,7 @@ Loading v%1 …	Lädt v%1 …
 Look for new plugin versions once a day	Einmal am Tag nach neuen Plugin-Versionen suchen
 Looks for a new version on GitHub once a day. Nothing is installed until you agree, and never during a call.	Sucht einmal täglich auf GitHub nach einer neuen Version. Installiert wird erst, wenn Sie zustimmen, und nie während eines Anrufs.
 Make a call or join a meeting	Einen Anruf tätigen oder einem Meeting beitreten
+Mark unread	Als ungelesen markieren
 Markdown disabled	Markdown deaktiviert
 Markdown enabled	Markdown aktiviert
 Meeting link	Meeting-Link
@@ -261,6 +267,7 @@ One or more services are inaccessible	Mindestens ein Dienst ist nicht verfügbar
 Only add repositories you trust: they can deliver any code.	Fügen Sie nur Repositories hinzu, denen Sie vertrauen: Sie können beliebigen Code ausliefern.
 Only play GIFs while Webox is the active window	GIFs nur abspielen, wenn Webox das aktive Fenster ist
 only play while Webox is the active window	nur abspielen, wenn Webox das aktive Fenster ist
+Only visible to you	Nur für Sie sichtbar
 Open meeting links from Chrome, Chromium, Edge and Firefox here	Meeting-Links aus Chrome, Chromium, Edge und Firefox hier öffnen
 Open meeting links from Chrome, Edge and Firefox here	Meeting-Links aus Chrome, Edge und Firefox hier öffnen
 Open plugin folder	Plugin-Ordner öffnen
@@ -420,6 +427,7 @@ Turn on Markdown	Markdown einschalten
 Turn on the calling dock	Anruf-Dock aktivieren
 Twemoji © Twitter, Inc. and other contributors (jdecked/twemoji)	Twemoji © Twitter, Inc. und weitere Mitwirkende (jdecked/twemoji)
 Typing writes into the message box automatically	Beim Tippen automatisch ins Nachrichtenfeld schreiben
+Undeafen	Ton an
 unknown	unbekannt
 Update failed	Update fehlgeschlagen
 Update to v%1	Aktualisieren auf v%1

@@ -418,12 +418,11 @@ impl App {
     pub(crate) fn join_space_meeting(&mut self, space: &Space, now: f64) {
         if space.direct { return; }
         if self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none()) { self.toast(tr("A call is already in progress."), now); return; }
-        let choice = self.choice();
         if self.client.is_none() { self.toast(tr("Not connected"), now); return; }
+        let choice = self.call_choice(); // joined muted / deafened when so
         self.prime_video(false); // the space meeting starts with the camera off; the video button turns it on
         let Some(c) = &self.client else { return };
         c.req(Req::Call(crate::cloud::locus::CallReq::JoinSpace(space.id.clone(), choice)));
-        self.call.muted = false;
         self.call.space = Some(space.id.clone());
         self.call.cur = Some(super::call::Shown { state: crate::cloud::locus::CallState::Connecting, name: space.title.clone(), email: String::new(), since: now, confirmed: false, ended_at: None });
     }

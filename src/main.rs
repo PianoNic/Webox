@@ -116,6 +116,8 @@ enum Act {
     /// Calls a person (`call.start`), with the camera on when `video`.
     CallStart { email: String, name: String, video: bool },
     CallHangUp, CallMute, CallVideo,
+    /// The microphone and the speaker output, with or without a call (`voice.mute`, `voice.deafen`; ui/call/voice.rs).
+    VoiceMute, VoiceDeafen,
     /// The call's share button: the picker, or our share stops (`call.share`).
     CallShare,
     /// Shows an inline call (WebCord) in the call window; closing that window brings it back inline (`call.popout`).

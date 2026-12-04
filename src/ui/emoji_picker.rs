@@ -61,6 +61,16 @@ fn toned(ch: &str, tone: usize) -> Option<String> {
     icons::emoji_exists(&s).then_some(s)
 }
 
+/// [`App::recent_reactions`] from the recents list: each emoji once, the defaults after the recents.
+pub(crate) fn quick_reactions(recents: &[String], n: usize) -> Vec<String> {
+    let mut v: Vec<String> = Vec::with_capacity(n);
+    for e in recents.iter().map(String::as_str).chain(["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F525}"]) {
+        if v.len() == n { break }
+        if !v.iter().any(|x| x == e) { v.push(e.to_string()); }
+    }
+    v
+}
+
 impl App {
     /// Whether the emoji picker is open.
     pub(crate) fn emoji_picker_open(&self, ctx: &egui::Context) -> bool { ctx.data(|d| d.get_temp::<bool>(egui::Id::new("emoji-open"))).unwrap_or(false) }
@@ -76,6 +86,10 @@ impl App {
     fn emoji_recents(&self) -> Vec<String> {
         self.settings["emoji_recents"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
     }
+
+    /// The `n` emoji for quick reactions (the message menu's top row, the hover toolbar): the most recently used ones (the
+    /// picker's "Recently used", newest first), filled up with 👍 ❤️ 😂 🔥.
+    pub(crate) fn recent_reactions(&self, n: usize) -> Vec<String> { quick_reactions(&self.emoji_recents(), n) }
 
     fn emoji_record(&mut self, ch: &str) {
         let mut r = self.emoji_recents();

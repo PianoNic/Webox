@@ -133,7 +133,7 @@ impl App {
                 if let Some(c) = &mut self.call.cur { c.state = CallState::Connected; }
                 if self.answer_with_video() { self.call.video.wanted = true; super::super::call::video::show_sample(); }
             }
-            if a.mute { self.call.muted = !self.call.muted; }
+            if a.mute { self.toggle_mic_mute(); }
             if a.video { self.toggle_video(); }
             return;
         }

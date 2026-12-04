@@ -36,6 +36,8 @@ impl App {
         };
         // One-time key fixes (ui/settings); offline sample / screenshot runs change them in memory only.
         if ui::settings::migrate(&mut app.settings, ui::chrome::now_ms()) && !a.sample && app.shot.is_none() { system::save_settings(&app.cfg, &app.settings); }
+        // The microphone as last left (muted / deafened survive restarts; ui/call/voice.rs).
+        app.call.muted = ui::call::voice::Voice::load(&app.settings).muted;
         // Sample: the Calling tab was "last seen" an hour ago, so the made-up missed call of 25 minutes ago shows the rail badge.
         if a.sample { app.settings[ui::settings::CALLS_SEEN_MS] = json!(ui::chrome::now_ms() - 3_600_000); }
         // Crash, error and log reports (Settings > Development); never from sample / screenshot runs.
@@ -360,7 +362,7 @@ impl App {
             Act::Composer(id) => self.sc.composer_events.push(id),
             Act::CopyInfo => if let Some(s) = self.spaces.iter().find(|s| Some(&s.id) == self.selected.as_ref()) { ctx.copy_text(format!("{} ({})", s.title, s.id)) },
             // Guarded actions run in `bus::App::run`.
-            Act::SpaceOpen(_) | Act::SpaceFavorite(..) | Act::CallStart { .. } | Act::CallHangUp | Act::CallMute | Act::CallVideo | Act::PanelToggle(_)
+            Act::SpaceOpen(_) | Act::SpaceFavorite(..) | Act::CallStart { .. } | Act::CallHangUp | Act::CallMute | Act::CallVideo | Act::VoiceMute | Act::VoiceDeafen | Act::PanelToggle(_)
             | Act::MenuStatus | Act::MenuAudio(_) | Act::SpaceMenu(_) | Act::ProfileOpen(_) | Act::OpenDirect(_) | Act::CallJoin(_) | Act::SettingsAt(_)
             | Act::ConvTab(_) | Act::SpacePins(_) | Act::SpaceFind(_) | Act::SpaceSettingsMenu(_) | Act::CallIn { .. } | Act::ComposerTool(_) | Act::CallShare | Act::CallPopout => {}
         }

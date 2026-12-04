@@ -105,9 +105,31 @@ mod tests {
         crate::ui::look::set(crate::ui::look::Look { popups_flat: true, ..Default::default() });
         assert_eq!((entry_h(&item, flat()), entry_h(&two, flat()), entry_h(&Entry::Sep, flat())), (32.0, 44.0, 9.0));
         let p = pal(&t);
-        assert_eq!((p.bg, p.hover, p.hover_text, p.danger_hover), (t.c(C::MenuBackground), t.accent, Color32::WHITE, t.c(C::MenuDangerHover)));
+        // A subtle hover (not the accent), the text keeps its colour.
+        assert_eq!((p.bg, p.hover, p.hover_text, p.danger_hover), (t.c(C::MenuBackground), t.c(C::MenuHover), t.text1, t.c(C::MenuDangerHover)));
+        assert_ne!(p.hover, t.accent);
+        assert!(p.hover.a() < 80, "a translucent fill");
         crate::ui::look::set(crate::ui::look::Look::default());
         assert_eq!((entry_h(&item, flat()), pal(&t).bg), webex, "the Webex menus are unchanged");
+    }
+
+    #[test]
+    fn unavailable_rows_are_left_out_with_their_separators() {
+        let rows = vec![
+            Item::new("add", "Add to contacts").disabled().entry(),
+            Entry::Sep,
+            Item::new("copy", "Copy").entry(),
+            Item::new("win", "Open in new window").disabled().entry(),
+            Entry::Sep,
+            Entry::Title("Sections".into()),
+            Item::new("move", "Move to section").disabled().entry(),
+            Entry::Sep,
+            Item::new("dev", "Old mic").disabled().radio(true).entry(),
+            Entry::Sep,
+        ];
+        let ids: Vec<String> = available(&rows).iter().map(|e| match e { Entry::Item(i) => i.id.clone(), Entry::Sep => "-".into(), Entry::Title(s) => s.clone(), _ => "?".into() }).collect();
+        // No leading separator, the empty section's title and its doubled separator gone, the chosen unplugged device kept.
+        assert_eq!(ids, ["copy", "-", "dev"]);
     }
 
     #[test]
@@ -117,7 +139,7 @@ mod tests {
         crate::ui::look::set(crate::ui::look::Look { popups_flat: true, ..Default::default() });
         let f = popover_frame(&t, 8).unwrap();
         assert_eq!(f.fill, t.c(C::MenuBackground));
-        assert_eq!(f.corner_radius, egui::CornerRadius::same(4));
+        assert_eq!(f.corner_radius, egui::CornerRadius::same(8));
         let mut s = egui::Style::default();
         tooltip_style(&mut s, &t);
         assert_eq!((s.visuals.window_fill, s.visuals.window_stroke), (t.c(C::TooltipBackground), Stroke::NONE));

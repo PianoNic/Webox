@@ -215,6 +215,7 @@ impl App {
             // The avatar menu's header card (never in the tray menu): its name as a disabled row.
             ui::menu::Entry::Profile(p) => tray::MenuRow { label: p.name.clone(), enabled: false, sep: false },
             ui::menu::Entry::Slider { label, .. } => tray::MenuRow { label: label.clone(), enabled: false, sep: false },
+            ui::menu::Entry::Reactions(_) => tray::MenuRow { label: String::new(), enabled: false, sep: true },
         }).collect();
         #[cfg(target_os = "linux")]
         if self.notify.tray.is_none() { self.notify.tray = tray::Tray::ready(); }

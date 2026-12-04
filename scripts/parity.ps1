@@ -149,6 +149,14 @@ $Scenes = [ordered]@{
     'night_chat_tooltip'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '342,683' }
     'discord_tooltip'           = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_POINTER = '342,683' }
     'night_chat_dropdown'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'dropdown' }
+    # The self panel muted and deafened (red slashed icons), and the title bar's window buttons hovered at 100 and 150 %.
+    # The message menu of an own message (quick reactions, Discord's groups, Delete in red).
+    'discord_msg_menu_own'      = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CTX = '2' }
+    'night_chat_msg_menu_own'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CTX = '2' }
+    'discord_muted'             = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_VOICE = 'muted' }
+    'night_chat_deafened'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_VOICE = 'deafened' }
+    'discord_titlebar_hover'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_POINTER = '1131,16' }
+    'night_chat_titlebar_150'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_ZOOM = '1.5'; WEBOX_SHOT_POINTER = '731,10' }
     # The self panel across the server bar and the list (cover picture behind it), its microphone menu with the device list,
     # and its speaker menu with the volume.
     'discord_self_panel'        = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2' }

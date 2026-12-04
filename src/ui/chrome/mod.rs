@@ -108,9 +108,15 @@ fn control_cell(header: Rect, win: Rect, i: f32) -> (Rect, egui::Pos2) {
 }
 
 /// The window controls (close, maximise, minimise) in the cells `wc(1.0)`, `wc(2.0)`, `wc(3.0)`: each a cell and its glyph
-/// centre. They live in an Area above the resize strips (Background panels), so their clicks don't resize.
-fn window_controls(ctx: &egui::Context, t: &Th, wc: &dyn Fn(f32) -> (Rect, egui::Pos2)) {
+/// centre. They live in an Area above the resize strips (Background panels), so their clicks don't resize. `title`: the
+/// title bar's controls (Windows' look: three 10 pt glyphs of one size on the cell's centre, snapped to the pixel grid so
+/// their 1 px lines stay sharp at any scaling); else the Webex header's.
+fn window_controls(ctx: &egui::Context, t: &Th, title: bool, wc: &dyn Fn(f32) -> (Rect, egui::Pos2)) {
+    let ppp = ctx.pixels_per_point();
+    let snap = |c: egui::Pos2| if title { pos2(pixel_centre(c.x, ppp), pixel_centre(c.y, ppp)) } else { c };
+    let (half, max_side, max_dy) = if title { (5.0, 10.0, 0.0) } else { (4.4, 11.2, -1.2) };
     let btn = |id: &str, (rect, c): (Rect, egui::Pos2), hover: Color32, glyph: &dyn Fn(&egui::Painter, egui::Pos2, bool)| {
+        let c = snap(c);
         egui::Area::new(egui::Id::new(id)).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false).show(ctx, |ui| {
             let (r, resp) = ui.allocate_exact_size(rect.size(), Sense::click());
             if resp.hovered() { ui.painter().rect_filled(r, 0.0, hover); }
@@ -120,32 +126,37 @@ fn window_controls(ctx: &egui::Context, t: &Th, wc: &dyn Fn(f32) -> (Rect, egui:
     };
     let (mm_hover, mm_glyph) = (t.at(tok!("globalHeader-maxMinButton-background:hovered")), t.at(tok!("globalHeader-maxMinButton-text")));
     if btn("win-close", wc(1.0), t.at(tok!("globalHeader-closeButton-background:hovered")), &|p, c, hov| {
-        let d = 4.4;
+        let d = half;
         let g = if hov { t.at(tok!("globalHeader-closeButton-text:hovered")) } else { t.at(tok!("globalHeader-closeButton-text")) };
         p.line_segment([c - Vec2::new(d, d), c + Vec2::new(d, d)], Stroke::new(1.0_f32, g));
         p.line_segment([c + Vec2::new(-d, d), c + Vec2::new(d, -d)], Stroke::new(1.0_f32, g));
     }) { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
     if btn("win-max", wc(2.0), mm_hover, &|p, c, _| {
-        p.rect_stroke(Rect::from_center_size(c - Vec2::new(0.0, 1.2), Vec2::splat(11.2)), 1.0, Stroke::new(1.0_f32, mm_glyph), egui::StrokeKind::Inside);
+        p.rect_stroke(Rect::from_center_size(c + Vec2::new(0.0, max_dy), Vec2::splat(max_side)), 1.0, Stroke::new(1.0_f32, mm_glyph), egui::StrokeKind::Inside);
     }) {
         let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
     }
     if btn("win-min", wc(3.0), mm_hover, &|p, c, _| {
-        p.line_segment([c - Vec2::new(5.6, 0.0), c + Vec2::new(5.6, 0.0)], Stroke::new(1.0_f32, mm_glyph));
+        p.line_segment([c - Vec2::new(max_side / 2.0, 0.0), c + Vec2::new(max_side / 2.0, 0.0)], Stroke::new(1.0_f32, mm_glyph));
     }) { ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
 }
 
-/// The title bar's window control `i` (1 = close, 2 = maximise, 3 = minimise): square cells as high as the bar from its right
-/// edge, stretched up to the window's top edge (the close cell also to its right edge), the glyph in the middle.
+/// The title bar's window control `i` (1 = close, 2 = maximise, 3 = minimise): Windows' 46 pt wide cells from the bar's
+/// right edge, stretched up to the window's top edge (the close cell also to its right edge), all three the same height,
+/// the glyph in the middle of what the cell fills when hovered.
 fn title_cell(bar: Rect, win: Rect, i: f32) -> (Rect, egui::Pos2) {
-    let w = bar.height().max(28.0) + 8.0;
-    let mut r = Rect::from_min_size(pos2(bar.right() - w * i, bar.top()), Vec2::new(w, bar.height()));
-    let c = r.center();
+    let mut r = Rect::from_min_size(pos2(bar.right() - TITLE_CELL_W * i, bar.top()), Vec2::new(TITLE_CELL_W, bar.height()));
     r.min.y = win.top();
+    let c = pos2(r.center().x, r.center().y);
     if i == 1.0 { r.max.x = win.right(); }
     (r, c)
 }
+/// The width of a title bar window control (Windows' caption buttons).
+const TITLE_CELL_W: f32 = 46.0;
+
+/// The centre of the physical pixel `v` (points) falls in at `ppp` pixels per point: a 1 px line there is sharp.
+fn pixel_centre(v: f32, ppp: f32) -> f32 { ((v * ppp).floor() + 0.5) / ppp }
 
 /// The list row's draft icon: shown when the row has a draft and is not the selected conversation. An unread row keeps
 /// its unread mark instead. A whitespace-only text counts as no draft (like the disabled send button).
@@ -185,6 +196,26 @@ mod control_cell_tests {
         // Maximised: no strips, the cells end at the window edge.
         let (close, _) = control_cell(win.with_max_y(header_h()), win, 1.0);
         assert_eq!((close.top(), close.right()), (0.0, 1000.0));
+    }
+
+    #[test]
+    fn title_bar_controls_are_alike_and_centred() {
+        // A 32 pt title bar under a 6 pt resize strip: three 46 pt cells, the same height, each glyph on its cell's middle.
+        let win = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(1000.0, 700.0));
+        let bar = Rect::from_min_max(pos2(6.0, 6.0), pos2(994.0, 38.0));
+        let cells: Vec<_> = [1.0, 2.0, 3.0].iter().map(|&i| title_cell(bar, win, i)).collect();
+        for (r, c) in &cells {
+            assert_eq!((r.top(), r.bottom()), (0.0, 38.0));
+            assert_eq!(c.y, r.center().y, "the glyph sits in the middle of the filled cell");
+        }
+        assert_eq!(cells[1].0.width(), 46.0);
+        assert_eq!(cells[0].0.right(), 1000.0); // the close cell reaches the corner
+        assert_eq!(cells[1].1.y, cells[0].1.y);
+        // Snapped to a pixel centre at 100, 125 and 150 % (a sharp 1 px line), never more than half a pixel away.
+        for ppp in [1.0, 1.25, 1.5] {
+            let y = pixel_centre(19.0, ppp);
+            assert!(((y * ppp).fract() - 0.5).abs() < 1e-4 && (y - 19.0).abs() <= 0.5 / ppp + 1e-4, "{ppp}");
+        }
     }
 }
 
@@ -346,7 +377,7 @@ impl App {
             // the window's outer edge (all three to the top, the close button also to the right, so the corner pixel closes the
             // window as on Windows). They live in an Area above the strips (Background panels), so those clicks don't resize.
             let win = ctx.screen_rect();
-            window_controls(ctx, t, &|i| control_cell(full, win, i));
+            window_controls(ctx, t, false, &|i| control_cell(full, win, i));
 
             // "Connect to a device" with its device icon (label elided when narrow, icon only at the narrowest, the label
             // then as tooltip), then the AI assistant.
@@ -402,7 +433,7 @@ impl App {
                 }
             }
             let font = FontId::new(14.0, egui::FontFamily::Name("semibold".into()));
-            let room = (full.width() - 2.0 * 3.0 * (full.height() + 8.0)).max(40.0);
+            let room = (full.width() - 2.0 * 3.0 * TITLE_CELL_W).max(40.0);
             let g = ui.painter().layout_no_wrap(title.clone(), font.clone(), t.text2);
             let w = g.size().x.min(room);
             fit_text(ui.painter(), full.center().x - w / 2.0, full.center().y, &title, font, t.text2, room);
@@ -413,7 +444,7 @@ impl App {
             // its self panel).
             let win = ctx.screen_rect();
             self.profile_menu(ctx, t, Rect::from_min_size(pos2(win.left() + 80.0, win.bottom() - 64.0), Vec2::splat(32.0)), now);
-            window_controls(ctx, t, &|i| title_cell(full, win, i));
+            window_controls(ctx, t, true, &|i| title_cell(full, win, i));
         });
     }
 
