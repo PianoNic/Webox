@@ -90,6 +90,9 @@ jobs:
           (cd ../base && cargo build --locked -p webox -p collabhost_pride_theme --target-dir "$GITHUB_WORKSPACE/target")
           mkdir -p ../bin-base ../bin-head
           cp target/debug/webox target/debug/libcollabhost_pride_theme.so ../bin-base/
+          # Both checkouts give the workspace crates the same artifact hash, and the pull request's files are older than the
+          # base's fresh build, so cargo would call the base binary up to date and the comparison would be base against base.
+          git ls-files -z '*.rs' '*.json' '*.toml' '*.tsv' | xargs -0 touch
           cargo build --locked -p webox -p collabhost_pride_theme
           cp target/debug/webox target/debug/libcollabhost_pride_theme.so ../bin-head/
 
