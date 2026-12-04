@@ -1322,7 +1322,7 @@ plan with them (docs/theming-engine.md, decision 7); they may still change until
 | `space.favorite_toggle`, `space.add_people`, `space.leave`, `space.reload`, `space.copy_info` | | act on the selected space |
 | `list.tab` | `tab`: `all` / `direct` / `spaces` / `public` | |
 | `ui.rail_wide` | | toggles the labelled rail |
-| `panel.toggle` | `panel`: `list` | |
+| `panel.toggle` | `panel`: `list` / `profile` (the profile panel beside a 1:1 conversation, `conversation` variant `profile_panel: side`) | |
 | `call.start` | `email`, `name`?, `video`? | no call in progress; `locus::call_allowed`; connected |
 | `call.hang_up`, `call.mute`, `call.video` | | a call is in progress; does what the call window's button does |
 | `call.share` | | a call is in progress; the share picker, or our share stops (the call window's share button) |
@@ -1355,6 +1355,7 @@ State keys (read-only):
 | `call.camera`, `call.sharing` | bool: my camera is on; my screen share runs or is starting |
 | `nav.can_back`, `nav.can_forward` | bool: `nav.back` / `nav.forward` has somewhere to go |
 | `ui.rail_wide`, `ui.list_hidden` | bool |
+| `ui.profile_panel` | bool: the profile panel beside a 1:1 conversation is open (shown where the layout has one) |
 | `unread.count` | number of unread spaces |
 | `window.width_class` | `narrow` (< 720 pt), `medium` (< 1100 pt), `wide`; layout conditions only |
 
@@ -1457,8 +1458,17 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   40 pt rows with a 24 pt avatar and its presence dot, the name at the left and the e-mail address muted at the right, the
   selected row a rounded fill; the all-mention comes after the people of the space, behind a thin line, and reads
   `@everyone` with "Notify everyone in this space"; typing `@every` or `@all` finds it, and it is sent as Webex's @all).
-- Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below). Values: `conversation.width.min`,
-  `icon_button.size`, `icon_button.icon`, `icon_button.gap`.
+  `profile_panel`: `none`, `side` (in a 1:1 conversation that is not closed, a 340 pt card floating at the right (corner
+  radius 8, a 1 pt border and a soft shadow, 8 pt from the window's edge, the header, the bottom and the messages), while
+  `ui.profile_panel` is on; `panel.toggle` with `profile`
+  opens and closes it, and it stays open across conversations and restarts. The messages and composer narrow beside it; a
+  conversation narrower than 756 pt does not show it. From the top: a 120 pt banner (the person's cover, else a colour from
+  their picture's average colour), round "More" (Show full profile, Copy email) and "Call" buttons on it, the 80 pt picture
+  overlapping the banner with its presence dot, the name, e-mail and status line, a card with the directory details Webex
+  gives (job title, department, member since; each left out when Webex has none) and a full-width "Show full profile"
+  button that opens the contact card. Colours `profile_panel.*`).
+- Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below), `profile_panel`. Values:
+  `conversation.width.min`, `icon_button.size`, `icon_button.icon`, `icon_button.gap`.
 
 #### `chat_header@1` (part of `conversation`, at least 420 × 60 pt)
 

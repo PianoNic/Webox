@@ -237,6 +237,14 @@ registry! {
     PopoutCardHover = "popout.card.background:hovered" => Def::LightDark(0xE6E7EA, 0x303036),
     /// The profile card's banner when there is no cover picture.
     ProfileCardBanner = "profile_card.banner" => Def::LightDark(0xC9CBD1, 0x3B3C44),
+    /// The profile panel beside a 1:1 conversation (`conversation` variant `profile_panel: side`): its surface, the card with
+    /// the details, the round buttons on the banner (white glyphs) and the full-width button at the bottom.
+    ProfilePanel = "profile_panel.background" => Def::Role(r_card),
+    ProfilePanelCard = "profile_panel.card.background" => Def::Role(r_conv),
+    ProfilePanelBannerButton = "profile_panel.banner_button.background" => Def::Alpha(0x000000, 0.45),
+    ProfilePanelBannerButtonHover = "profile_panel.banner_button.background:hovered" => Def::Alpha(0x000000, 0.65),
+    ProfilePanelButton = "profile_panel.button.background" => Def::Role(r_pill),
+    ProfilePanelButtonHover = "profile_panel.button.background:hovered" => Def::Role(r_selected),
     /// The settings layer (`settings_page` variant `frame: overlay`): the sidebar region and the content region.
     SettingsSidebar = "settings.sidebar.background" => Def::Role(r_card),
     SettingsContent = "settings.content.background" => Def::Role(r_conv),

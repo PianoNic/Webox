@@ -164,6 +164,10 @@ pub struct Reaction { pub name: String, pub count: u32, pub mine: Option<String>
 pub struct Reactor { pub id: String, pub published: String, pub name: String, pub email: String }
 #[derive(Clone, Debug, Default)]
 pub struct Person { pub id: String, pub name: String, pub email: String, pub status: String }
+/// What Webex's people directory has about someone beyond name and e-mail (`Req::PersonInfo`): job title, department and when
+/// the account was created (Unix ms). Empty / 0: Webex did not say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PersonInfo { pub title: String, pub department: String, pub created_ms: i64 }
 #[derive(Clone, Debug, Default)]
 pub struct Team {
     pub id: String, pub name: String,
@@ -249,6 +253,8 @@ pub enum Req {
     Schedule(meetcall::ScheduleReq),
     /// Read the user's personal-room link ("Meeting starten").
     PersonalRoom,
+    /// Read a person's directory details (`GET webexapis.com/v1/people`) for the profile panel: by uuid, else by e-mail.
+    PersonInfo { id: String, email: String },
     // Every further space / people / team action (see cloud/spaces_ext/); WRITE ops only on the user's click.
     SpaceOp(spaces_ext::SpaceOp),
     /// The sign-in was renewed: the running session takes the new bearer in place (requests and the next
@@ -258,6 +264,8 @@ pub enum Req {
     /// I am typing in this space (the UI sends at most one per 5 s, see cloud/typing.rs). WRITE, the user's own typing.
     Typing(String),
 }
+// A message through the channel, moved once: the big variants are not worth a box each.
+#[allow(clippy::large_enum_variant)]
 pub enum Resp {
     Status(String), Device(String), Me(Person), Spaces(Vec<Space>), Teams(Vec<Team>), People(Vec<Person>),
     Messages(String, Vec<Message>), /** the first page of a space could not be loaded (the list shows its retry item) */ MessagesFailed(String), Incoming(String, Message), Meetings(Vec<Meeting>), Error(String),
@@ -318,6 +326,8 @@ pub enum Resp {
     /// Scheduling result: the join link, or the server's reason.
     Scheduled(Result<String, String>),
     PersonalRoom(Result<String, String>),
+    /// A person's directory details (`Req::PersonInfo`), keyed by the id and lower-case e-mail asked for.
+    PersonInfo(Vec<String>, PersonInfo),
     // Notification settings / moderators / team facts / full people list / team spaces (cloud/spaces_ext/).
     SpaceEvent(spaces_ext::SpaceEvent),
     /// One live change of the space list (cloud/live_list/ → app/live_list.rs).

@@ -135,6 +135,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 Job::Ui(Req::Calendar) => s.calendar(),
                 Job::Ui(Req::Schedule(r)) => s.schedule(&r),
                 Job::Ui(Req::PersonalRoom) => s.personal_room(),
+                Job::Ui(Req::PersonInfo { id, email }) => s.person_info(&id, &email),
                 Job::Ui(Req::SpaceOp(op)) => s.space_op(op),
             };
             // background failures only reach the debug log; the user's own actions get a short message (report.rs)

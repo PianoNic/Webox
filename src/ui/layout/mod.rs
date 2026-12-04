@@ -99,8 +99,10 @@ const SPECS: [Spec; 13] = [
             ("call", &["window", "inline"]),
             // The composer's @mention popup: Webex's list (70 pt rows, name over e-mail), or compact rows over the whole
             // message box, with the all-mention shown as "@everyone" (ui/mention_popup.rs).
-            ("mentions", &["list", "compact"])],
-        parts: &["chat_header", "space_tabs", "message_list", "composer"] },
+            ("mentions", &["list", "compact"]),
+            // A 1:1 conversation's profile beside the messages, below the header, while `panel.toggle` `profile` has it open.
+            ("profile_panel", &["none", "side"])],
+        parts: &["chat_header", "space_tabs", "message_list", "composer", "profile_panel"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
         slots: &[], variants: &[("style", &["tree", "groups"]), ("icons", &["none", "leading"])], parts: &["row", "header", "search"] },
     // `frame: overlay` draws Settings as a layer over the whole window below the header (such a layout leaves the rail out of

@@ -48,7 +48,7 @@ impl App {
             Resp::Meetings(_) | Resp::Calendar(_) => Marks::of(&[Meeting]),
             Resp::Messages(id, _) | Resp::OlderMessages(id, ..) | Resp::Incoming(id, _) | Resp::ReadMarks(id, _) => msgs(id),
             Resp::Flagged(space, ..) => msgs(space),
-            Resp::Flags(_) => { let mut m = Marks::default(); m.all_messages = true; m }
+            Resp::Flags(_) => Marks { all_messages: true, ..Default::default() },
             Resp::Error(_) | Resp::Call(_) | Resp::CallShare(_) | Resp::RemoteShare(_) | Resp::CallVideo(_) | Resp::CallMute(_) | Resp::CallRoster(_) | Resp::CallReconnecting(_) =>
                 Marks::of(&[Call, App, Person, Presence]),
             Resp::Avatars(_) | Resp::Covers(_) | Resp::SpaceAvatars(_) | Resp::SpaceCovers(_) => Marks::of(&[Person, Space]),
@@ -59,7 +59,7 @@ impl App {
             Resp::SpaceEvent(_) => Marks::of(&[Space, Team, Person, Presence]),
             Resp::Typing { space, .. } => { let _ = space; Marks::of(&[Space]) }
             Resp::Cover(_) => Marks::of(&[Person]),
-            Resp::Found(..) | Resp::MessagesFailed(_) | Resp::Scheduled(_) | Resp::PersonalRoom(_) => Marks::default(),
+            Resp::Found(..) | Resp::MessagesFailed(_) | Resp::Scheduled(_) | Resp::PersonalRoom(_) | Resp::PersonInfo(..) => Marks::default(),
         }
     }
 
