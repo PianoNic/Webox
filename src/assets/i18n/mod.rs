@@ -212,6 +212,12 @@ pub fn lookup(context: &str, source: &str) -> Option<&'static str> {
     let s = state().read().unwrap();
     s.catalog.and_then(|c| c.get(context, source)).or_else(|| overlay::get(s.code, source))
 }
+/// [`lookup_any`] in language `code` without switching the active language (tests that measure translated text while
+/// other tests run alongside).
+#[cfg(test)]
+pub fn lookup_any_in(code: &str, source: &str) -> Option<&'static str> {
+    catalog_for(code).and_then(|c| c.get("QObject", source)).or_else(|| overlay::get(code, source))
+}
 /// Like [`lookup`] with the `QObject`/any-context fallback only (no context given).
 pub fn lookup_any(source: &str) -> Option<&'static str> {
     lookup("QObject", source)

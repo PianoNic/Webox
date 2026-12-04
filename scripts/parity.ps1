@@ -106,6 +106,15 @@ $Scenes = [ordered]@{
     'night_chat_set_plugins'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'plugins' }
     'night_chat_set_search'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general'; WEBOX_SHOT_SETTINGS_SEARCH = 'theme' }
     'night_chat_set_wide'          = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'accessibility'; WEBOX_SHOT_SIZE = '1920x1080' }
+    # The settings layer's width: navigation at the left edge and the page right after it (narrow and ordinary windows),
+    # moving towards the middle only on very wide ones; the German labels and search hint fit the navigation.
+    'night_chat_set_narrow'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general'; WEBOX_SHOT_SIZE = '1000x700' }
+    'night_chat_set_ultrawide'     = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general'; WEBOX_SHOT_SIZE = '2560x1080' }
+    'night_chat_set_german'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'share'; WEBOX_LANG = 'de' }
+    'discord_set_general'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'general' }
+    'discord_set_narrow'           = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'appearance'; WEBOX_SHOT_SIZE = '1000x700' }
+    'discord_set_wide'             = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'accessibility'; WEBOX_SHOT_SIZE = '1920x1080' }
+    'discord_set_german'           = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'shortcuts'; WEBOX_LANG = 'de' }
     # Customize the interface: rows of bare check boxes beside the tabs' icons, in both chat themes.
     'night_chat_set_customize'     = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'customize' }
     'discord_set_customize'        = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'customize' }
