@@ -542,7 +542,7 @@ impl Media {
             m.register_codec(RTCRtpCodecParameters { capability: opus_cap(), payload_type: AUDIO_PT, ..Default::default() }, RTPCodecType::Audio).map_err(|e| e.to_string())?;
         }
         let registry = register_default_interceptors(Registry::new(), &mut m).map_err(|e| e.to_string())?;
-        let dtls = Arc::new(super::ice_socket::DtlsCount::default());
+        let dtls = Arc::new(super::ice_socket::DtlsCount::new(role.name()));
         let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(settings(net, dtls.clone())?).build();
         let ice_servers = turn.filter(|t| !t.url.is_empty()).map(|t| vec![RTCIceServer { urls: vec![t.url], username: t.username, credential: t.password, ..Default::default() }]).unwrap_or_default();
         let pc = Arc::new(api.new_peer_connection(RTCConfiguration { ice_servers, ..Default::default() }).await.map_err(|e| e.to_string())?);

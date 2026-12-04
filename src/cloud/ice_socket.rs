@@ -21,12 +21,23 @@ pub struct IceSocket { sock: tokio::net::UdpSocket, errs: Errs, dtls: Arc<DtlsCo
 
 /// DTLS records (first byte 20..=63, RFC 7983) sent to / received from each remote port of one connection's socket: shows a
 /// handshake that stalls, and which of the server's ports it went to.
+/// Each DTLS datagram of the first `RECORD_LOG` after the first one is also described in the call log (`records`),
+/// named `name` (the line).
 #[derive(Debug, Default)]
-pub struct DtlsCount(std::sync::Mutex<Vec<(u16, u32, u32)>>);
+pub struct DtlsCount(std::sync::Mutex<Vec<(u16, u32, u32)>>, pub &'static str, std::sync::OnceLock<std::time::Instant>);
+
+/// How long a connection's DTLS datagrams are described in the call log: the handshake, and its retransmissions.
+const RECORD_LOG: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl DtlsCount {
+    pub fn new(name: &'static str) -> DtlsCount { DtlsCount(Default::default(), name, Default::default()) }
+
     fn add(&self, b: &[u8], port: u16, out: bool) {
         if !b.first().is_some_and(|x| (20..=63).contains(x)) { return; }
+        let t0 = *self.2.get_or_init(std::time::Instant::now);
+        if !self.1.is_empty() && t0.elapsed() < RECORD_LOG {
+            super::dbg_conn(&format!("call: {} dtls {} :{port} at {} ms: {}", self.1, if out { "out" } else { "in" }, t0.elapsed().as_millis(), records(b)));
+        }
         let Ok(mut v) = self.0.lock() else { return };
         let e = match v.iter_mut().position(|e| e.0 == port) { Some(i) => &mut v[i], None => { if v.len() >= 8 { return; } v.push((port, 0, 0)); v.last_mut().unwrap() } };
         if out { e.1 += 1 } else { e.2 += 1 }
@@ -89,6 +100,61 @@ impl IceSocket {
     }
 }
 
+/// The DTLS records of a datagram for the call log, without key material or certificate contents: per record its content
+/// type, epoch, sequence number and length; for a plaintext handshake record the message type, message_seq and fragment
+/// (offset+length/total); a ServerHello's cipher suite and extension types; a CertificateRequest's certificate types and
+/// signature algorithms; a plaintext alert's level and description. e.g. `[hs ServerHello m0 0+70/70 e0 r0 suite c02b ext ff01,b,17]`.
+pub fn records(mut b: &[u8]) -> String {
+    let mut out = vec![];
+    while b.len() >= 13 {
+        let (typ, epoch, seq, len) = (b[0], u16::from_be_bytes([b[3], b[4]]), u64::from_be_bytes([0, 0, b[5], b[6], b[7], b[8], b[9], b[10]]), u16::from_be_bytes([b[11], b[12]]) as usize);
+        let body = &b[13..(13 + len).min(b.len())];
+        let what = match (typ, epoch) {
+            (20, _) => "ccs".to_string(),
+            (21, 0) if body.len() >= 2 => format!("alert {}/{}", body[0], body[1]),
+            (21, _) => "alert(enc)".into(),
+            (22, 0) if body.len() >= 12 => {
+                let n = |i: usize| ((body[i] as usize) << 16) | ((body[i + 1] as usize) << 8) | body[i + 2] as usize;
+                let (mt, total, mseq, off, flen) = (body[0], n(1), u16::from_be_bytes([body[4], body[5]]), n(6), n(9));
+                let name = match mt { 1 => "ClientHello", 2 => "ServerHello", 3 => "HelloVerifyRequest", 11 => "Certificate", 12 => "ServerKeyExchange",
+                    13 => "CertificateRequest", 14 => "ServerHelloDone", 15 => "CertificateVerify", 16 => "ClientKeyExchange", 20 => "Finished", _ => "?" };
+                let msg = &body[12..];
+                let extra = match mt { 2 if off == 0 && flen == total => server_hello(msg), 13 if off == 0 && flen == total => cert_request(msg), _ => String::new() };
+                format!("hs {name}({mt}) m{mseq} {off}+{flen}/{total}{extra}")
+            }
+            (22, _) => "hs(enc)".into(),
+            (23, _) => "data".into(),
+            _ => format!("type {typ}"),
+        };
+        out.push(format!("[{what} e{epoch} r{seq} len {len}]"));
+        if 13 + len > b.len() { out.push("[truncated]".into()); break; }
+        b = &b[13 + len..];
+    }
+    if !b.is_empty() { out.push(format!("[{} bytes left]", b.len())); }
+    out.join(" ")
+}
+
+/// A ServerHello body's cipher suite and extension types (hex).
+fn server_hello(m: &[u8]) -> String {
+    let Some(&sid) = m.get(34) else { return String::new() };
+    let at = 35 + sid as usize;
+    let Some(s) = m.get(at..at + 2) else { return String::new() };
+    let mut exts = vec![];
+    let mut e = m.get(at + 5..).unwrap_or_default(); // suite (2), compression (1), extensions length (2)
+    while e.len() >= 4 { let (t, l) = (u16::from_be_bytes([e[0], e[1]]), u16::from_be_bytes([e[2], e[3]]) as usize); exts.push(format!("{t:x}")); e = e.get(4 + l..).unwrap_or_default(); }
+    format!(" suite {:02x}{:02x} ext {}", s[0], s[1], exts.join(","))
+}
+
+/// A CertificateRequest body's certificate types and signature algorithms (hex).
+fn cert_request(m: &[u8]) -> String {
+    let Some(&n) = m.first() else { return String::new() };
+    let types: Vec<String> = m.get(1..1 + n as usize).unwrap_or_default().iter().map(|t| t.to_string()).collect();
+    let at = 1 + n as usize;
+    let Some(l) = m.get(at..at + 2).map(|x| u16::from_be_bytes([x[0], x[1]]) as usize) else { return String::new() };
+    let algs: Vec<String> = m.get(at + 2..at + 2 + l).unwrap_or_default().chunks(2).map(|c| c.iter().map(|x| format!("{x:02x}")).collect()).collect();
+    format!(" types {} algs {}", types.join(","), algs.join(","))
+}
+
 // The trait is declared with async_trait; these are its expanded signatures.
 impl Conn for IceSocket {
     fn connect<'a, 'b>(&'a self, addr: SocketAddr) -> Fut<'b, ()> where 'a: 'b, Self: 'b {
@@ -115,6 +181,30 @@ impl Conn for IceSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Two records in one datagram: a ServerHello (cipher suite, extensions) and a ServerHelloDone.
+    #[test]
+    fn dtls_records_are_described() {
+        let mut body = vec![0xfe, 0xfd];
+        body.extend([7u8; 32]); // random
+        body.push(0); // session id
+        body.extend([0xc0, 0x2b, 0]); // suite, compression
+        body.extend([0, 9, 0xff, 1, 0, 1, 0, 0, 0x17, 0, 0]); // extensions: renegotiation_info (1 byte), extended_master_secret
+        let hs = |mt: u8, seq: u16, body: &[u8]| {
+            let n = body.len();
+            let mut h = vec![mt, 0, 0, n as u8, 0, seq as u8, 0, 0, 0, 0, 0, n as u8];
+            h.extend(body);
+            h
+        };
+        let rec = |seq: u8, p: Vec<u8>| { let mut r = vec![22, 0xfe, 0xfd, 0, 0, 0, 0, 0, 0, 0, seq, 0, p.len() as u8]; r.extend(p); r };
+        let mut d = rec(0, hs(2, 1, &body));
+        d.extend(rec(1, hs(14, 2, &[])));
+        let s = records(&d);
+        assert!(s.starts_with("[hs ServerHello(2) m1 0+") && s.contains(" suite c02b ext ff01,17 e0 r0 len "), "{s}");
+        assert!(s.ends_with("[hs ServerHelloDone(14) m2 0+0/0 e0 r1 len 12]"), "{s}");
+        assert_eq!(records(&[20, 0xfe, 0xfd, 0, 0, 0, 0, 0, 0, 0, 5, 0, 1, 1]), "[ccs e0 r5 len 1]");
+        assert_eq!(records(&[22, 0xfe, 0xfd, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 9, 9]), "[hs(enc) e1 r0 len 2]");
+    }
+
     #[test]
     fn dtls_records_are_counted_per_port() {
         let d = DtlsCount::default();
