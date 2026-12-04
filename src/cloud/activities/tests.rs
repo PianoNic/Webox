@@ -57,12 +57,15 @@ fn gif_share_has_the_official_shape() {
     keys.sort();
     assert_eq!(keys, ["displayName", "fileSize", "image", "mimeType", "objectType", "scr", "url"], "no id, no per-file key url");
     assert_eq!((f["objectType"].as_str(), f["mimeType"].as_str(), f["url"].as_str()), (Some("file"), Some("image/gif"), Some("https://giphy.com")));
-    assert_eq!((f["displayName"].as_str(), f["fileSize"].as_u64()), (Some("ENC(Happy Cat)"), Some(123456)));
+    assert_eq!((f["displayName"].as_str(), f["fileSize"].as_u64()), (Some("ENC(Happy Cat.gif)"), Some(123456)));
     assert_eq!((f["image"]["width"].as_u64(), f["image"]["height"].as_u64(), f["image"]["url"].as_str()), (Some(480), Some(270), Some("https://giphy.com")));
     // Each scr is the JWE of {"loc": address} only (EncryptionUtils::encodeLoc): the GIF for the file, the still for the image.
     let plain = |s: &Value| -> Value { serde_json::from_str(s.as_str().unwrap().strip_prefix("SCR").unwrap()).unwrap() };
     assert_eq!(plain(&f["scr"]), serde_json::json!({"loc": gif}));
     assert_eq!(plain(&f["image"]["scr"]), serde_json::json!({"loc": still}));
+    // The name always ends in ".gif", once.
+    let b = super::gif_share_body("k", "Cat.GIF", gif, still, 1, 1, 0, &mut enc, &mut scr).unwrap();
+    assert_eq!(b["object"]["files"]["items"][0]["displayName"], "ENC(Cat.GIF)");
     // No title: a file name.
     let b = super::gif_share_body("k", "  ", "https://media.giphy.com/x.gif", "https://media.giphy.com/x.gif", 1, 1, 0, &mut enc, &mut scr).unwrap();
     assert_eq!(b["object"]["files"]["items"][0]["displayName"], "ENC(giphy.gif)");
@@ -72,7 +75,7 @@ fn gif_share_has_the_official_shape() {
 #[test]
 fn giphy_stills() {
     assert_eq!(super::giphy_still("https://media3.giphy.com/media/abc/giphy.gif?cid=1&rid=giphy.gif"), "https://media3.giphy.com/media/abc/giphy_s.gif");
-    assert_eq!(super::giphy_still("https://media.giphy.com/media/v1.Y2lk/xyz/200.gif"), "https://media.giphy.com/media/xyz/giphy_s.gif");
+    assert_eq!(super::giphy_still("https://media.giphy.com/media/v1.Y2lk/xyz/200.gif"), "https://media.giphy.com/media/v1.Y2lk/xyz/giphy_s.gif");
     assert_eq!(super::giphy_still("https://i.giphy.com/x.gif"), "https://i.giphy.com/x.gif");
 }
 

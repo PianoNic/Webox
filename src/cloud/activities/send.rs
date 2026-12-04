@@ -63,13 +63,14 @@ impl Session {
     /// The `scr`s only carry the encrypted addresses of the GIF and of its still (see `gif_share_body`).
     pub(crate) fn send_gif(&mut self, id: &str, url: &str, title: &str, w: u32, h: u32) -> Result<(), String> {
         let url = url.replacen("http://", "https://", 1);
+        let url = url.split(['?', '#']).next().unwrap_or_default().to_string(); // the official client sends the bare address
         if !url.starts_with("https://") || !images::giphy_host(&url) { return Err(crate::trq!("This GIF address isn't allowed").into_owned()); }
         let key_url = self.key_url(id)?;
         let key = self.key(&key_url)?;
         // fileSize is a real value in received shares: ask Giphy's CDN (plain HEAD, no token), 0 if it won't say.
         let size = self.agent.head(&url).call().ok().and_then(|r| r.header("content-length").and_then(|v| v.parse::<u64>().ok())).unwrap_or(0);
         let mut enc_text = |t: &str| jose::encrypt_dir(&key, &key_url, t.as_bytes());
-        let mut enc_scr = |v: &Value| jose::encrypt_dir_nokid(&key, v.to_string().as_bytes());
+        let mut enc_scr = |v: &Value| jose::encrypt_dir(&key, &key_url, v.to_string().as_bytes()); // with the `kid`, unlike uploaded files
         let still = giphy_still(&url);
         let body = gif_share_body(&key_url, title, &url, &still, w, h, size, &mut enc_text, &mut enc_scr)?;
         let mut full = body.clone();

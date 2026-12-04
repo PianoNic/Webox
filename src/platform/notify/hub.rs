@@ -43,12 +43,12 @@ impl App {
         if !self.nb("notif_desktop", true) { return true; }
         let preview = self.nb("notif_preview", true);
         let text = if preview { m.text.clone() } else { crate::trq!("New message").into_owned() }; // the hidden preview
-        let file = m.text.starts_with('\u{1F4CE}'); // the data layer renders non-image files as "📎 name"
+        let file = shared_name(m);
         let mut t = if mention {
             Toast::new(Kind::Mention, if direct { m.author.clone() } else { title }, if preview { text } else { String::new() })
                 .lead(if direct { crate::trq!("mentioned you").into_owned() } else { crate::trq!("{{0}} mentioned you", m.author) }, Tone::Mention) // pack: "{{0}} mentioned you • {{1}}"
-        } else if file {
-            Toast::new(Kind::Message, if direct { m.author.clone() } else { title }, m.text.trim_start_matches('\u{1F4CE}').trim().to_string())
+        } else if let Some(name) = file {
+            Toast::new(Kind::Message, if direct { m.author.clone() } else { title }, if preview { name } else { text })
                 .lead(if direct { crate::trq!("Shared a file").into_owned() } else { format!("{}: {}", m.author, crate::trq!("Shared a file")) }, Tone::File)
         } else if !m.parent.is_empty() {
             Toast::new(Kind::Message, if direct { m.author.clone() } else { title }, text).lead(if direct { crate::trq!("Reply").into_owned() } else { format!("{}, {}", m.author, crate::trq!("Reply")) }, Tone::Reply)
@@ -505,6 +505,12 @@ fn missed_call_note(quiet: bool, dnd: bool, window_active: bool, desktop: bool) 
     if quiet || dnd { MissedNote::Silent } else if window_active { MissedNote::InWindow } else if desktop { MissedNote::Desktop } else { MissedNote::Silent }
 }
 
+/// What a message without words shares: the file (the data layer renders non-image files as "📎 name") or the picture / GIF.
+fn shared_name(m: &Message) -> Option<String> {
+    if m.text.starts_with('\u{1F4CE}') { return Some(m.text.trim_start_matches('\u{1F4CE}').trim().to_string()); }
+    m.images.first().filter(|_| m.text.trim().is_empty()).map(|a| a.name.clone())
+}
+
 /// Whether a message mentions me (`name` = my display name) or everybody: an @all mention in its rich text
 /// (`<spark-mention data-object-type="groupMention">`; a `<` in the sender's text always arrives escaped), else `@<name>`,
 /// `@<first name>`, `@all` (`@alle`) as whole words in the plain text.
@@ -519,7 +525,18 @@ fn mentions_me(text: &str, html: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{mentions_me, missed_call_note, MissedNote};
+    use super::{mentions_me, missed_call_note, shared_name, MissedNote};
+    use crate::cloud::{Attachment, Message};
+
+    #[test]
+    fn a_picture_without_words_has_a_preview() {
+        let pic = || vec![Attachment { name: "Happy Cat".into(), ..Default::default() }];
+        let m = |text: &str, images| Message { text: text.into(), images, ..Default::default() };
+        assert_eq!(shared_name(&m("", pic())).as_deref(), Some("Happy Cat"));
+        assert_eq!(shared_name(&m("look", pic())), None);
+        assert_eq!(shared_name(&m("\u{1F4CE} plan.pdf", vec![])).as_deref(), Some("plan.pdf"));
+        assert_eq!(shared_name(&m("hi", vec![])), None);
+    }
 
     #[test]
     fn a_missed_call_is_a_desktop_toast_unless_muted_or_the_window_is_in_front() {
