@@ -14,7 +14,10 @@ fn component(name: &str, d: &str) -> String {
 }
 
 /// Every icon the importer wants, made up: the real export names, with made-up shapes.
-fn all_icons() -> String { ICONS.iter().enumerate().map(|(i, ic)| component(ic.export, &format!("M{i} {i}h1v1H{i}z"))).collect::<Vec<_>>().join(",") }
+/// Each a different small square inside the 24 x 24 box (one outside would draw nothing and be refused).
+fn all_icons() -> String {
+    ICONS.iter().enumerate().map(|(i, ic)| { let (x, y) = (i % 22, i / 22); component(ic.export, &format!("M{x} {y}h2v2H{x}z")) }).collect::<Vec<_>>().join(",")
+}
 
 /// The module map and modules of the sounds, made up.
 fn sound_modules(skip: &str) -> String {
@@ -140,10 +143,13 @@ fn an_import_writes_everything_and_only_when_needed() {
     assert!(dir.join(sound_file("message1")).is_file() && !dir.join(sound_file("reconnect")).exists());
     assert!(dir.join(ICONS[2].file).is_file(), "from the second script");
     assert!(f.count(&format!("{ORIGIN}/assets/other.woff2")) == 0 && f.count(&format!("{ORIGIN}/assets/i400.woff2")) == 0, "only the faces it needs");
-    // An icon is missing: incomplete, so the next start imports again.
-    assert_eq!(plan(&dir, 2_000), Plan::Import);
-    std::fs::write(dir.join(ICONS[1].file), "<svg/>").unwrap();
+    // An icon this client does not have is noted: Webox's icon is drawn there, and it is not imported again until Discord's
+    // client changes. One that went missing on this computer is.
     assert_eq!(plan(&dir, 2_000), Plan::Nothing, "complete and checked today");
+    std::fs::remove_file(dir.join(ICONS[0].file)).unwrap();
+    assert_eq!(plan(&dir, 2_000), Plan::Import);
+    std::fs::write(dir.join(ICONS[0].file), "<svg/>").unwrap();
+    assert_eq!(plan(&dir, 2_000), Plan::Nothing);
     assert_eq!(plan(&dir, 1_000 + CHECK_EVERY_MS), Plan::Check, "once a day");
     // The daily check: the same bundles change nothing (one request), new ones import again.
     let before = f.asked.lock().unwrap().len();
@@ -209,10 +215,125 @@ fn discord_live_import() {
     println!("{d:?} in {:?} -> {}", t.elapsed(), dir.display());
     let Done::Imported(o) = d else { panic!("{d:?}") };
     assert!(o.missing.is_empty(), "{:?}", o.missing);
-    for ic in ICONS { assert_eq!(signature(&std::fs::read_to_string(dir.join(ic.file)).unwrap()), ic.sig, "{}", ic.export); }
+    let changed: Vec<String> = ICONS.iter().filter_map(|ic| {
+        let sig = signature(&std::fs::read_to_string(dir.join(ic.file)).unwrap());
+        (sig != ic.sig).then(|| format!("{}: {sig}", ic.export))
+    }).collect();
+    assert!(changed.is_empty(), "signatures to update in ICONS:\n{}", changed.join("\n"));
     assert_eq!(o.avatars, AVATARS);
     for s in SOUNDS {
         let pcm = crate::media::sounds::decode_theme_sound(std::fs::read(dir.join(sound_file(s))).unwrap(), Some("mp3")).unwrap();
         println!("{s}: {:.2} s", pcm.len() as f32 / 48_000.0);
     }
 }
+
+/// Icons Webox draws that keep Webox's own (Momentum / Webex) icon in the Discord theme, drawn in the theme's colours like the
+/// Discord ones. Every other icon Webox draws has a Discord icon in the manifest ([`every_icon_webox_draws_is_mapped_or_kept`]).
+const KEPT: &[&str] = &[
+    // Illustrations, empty states and pictures in their own colours (not one-colour icons).
+    "Callhistory_empty_space", "Contacts_empty_space", "call-192-cobalt-lime", "call-voicemail-192-cobalt-lime", "campfire-gather-192-cobalt-lime",
+    "cisco-ai-assistant-color-gradient", "color-sparkle-filled", "color-sparkle-regular", "contacts-320", "desert-open-results-192-cobalt-lime",
+    "emojipicker_illustration", "empty_voicemail", "files-192-cobalt-lime", "flashlight-search-192-cobalt-lime", "highlights_avatar_120",
+    "hide-video-dark", "hide-video-light", "lighthouse-filter-192-cobalt-lime", "meetings-320-cobalt-lime", "message-activity-192-cobalt-lime",
+    "message-send-320", "message-send-320-cobalt-lime", "people-chat-320-cobalt-lime", "show-in-floating-window-dark",
+    "show-in-floating-window-light", "show-with-others-dark", "show-with-others-light", "whiteboards-192-cobalt-lime",
+    // Presence badges (the theme draws presence as Discord's dots).
+    "busy-presence-regular", "camera-presence-filled", "dnd-presence-badge-filled", "generic-device-video-filled", "meetings-presence-badge-filled",
+    "phone-filled", "pto-presence-filled", "quiet-hours-presence-filled", "recents-presence-badge-filled", "share-screen-badge-filled",
+    // File types: Discord shows file pictures, not icons, for these.
+    "file-code-regular", "file-pdf-filled", "file-pdf-regular", "file-powerpoint-filled", "file-powerpoint-regular", "file-spreadsheet-filled",
+    "file-spreadsheet-regular", "file-text-filled", "file-text-regular", "file-video-filled", "file-video-regular", "file-word-regular",
+    "file-zip-filled", "file-zip-regular",
+    // Webex calling and meetings features Discord has no icon for.
+    "arrow-circle-left-bold", "arrow-circle-right-bold", "arrow-circle-up-bold", "backspace-regular", "calendar-add-bold", "calendar-add-regular",
+    "call-incoming-regular", "call-missed-filled", "call-missed-regular", "call-outgoing-regular", "cellular-regular", "device-connection-regular",
+    "dialpad-regular", "dock-window-regular", "handset-down-slash-regular", "layout-side-by-side-vertical-regular", "lower-hand-regular",
+    "mirror-regular", "pin-muted-bold", "raise-hand-filled", "raise-hand-regular", "recurring-regular", "rotate-content-bold", "selfview_16",
+    "side-panel-bold", "voicemail-regular", "waiting-room-regular", "whiteboard-content-filled",
+    // Other Webex features and tools Discord has no icon for.
+    "accessibility-regular", "adjust-regular", "application-bold", "application-panel-regular", "archive-regular", "arrow-down-filled",
+    "arrow-up-filled", "draft-indicator-bold", "heading-one-regular", "heading-three-regular", "heading-two-regular", "horizontal-line-regular",
+    "keyboard-regular", "location-regular", "markdown-regular", "markdown_16_em", "open-pages-regular", "participant-remove-regular",
+    "schedule-send-bold", "schedule-send-regular", "screenshot-regular", "screenshot_16_em", "select-all-regular", "translate-regular",
+    "trending-regular", "webex-teams-remove-regular", "zoom-in-regular", "zoom-out-regular",
+    // Names that are icon names but not drawn as icons where they appear (a layout variant, a test).
+    "line", "server-connection",
+];
+
+/// Every string literal in `dir` (Rust sources, layout and theme files) that names an icon Webox can draw.
+fn icon_names_in(dir: &Path, out: &mut std::collections::BTreeSet<String>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() { icon_names_in(&p, out); continue }
+        if !p.extension().is_some_and(|x| x == "rs" || x == "json") { continue }
+        let s = std::fs::read_to_string(&p).unwrap_or_default();
+        for lit in s.split('"').skip(1).step_by(2) {
+            if !lit.is_empty() && lit.len() < 64 && lit.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') && crate::icons::known(lit) { out.insert(lit.to_string()); }
+        }
+    }
+}
+
+/// The inventory: every icon Webox draws (named anywhere in its sources or built-in layouts and themes) is either mapped to a
+/// Discord icon in the Discord theme or listed in [`KEPT`]; every mapping names a file the importer writes.
+#[test]
+fn every_icon_webox_draws_is_mapped_or_kept() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let m: serde_json::Value = serde_json::from_str(include_str!("../../../../themes/discord/webox-ui.json")).unwrap();
+    let mapped = m["icons"].as_object().unwrap();
+    let files = all_files();
+    for (name, v) in mapped {
+        assert!(crate::icons::known(name), "{name}: not an icon Webox draws");
+        let f = v.as_str().unwrap().strip_prefix("user:").unwrap();
+        assert!(files.iter().any(|x| x == f), "{name}: {f} is not written by the importer");
+        assert!(!KEPT.contains(&name.as_str()), "{name}: both mapped and kept");
+    }
+    let mut used = std::collections::BTreeSet::new();
+    icon_names_in(&root.join("src"), &mut used);
+    icon_names_in(&root.join("themes"), &mut used);
+    let open: Vec<&String> = used.iter().filter(|n| !mapped.contains_key(n.as_str()) && !KEPT.contains(&n.as_str())).collect();
+    assert!(open.is_empty(), "icons drawn but neither mapped to a Discord icon nor listed in KEPT: {open:?}");
+    let stale: Vec<&&str> = KEPT.iter().filter(|k| !used.contains(**k)).collect();
+    assert!(stale.is_empty(), "KEPT lists icons Webox no longer names: {stale:?}");
+    // Every icon the importer looks for is used by the manifest (none fetched for nothing).
+    for ic in ICONS { assert!(mapped.values().any(|v| v.as_str() == Some(&format!("user:{}", ic.file))), "{}: not mapped", ic.export); }
+}
+
+/// A saved sample in the shape of Discord's bundle (`tests/fixtures/discord/icons-sample.js`, hand-made: its shapes are
+/// squares and crosses made for the test, not Discord's): whole export names only, transparent secondary shapes left out,
+/// and an icon that fails the SVG checks (a `javascript:` value, nothing drawn) is refused like one that is not there.
+#[test]
+fn icons_are_extracted_from_a_saved_sample() {
+    let js = include_str!("../../../../tests/fixtures/discord/icons-sample.js");
+    let svg = |name: &str| icon(js, name).unwrap();
+    let head = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" fill=\"none\" viewBox=\"0 0 24 24\">";
+    assert_eq!(svg("MagnifyingGlassIcon"), format!("{head}<path fill=\"currentColor\" fill-rule=\"evenodd\" d=\"M4 4h10v10H4zM6 6v6h6V6z\" clip-rule=\"evenodd\"/></svg>\n"),
+        "not ChannelListMagnifyingGlassIcon, which comes first");
+    assert_eq!(svg("PlusLargeIcon"), format!("{head}<path fill=\"currentColor\" d=\"M11 2h2v9h9v2h-9v9h-2v-9H2v-2h9z\"/></svg>\n"));
+    assert_eq!(svg("CalendarIcon"), format!("{head}<rect width=\"20\" height=\"16\" x=\"2\" y=\"6\" rx=\"3\" fill=\"currentColor\"/><circle cx=\"7\" cy=\"12\" r=\"2\" fill=\"none\"/></svg>\n"),
+        "the transparent secondary shape is left out");
+    for ok in ["MagnifyingGlassIcon", "PlusLargeIcon", "CalendarIcon"] { assert!(usable(&svg(ok)), "{ok}"); }
+    assert!(!usable(&svg("WarningIcon")) && !usable(&svg("PinIcon")), "javascript: and an empty drawing are refused");
+    assert_eq!(icon(js, "BellIcon"), None);
+    assert_eq!(icons(js).len(), 6);
+
+    // Imported: the found icons are written, the others are noted and fall back to Webox's icons, and that does not make
+    // every start import again (only a new Discord client does).
+    let f = Fake::new(format!("{js};{}", sound_modules("")), String::new());
+    let dir = tmp("sample");
+    let Done::Imported(o) = update(&f, &dir, true, 1, &no()) else { panic!() };
+    assert_eq!(o.icons, 3);
+    for ic in ICONS {
+        let found = ["MagnifyingGlassIcon", "PlusLargeIcon", "CalendarIcon"].contains(&ic.export);
+        assert_eq!(dir.join(ic.file).is_file(), found, "{}", ic.export);
+        assert_eq!(o.missing.contains(&ic.export.to_string()), !found, "{}", ic.export);
+    }
+    assert_eq!(Stamp::read(&dir).unwrap().missing.unwrap().len(), ICONS.len() - 3);
+    assert_eq!(plan(&dir, 2), Plan::Nothing);
+    // A record from before the missing icons were noted: every icon counts, so it imports once more.
+    let mut old = Stamp::read(&dir).unwrap();
+    old.missing = None;
+    old.write(&dir);
+    assert_eq!(plan(&dir, 2), Plan::Import);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
