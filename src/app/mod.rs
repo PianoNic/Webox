@@ -55,7 +55,7 @@ impl App {
             app.meetings.push(Meeting { title: "Alex's Webex space: Sync".into(), start: "16:00".into(), link: "https://example.com/meet/s1".into() });
         }
         if a.sample { ui::sample_scale::scale(&mut app); } // WEBOX_SAMPLE_SCALE: an account-sized sample for memory checks
-        if a.sample { app.photos.add(ui::sample_photos::sample_photos()); if std::env::var("WEBOX_SHOT_LATE").is_err() { app.photos.add_images(ui::sample_photos::sample_images()); } app.cover_bytes = Some(ui::sample_photos::sample_banner(0)); app.photos.add_images(vec![("cover:@default".into(), ui::sample_photos::sample_banner(1)), ("cover:jonas@example.com".into(), ui::sample_photos::sample_banner(2)), ("spacecover:s6".into(), ui::sample_photos::sample_banner(0)), ("spaceavatar:s8".into(), ui::sample_photos::sample_banner(1))]); for (k, v) in ui::sample_photos::sample_last_active(ui::chrome::now_ms()) { app.photos.last_active.insert(k, v); } }
+        if a.sample { app.photos.add(ui::sample_photos::sample_photos()); if std::env::var("WEBOX_SHOT_LATE").is_err() { app.photos.add_images(ui::sample_photos::sample_images()); } app.cover_bytes = Some(ui::sample_photos::sample_banner(0)); app.photos.add_images(vec![("cover:@default".into(), ui::sample_photos::sample_banner(1)), ("cover:jonas@example.com".into(), ui::sample_photos::sample_banner(2)), ("spacecover:s6".into(), ui::sample_photos::sample_banner(0)), ("spaceavatar:s8".into(), ui::sample_photos::sample_banner(1))]); if std::env::var_os("WEBOX_SHOT_TEAM_PIC").is_some() { app.photos.add_images(vec![("spaceavatar:s7".into(), ui::sample_photos::sample_banner(2))]); } for (k, v) in ui::sample_photos::sample_last_active(ui::chrome::now_ms()) { app.photos.last_active.insert(k, v); } }
         // Sample directory details for one sample person (the profile panel's card); the others have none, as people often do.
         if a.sample { app.photos.person_info.insert("jonas@example.com".into(), cloud::PersonInfo { title: "Product Designer".into(), department: "Design".into(), created_ms: crate::i18n::parse_iso_ms("2019-03-04T09:00:00Z").unwrap_or(0) }); }
         // Startup state: nothing selected in the list, the content area shows the "Create a space" pane; no space is
@@ -263,6 +263,13 @@ impl App {
         self.new_space = None; // opening a space leaves the "Create a space" pane (also the startup one)
         self.conv_tab = ConvTab::Messages;
         if self.tab != Tab::Teams { self.tab = Tab::Messaging; }
+        // Discord's layout (`home: no_teams`): the list follows the opened chat (from search, a notification, the call list), so
+        // a team space opens under its server and any other chat at home.
+        if self.layout.variant(crate::ui::layout::Component::SpaceList, "home") == "no_teams" {
+            let server = self.spaces.iter().find(|s| s.id == id).and_then(|s| crate::ui::chrome::server_bar::server_of(s, &self.teams)).map(str::to_string);
+            self.tab = if server.is_some() { Tab::Teams } else { Tab::Messaging };
+            self.team_sel = server;
+        }
         self.go(self.tab, Some(id));
     }
 
@@ -297,8 +304,9 @@ impl App {
                 Filter::MentionAll => self.mentions_of(&s.id, "@all"),
                 Filter::Flags => self.flags.iter().any(|f| f.0 == s.id),
             };
-            // `space_list` variant `home: no_teams`: a team's spaces show under the team only.
-            let home = self.team_sel.is_some() || s.team.is_empty() || !no_teams;
+            // `space_list` variant `home: no_teams` (Discord's DMs and servers): home lists the chats of no team (and of a team the
+            // server bar doesn't know), a team's spaces show under its server only.
+            let home = !no_teams || crate::ui::chrome::server_bar::server_of(s, &self.teams) == self.team_sel.as_deref();
             !s.hidden && tab && f && home && (q.is_empty() || s.title.to_lowercase().contains(&q)) && self.team_sel.as_ref().is_none_or(|t| &s.team == t)
         }).map(|(i, _)| i).collect()
     }
@@ -337,6 +345,7 @@ impl App {
             Act::Back => hist(self, -1),
             Act::Forward => hist(self, 1),
             Act::CreateSpace => { self.set_tab(Tab::Messaging); self.new_space = Some(String::new()) }
+            Act::NewMessage => self.new_message_open(ctx),
             Act::Contact => self.set_tab(Tab::Contacts),
             Act::Quit => { self.notify.quitting = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close) } // quit, not hide to tray
             Act::ZoomIn => self.sc_zoom(ctx, 0.1), // persisted
