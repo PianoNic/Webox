@@ -71,6 +71,15 @@ const BOX_REPLY_H: f32 = 22.0;
 const BOX_RICH_H: f32 = 36.0;
 /// Whether the composer has Night Chat's look (not while editing: the edit overlay keeps its own).
 fn boxed(edit: bool) -> bool { crate::ui::look::get().composer_box && !edit }
+/// Height of the composer's place at the bottom of the conversation while it shows an empty one-line box: the box and its
+/// bottom margin (the read-only notice of a closed or announcement space takes this place in the boxed look).
+pub(crate) const BOX_IDLE_H: f32 = BOX_MIN_H + BOX_MARGIN;
+/// The empty one-line box in the composer's place `area` (its full width, at least [`BOX_IDLE_H`] high), and how it is
+/// painted: corner 8, the composer colour, a faint outline.
+pub(crate) fn idle_box(area: Rect) -> Rect {
+    Rect::from_min_max(pos2(area.left() + BOX_MARGIN, area.bottom() - BOX_IDLE_H), pos2(area.right() - BOX_MARGIN, area.bottom() - BOX_MARGIN))
+}
+pub(crate) fn paint_box(p: &egui::Painter, t: &Th, r: Rect) { p.rect(r, 8.0, t.composer, Stroke::new(1.0_f32, crate::alpha(hex(0x97979F), 0.04)), egui::StrokeKind::Inside); }
 /// Night Chat's stack above the text: the reply line, the rich-text toolbar, the staged files.
 fn box_above(reply: bool, rich: bool, chips_h: f32) -> f32 { (if reply { BOX_REPLY_H } else { 0.0 }) + (if rich { BOX_RICH_H } else { 0.0 }) + chips_h }
 /// `metrics` for Night Chat: (the text row's top below the box top, its height, the box height plus its bottom margin).

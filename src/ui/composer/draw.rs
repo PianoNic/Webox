@@ -36,7 +36,7 @@ impl App {
         let (top, text_h, total) = if nc { box_metrics(replying, rich, chips_h, eff_rows(st.rows, user)) } else { metrics(edit, rich, chips_h, eff_rows(st.rows, user)) };
         let crect = if nc { Rect::from_min_max(pos2(full.left() + BOX_MARGIN, full.bottom() - total), pos2(full.right() - BOX_MARGIN, full.bottom() - BOX_MARGIN)) }
             else { Rect::from_min_max(pos2(full.left(), full.bottom() - total), full.max) };
-        if nc { ui.painter().rect(crect, 8.0, t.composer, Stroke::new(1.0_f32, crate::alpha(hex(0x97979F), 0.04)), egui::StrokeKind::Inside); }
+        if nc { super::paint_box(ui.painter(), t, crect); }
         else { ui.painter().rect_filled(crect, 0.0, t.composer); }
         // Drag the composer's top edge to make the text box taller or shorter (kept in settings, double click = automatic again).
         // At most 60 % of the window, so the messages stay visible.
