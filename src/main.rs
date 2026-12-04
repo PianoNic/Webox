@@ -103,7 +103,7 @@ const FILTERS: [(Filter, &str); 8] = [
 /// An action on the bus (`App::dispatch`, src/app/bus.rs); each has a stable id (`Act::id`).
 #[derive(Clone, PartialEq, Debug)]
 enum Act {
-    AddPeople, LeaveSpace, ToggleRail, Tab(Tab), Search, Prefs, Shortcuts, Prev, Next, Back, Forward, CreateSpace, Contact, Quit, ZoomIn, ZoomOut, List(ListTab), Filter(Filter), Favorite, Reload, CopyInfo,
+    AddPeople, LeaveSpace, ToggleRail, Tab(Tab), Search, Prefs, Shortcuts, Prev, Next, Back, Forward, CreateSpace, NewMessage, Contact, Quit, ZoomIn, ZoomOut, List(ListTab), Filter(Filter), Favorite, Reload, CopyInfo,
     // Composer formatting commands (registry ids "ToggleBold", "ToggleItalic", "ToggleUnderline", "AddLink", "ToggleMarkdown",
     // "HeadingOne".."HeadingThree", "ToggleNumberList", "ToggleBulletList", "ToggleCodeBlock", "ToggleStrikeThrough", "ToggleSubscript",
     // "ToggleSuperscript", "ToggleInlineCode", "PasteMatchStyle", "InsertPMR", "EditLastMessage"): `App::act` pushes the id onto

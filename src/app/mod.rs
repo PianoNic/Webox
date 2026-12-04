@@ -345,6 +345,7 @@ impl App {
             Act::Back => hist(self, -1),
             Act::Forward => hist(self, 1),
             Act::CreateSpace => { self.set_tab(Tab::Messaging); self.new_space = Some(String::new()) }
+            Act::NewMessage => self.new_message_open(ctx),
             Act::Contact => self.set_tab(Tab::Contacts),
             Act::Quit => { self.notify.quitting = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close) } // quit, not hide to tray
             Act::ZoomIn => self.sc_zoom(ctx, 0.1), // persisted

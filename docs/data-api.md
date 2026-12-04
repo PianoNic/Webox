@@ -601,6 +601,7 @@ All actions go through `App::dispatch(action, origin)` (theming engine §3). The
 | `space.open` | `space` | space known | free |
 | `space.open_direct` | `person` | person known; opens the existing 1:1 or the "new message" pane for them; never creates a space by itself | free |
 | `space.new` | `people?` | opens the "new space" dialog | free |
+| `message.new` | | opens the "new message" pane (directory search, then a 1:1 or a new space) | free |
 | `panel.toggle`, `panel.set` | `panel`, `open?` | panel declared in the layout | free |
 | `ui.focus_mode`, `ui.rail_wide` | `on` | | free |
 | `search.open` | `query?`, `tab?` | opens the built-in search UI (the user types) | free |
@@ -811,7 +812,7 @@ OFL), and its own name.
 | Sidebar top: search button, nav rows (friends etc.), "Direct messages" header with "+" | rows ~42 high | view `nav_block` | `app.page` | "Find or start a conversation" → `search.open`; Friends → `nav.page contacts`; "+" → `space.new` |
 | DM rows | ~42 high, avatar 32, presence dot, name, status line or member count, close button | template `dm_row` | `space.peer.presence`, `status_line`, `member_count` | as above |
 | Self panel (bottom of sidebar) | 58 high (`--custom-app-panels-height`), avatar 32 | view `self_panel` | `@me` | mic → `call.mute` / `audio.input_mute_default`; headset → `audio.deafen`; gear → `settings.open`; avatar → status menu (`menu.status`, built-in) |
-| Centre header: title "Friends", tabs, primary "Add friend" button | ~48 high | view `contacts_header` | `$tab` | tabs write `$tab`; "Add" → `space.new` (mapped, 9.7) |
+| Centre header: title "Friends", tabs, primary "Add friend" button | ~48 high | view `contacts_header` | `$tab` | tabs write `$tab`; "Add" → `message.new` (mapped, 9.7); "New group DM" → `space.new` |
 | Search field | ~36 high | `input` → `$q` | | |
 | Section header "Online — N" | ~32 | text | `count(online)` | |
 | People rows | 61 high (16 rows in the reference), avatar 32, name, status line, two round action buttons (message, more) | template `friend_row` in a virtualised `list` | `contacts` / `online` / `pending` sources | message → `space.open_direct`; more → `menu.person`; row click → `profile.open` |
@@ -1066,7 +1067,7 @@ Built from `Presence.state in [call, meeting, presenting]` for people I share a 
 
 ### 9.7 Mappings for things Webex does not have
 
-- **"Add friend"** → "New message" (`space.new`): the closest real action, opening Webox's own new-message pane with the
+- **"Add friend"** → "New message" (`message.new`): the closest real action, opening Webox's own new-message pane with the
   directory search. A real `contact.add` waits for the contacts service.
 - **"Pending"** → unread 1:1 conversations and recent missed calls (9.5).
 - **Server folders** → teams (a team groups spaces like a folder; the team colour tints the icon). Webex has no

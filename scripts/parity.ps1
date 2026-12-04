@@ -107,6 +107,7 @@ $Scenes = [ordered]@{
     'night_chat_set_search'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general'; WEBOX_SHOT_SETTINGS_SEARCH = 'theme' }
     'night_chat_set_wide'          = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'accessibility'; WEBOX_SHOT_SIZE = '1920x1080' }
     'night_chat_contacts'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TAB = 'contacts' }
+    'discord_contacts'      = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_TAB = 'contacts' }
     'night_chat_team'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TEAM = '0' }
     'night_chat_team_pic'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TEAM_PIC = '1' }
     'discord_team_pic'      = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_TEAM_PIC = '1'; WEBOX_SHOT_TEAM = '0' }

@@ -1316,7 +1316,8 @@ plan with them (docs/theming-engine.md, decision 7); they may still change until
 | `nav.back`, `nav.forward` | | |
 | `nav.prev_space`, `nav.next_space` | | |
 | `search.open`, `settings.open`, `shortcuts.toggle`, `contacts.open` | | |
-| `space.new` | | |
+| `space.new` | | opens "Create a space" |
+| `message.new` | | opens the "new message" pane |
 | `space.open` | `space` | the space is known |
 | `space.favorite` | `space`, `on` | the space is known |
 | `space.favorite_toggle`, `space.add_people`, `space.leave`, `space.reload`, `space.copy_info` | | act on the selected space |
