@@ -176,6 +176,7 @@ mod video;
 mod attachments;
 use attachments::split_files;
 pub(crate) use video::poster as video_poster;
+pub(crate) use video::Hosted;
 use video::is_video;
 mod interact;
 mod ctx_menu;

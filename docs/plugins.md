@@ -444,17 +444,18 @@ payload version.
   ```
   Answer `{"history": [...], "current"?: spans, "inline"?: bool}`: earlier texts, oldest first, each a string or spans,
   shown above the text. Anything else: nothing shown.
-- **`message.menu`** (1) — a message's menu opens (right click anywhere on it, or its "···"), once per opening.
+- **`message.menu`** (2) — a message's menu opens (right click anywhere on it, or its "···"), once per opening.
   `deleted`: a deleted message a plugin keeps; `edited`: edited per the service, or showing earlier texts.
   ```text
-  {"space", "id", "deleted", "edited", "mine"}
+  {"space", "id", "deleted", "edited", "mine", "link"?}
   ```
+  `link` (version 2): the link, or the address of the link card, that was right-clicked.
   Answer `{"items": [{"id", "label", "icon"?, "danger"?}]}` (or the bare list): entries appended after a separator, at
   most 8 per plugin, labels at most 80 characters (entries without `id` or `label` are skipped). `icon` is a Momentum
   icon name (`delete-regular`; unknown = none), `danger` draws it red. Anything else: nothing added. Without a
   subscribed plugin the menu is unchanged.
-- **`message.menu_action`** (1) — one of the plugin's own entries was picked (`item` = its `id`). Sent only to the
-  plugin that offered it. Payload `{"space", "id", "item"}`. Answer ignored.
+- **`message.menu_action`** (2) — one of the plugin's own entries was picked (`item` = its `id`). Sent only to the
+  plugin that offered it. Payload `{"space", "id", "item", "link"?}` (`link` as above, version 2). Answer ignored.
 - **`space.menu`** (1) — a space's menu in the list opens (right click on its row or its "···"), once per opening.
   Payload `{"space", "title", "direct", "team"}`. Answer as `message.menu`; entries go after a separator at the end.
   Without a subscribed plugin the menu is unchanged.
@@ -474,6 +475,9 @@ payload version.
   hidden view needs no updates.
 - **`chats.opened`**, **`chats.read`**, **`chats.send`**, **`chats.older`** (1) — see [External chats](#reference). Each
   goes only to the plugin that provides the chat.
+- **`video.play`**, **`video.action`** (1) — see [Video links](#reference).
+- **`ui.progress_cancelled`** (1) — Cancel was pressed on one of the plugin's progress cards (`ui.progress`). Payload
+  `{"id"}`. Answer ignored; stop the work and remove the card with `{"id", "done": true}`.
 
 </details>
 
@@ -517,11 +521,19 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
   ```text
   {"people": [{"id", "name", "email", "status"}]}
   ```
-- **`ui.confirm`** (1) — `{"text", "title"?, "ok"?, "cancel"?, "timeout"?}` (timeout 120 s, at most 600). Shows a dialog
+- **`ui.confirm`** (2) — `{"text", "title"?, "ok"?, "cancel"?, "timeout"?, "options"?}` (timeout 120 s, at most 600). Shows a dialog
   ("<plugin name>: text", two buttons) and **blocks** until the person answers. Returns `{"ok": bool}`: `true` only for
   the `ok` button. The X, Esc, the timeout (`"timeout": true`) and switching the plugin off or uninstalling it all answer
   `false`, so a thread joined in `stop` never waits for it. Questions show one at a time. Refused on the UI thread
-  (`on_event`, `start`): call it from a thread of your own.
+  (`on_event`, `start`): call it from a thread of your own. Version 2: `options` (at most 24 texts of 80 characters) adds a
+  drop-down with the first one selected, and a confirmed answer has `"option"`, the index of the chosen one.
+- **`ui.save_file`** (1) — `{"name"}` → `{"path"}`, or `{"cancelled": true}`. Shows the system's save dialog in the person's
+  download folder with that file name (made safe: no path parts or reserved characters) and **blocks** until it closes.
+  The plugin writes the file itself. One dialog per plugin at a time. Switching the plugin off answers `cancelled`. Refused
+  on the UI thread.
+- **`ui.progress`** (1) — `{"id", "text", "got", "total"?}` shows or updates a small card with a progress bar (`total` 0 or
+  missing: no percentage) and Cancel (`ui.progress_cancelled`); `{"id", "done": true}` removes it. At most 8 cards per
+  plugin, `text` at most 120 characters. The cards go when the plugin is switched off. Safe from any thread.
 - **`ui.dialog`** (1) — a read-only dialog. Returns `{}`, or `{"error"}` with no title or no tabs.
   ```text
   {"title": "…", "tabs": [{"label"?, "time_ms"?, "text", "alt"?, "disabled"?, "hint"?}], "selected"?: 0, "switch"?: {"label": "…", "on"?: false}}
@@ -563,6 +575,7 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
   plugin is switched off.
 - **`chats.spaces`**, **`chats.messages`**, **`chats.status`**, **`chats.sent`** (1) — conversations of another service in
   Webox, see [External chats](#reference). Safe from any thread.
+- **`video.source`** (1) — the answer to `video.play`, see [Video links](#reference). Safe from any thread.
 - **`plugin.data_dir`** (1) — `{}` → `{"path": "..."}`: the plugin's own folder (`plugin-files/<plugin key>` in Webox's
   configuration folder), created if missing, readable only by the user on Linux and macOS. It is deleted when the plugin
   is uninstalled (not on an update). Safe from any thread.
@@ -620,6 +633,38 @@ What Webox guarantees:
 - Calls, files, GIFs, reactions, threads, editing, forwarding, scheduled sending, link previews and desktop notifications
   do not exist there.
 - Everything goes when the plugin is switched off. Nothing is written to disk by Webox.
+
+</details>
+
+<details>
+<summary><b>Video links</b> (a plugin as the video source; <code>video.*</code>)</summary>
+
+A plugin can supply the media behind a video link card. Webox fetches and plays it in its own player (bar, keys, full screen
+and speaker as for shared videos, in the theme's look). Cards with a play button are YouTube links today. Without a plugin
+that takes the link they play in YouTube's own player.
+
+- **`video.play`** (event) — the person pressed play. Payload `{"id", "url", "title", "start"}`: `url` is the video's plain
+  address, `start` in seconds. Webox sends nothing else and never before that press. Answer `{"take": true}` at once and
+  work on a thread of your own; enabled plugins are asked in order until one takes it.
+- **`video.source`** (method) — the answer, within 45 seconds:
+  ```text
+  {"id", "qualities": [{"label", "video", "audio"?, "bytes"?}], "selected"?: 0, "buttons"?: [{"id", "label", "icon"?}]}
+  {"id", "error": "why not"}
+  ```
+  `video` is the address of an MP4 or WebM file. With `audio` (MP4 or WebM with sound only) the picture comes from `video`
+  and the sound from `audio`; `bytes` is the size of `video`, for the progress when the server names none. `buttons` are shown in the player's bar (`icon`: a Momentum icon name, the label is the
+  tooltip). An answer that is late or for an unknown `id` gets `{"error"}`.
+- **`video.action`** (event) — one of the buttons was pressed: `{"url", "title", "button"}`. Sent only to the plugin that
+  plays the video. For a download, ask with `ui.confirm` (`options`) and `ui.save_file`, and show `ui.progress`.
+
+What Webox checks: addresses must be https to a public host name (no IP literals, local names, user names or passwords),
+also after each of at most 5 redirects, and only public IP addresses are connected to. No cookies, tokens or Webex data are
+sent. The server's type must be `video/mp4`, `video/webm`, `audio/mp4` or `audio/webm`, the content must be MP4 or WebM, and a
+file may have 2 GB at most. Files are streamed into the playback cache and deleted when the player closes. At most 24
+qualities (labels of 24 characters) and 4 buttons (60 characters).
+
+When no plugin takes the link, or the one that does is switched off, answers late, with an error or with addresses that cannot
+be fetched or played, the link plays in YouTube's own player. If a plugin had taken it, a toast says why.
 
 </details>
 
@@ -1235,6 +1280,8 @@ Run `cargo build` (it builds the example plugins), then `cargo test`.
     `message.edit_tag_clicked` opening a `ui.dialog` that closes with its plugin, the version 2 payloads, spans,
     `current`, `"inline": false`, `"plain"` / `"collapsed"` / `"attachments": false`;
   - `kept.rs`, `dialog.rs` and `ui/messages`: parsing, diff colours, folded runs, menus without dangling separators;
+  - `video.rs`: a link taken and answered once, late and foreign answers refused, addresses checked and lists capped;
+    `tasks.rs`: progress cards bounded and gone with their plugin, the save dialog answered, and never blocking `stop`;
   - `reactions.show_avatars` (off without a plugin, follows the plugin's switch, `max` / `size` clamped or refused);
   - `camera_filter_and_source_follow_the_plugin`: a plugin registering both through `Host::camera_filter` /
     `camera.source` and losing them when switched off.

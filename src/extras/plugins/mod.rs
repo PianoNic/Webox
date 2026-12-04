@@ -13,6 +13,8 @@ pub mod dialog;
 pub mod i18n;
 pub mod ui_views;
 pub mod chats;
+pub mod video;
+pub mod tasks;
 use settings::push_settings;
 use collabhost_plugin_api::{cs, unpack_contract, Accents, Decor, HostApi, Palette, PluginVTable, ThemeInfo, ABI_VERSION, CONTRACT_SYMBOL, ENTRY_SYMBOL};
 use serde_json::{Map, Value};
@@ -41,7 +43,9 @@ pub struct Outbox {
     /// `ui.dispatch`: actions to run through the action bus (`App::dispatch`, origin Plugin).
     pub(crate) dispatches: Vec<crate::Act>,
     /// `themes.reload`: theme ids to load again (their user assets changed).
-    pub theme_reloads: Vec<String> }
+    pub theme_reloads: Vec<String>,
+    /// `ui.save_file`: save dialogs to show (id, suggested file name).
+    pub save_dialogs: Vec<(u64, String)> }
 
 /// One message of a space as `space.history` hands it out (`date` / `time` UTC).
 struct Recent { id: String, author: String, email: String, mine: bool, text: String, date: String, time: String, published_ms: i64 }
@@ -67,7 +71,13 @@ struct Ctx { plugin: String, name: String, out: Arc<Mutex<Outbox>>, data: Arc<Mu
     /// Declarative views (`ui.view.set`), shared with the window.
     views: ui_views::Shared,
     /// External chats (`chats.*`), shared with the window.
-    chats: chats::Shared }
+    chats: chats::Shared,
+    /// The video link a plugin was asked to play (`video.*`).
+    videos: video::Shared,
+    /// Progress cards and save dialogs (`ui.progress`, `ui.save_file`).
+    tasks: tasks::Shared,
+    /// `stop` is running: nothing that waits for the person may begin.
+    stopping: std::sync::atomic::AtomicBool }
 
 /// `reactions.show_avatars`: small round avatars of the people who reacted, drawn after each reaction chip's count
 /// (ui/messages/who_reacted.rs). Off until an enabled plugin turns it on.
@@ -145,8 +155,12 @@ impl Loaded {
     /// Stops the plugin. Its open `ui.confirm` questions are dropped first (answered "no"), so threads it joins in `stop` are not
     /// left waiting for a dialog the window cannot show while it is inside `stop`.
     fn stop(&self) {
+        // (The flag first: a question asked from now on is answered "no" at once.)
+        self._ctx.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         lock(&self._ctx.confirms).retain(|q| q.plugin != self._ctx.plugin);
-        (self.c.stop)(self.inst)
+        lock(&self._ctx.tasks).forget(&self._ctx.plugin);
+        (self.c.stop)(self.inst);
+        self._ctx.stopping.store(false, std::sync::atomic::Ordering::SeqCst);
     }
     /// Sends event `name` (one of `EVENTS`) to this plugin if it subscribed to it: its answer, if any.
     fn event(&self, name: &str, json: &str) -> Option<String> {
@@ -206,6 +220,10 @@ pub struct Plugins {
     pub views: ui_views::Shared,
     /// The plugins' external chats (`chats.*`, plugins/chats.rs).
     chats: chats::Shared,
+    /// The video link a plugin was asked to play (plugins/video.rs).
+    videos: video::Shared,
+    /// The plugins' progress cards and save dialogs (plugins/tasks.rs).
+    tasks: tasks::Shared,
     /// The plugin views drawn in the last frame and in this one (for `ui.view.shown`).
     shown: HashSet<(String, String)>,
     drawn: HashSet<(String, String)>,
@@ -282,7 +300,8 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("people.search", 1, view::people_search),
     // `{"text","title","ok","cancel","timeout"}`: asks the person in a dialog; blocks the calling (plugin) thread until the
     // answer `{"ok": bool}`. Not on the UI thread.
-    ("ui.confirm", 1, confirm::ui_confirm),
+    // 2: "options" (a list of texts) to choose one of; confirmed, the answer has "option" (its index).
+    ("ui.confirm", 2, confirm::ui_confirm),
     // `{"id","value"}`: saves one of the plugin's own settings as if changed on its page (validated; passwords to the keyring),
     // on the next frame; the plugin then gets `settings.changed`.
     ("settings.set", 1, |c, a| match (a.get("id").and_then(Value::as_str), a.get("value")) {
@@ -367,6 +386,12 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("chats.messages", 1, chats::messages),
     ("chats.status", 1, chats::status),
     ("chats.sent", 1, chats::sent),
+    // Video links (plugins/video.rs, docs/plugins.md "Video links"): the answer to `video.play`.
+    ("video.source", 1, video::video_source),
+    // `{"name"}` -> `{"path"}` or `{"cancelled": true}`: the system's save dialog; blocks the calling (plugin) thread.
+    ("ui.save_file", 1, tasks::save_file),
+    // `{"id", "text", "got", "total"?}`: a progress card with Cancel (`ui.progress_cancelled`); `{"id", "done": true}` removes it.
+    ("ui.progress", 1, tasks::progress),
     // `{}` -> `{"lang", "fallbacks"}`: the active language, as the `i18n.strings` event sends it (plugins/i18n.rs).
     (i18n::METHOD, 1, |_, _| i18n::language()),
     // The data API (extras/data/, docs/plugins.md "Data API"). `{}` -> the model description.
@@ -464,9 +489,11 @@ const EVENTS: &[(&str, u32)] = &[
     // "mine"}` (`deleted`: a kept deleted message; `edited`: edited per the service or with earlier texts shown). Answer
     // `{"items": [{"id","label","icon"?,"danger"?}]}` (or the bare list): entries appended to the menu after a separator.
     // UI thread, once per opening.
-    ("message.menu", 1),
+    // 2: "link" (the web link or link card that was right-clicked; absent otherwise).
+    ("message.menu", 2),
     // One of the plugin's own entries was picked. Payload: `{"space","id","item"}`; sent only to the plugin that offered it.
-    ("message.menu_action", 1),
+    // 2: "link" as in `message.menu`.
+    ("message.menu_action", 2),
     // The menu of a space in the list opens (right-click on its row or the row's "···"). Payload: `{"space","title","direct",
     // "team"}`. Answer as `message.menu`. UI thread, once per opening.
     ("space.menu", 1),
@@ -496,6 +523,13 @@ const EVENTS: &[(&str, u32)] = &[
     ("chats.send", 1),
     // Older messages are wanted: `{"space", "before"}` (the id of the oldest one); answered with `chats.messages`.
     ("chats.older", 1),
+    // The person pressed play on a video link: `{"id", "url", "title", "start"}`. Answer `{"take": true}` and give the addresses
+    // with `video.source` from a thread of the plugin's own. Plugins are asked in order until one takes it. UI thread.
+    ("video.play", 1),
+    // One of the plugin's buttons in the player was pressed: `{"url", "title", "button"}`; sent only to the plugin that plays it.
+    ("video.action", 1),
+    // Cancel was pressed on one of the plugin's progress cards: `{"id"}`.
+    ("ui.progress_cancelled", 1),
 ];
 /// `host.capabilities`: every method and event with its version, as one flat object.
 fn capabilities() -> Value {
@@ -549,7 +583,7 @@ impl Plugins {
         let mut p = Plugins { dirs, list: vec![], out: Default::default(), install_root, data: Arc::new(Mutex::new(read_json(&data_file))),
             state_file: config.join("plugins.json"), data_file, settings_store: ps::Store::new(config), recent: Default::default(), seen: Default::default(),
             kept: Default::default(), fired: Default::default(), view: Default::default(), fed: false, confirms: Default::default(),
-            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), chats: Default::default(), shown: HashSet::new(), drawn: HashSet::new(), generation: 0 };
+            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), chats: Default::default(), videos: Default::default(), tasks: Default::default(), shown: HashSet::new(), drawn: HashSet::new(), generation: 0 };
         store::clean(&p.install_root);
         p.rescan();
         p
@@ -658,7 +692,7 @@ impl Plugins {
         let name = if e.name.trim().is_empty() { key.to_string() } else { e.name.clone() };
         let ctx = Box::new(Ctx { plugin: key.to_string(), name, out: self.out.clone(), data: self.data.clone(), data_file: self.data_file.clone(),
             settings: e.settings.values.clone(), recent: self.recent.clone(), kept: self.kept.clone(), view: self.view.clone(), confirms: self.confirms.clone(),
-            ui_thread: Some(self.ui_thread), avatars: Mutex::new(None), strings: e.labels.strings.clone(), hub: self.hub.clone(), views: self.views.clone(), chats: self.chats.clone(),
+            ui_thread: Some(self.ui_thread), avatars: Mutex::new(None), strings: e.labels.strings.clone(), hub: self.hub.clone(), views: self.views.clone(), chats: self.chats.clone(), videos: self.videos.clone(), tasks: self.tasks.clone(), stopping: Default::default(),
             hub_events: events(v, minor).iter().any(|x| x == crate::extras::data::EVENT) });
         let host = Box::new(HostApi { ctx: &*ctx as *const Ctx as Ptr, toast: Some(h_toast), send: Some(h_send), log: Some(h_log),
             data_get: Some(h_get), data_set: Some(h_set), free_str: Some(h_free), settings_get: Some(h_settings),
@@ -690,7 +724,7 @@ impl Plugins {
             if on && !e.enabled { push_settings(l, &e.settings); (l.c.start)(l.inst, &*l.host) } else if !on && e.enabled { crate::media::camera::hook::release(&e.key); l.stop() }
         }
         e.enabled = on && (e.loaded.is_some() || e.builtin);
-        if self.list[i].enabled { self.note_data_user(&self.list[i]); } else { self.hub.forget(&self.list[i].key); lock(&self.views).forget(&self.list[i].key); lock(&self.chats).forget(&self.list[i].key); }
+        if self.list[i].enabled { self.note_data_user(&self.list[i]); } else { self.hub.forget(&self.list[i].key); lock(&self.views).forget(&self.list[i].key); lock(&self.chats).forget(&self.list[i].key); lock(&self.tasks).forget(&self.list[i].key); }
         self.save_state();
         self.drop_kept_unless_logging();
     }
@@ -764,6 +798,7 @@ impl Plugins {
         lock(&self.views).forget(&e.key);
         unload(&mut e);
         lock(&self.chats).forget(&e.key);
+        lock(&self.tasks).forget(&e.key);
         if let Some(d) = plugin_files(&self.data_file, &e.key) { let _ = std::fs::remove_dir_all(d); } // what it stored (sign-ins) goes with it
         self.drop_kept_unless_logging();
         store::remove(&self.install_root, pkg)?;
@@ -816,9 +851,11 @@ impl Plugins {
     pub fn dialog_shown(&self) -> Option<&dialog::Dialog> { self.dialog.as_ref().filter(|d| self.is_enabled(&d.plugin)) }
 
     /// `message.menu_action`: the entry `item` of the plugin `plugin` was picked on message `id` of `space`. Sent to that plugin only.
-    pub fn message_menu_action(&self, plugin: &str, space: &str, id: &str, item: &str) {
+    pub fn message_menu_action(&self, plugin: &str, space: &str, id: &str, item: &str, link: Option<&str>) {
         let Some(l) = self.list.iter().filter(|e| e.enabled && e.key == plugin).find_map(|e| e.loaded.as_ref()) else { return };
-        l.event("message.menu_action", &serde_json::json!({ "space": space, "id": id, "item": item }).to_string());
+        let mut p = serde_json::json!({ "space": space, "id": id, "item": item });
+        if let Some(u) = link { p["link"] = u.into(); }
+        l.event("message.menu_action", &p.to_string());
     }
 
     /// A started plugin that lists `data.changed` switches the data store on (filled from the next frame).
@@ -1119,7 +1156,7 @@ pub(super) mod tests {
         use std::ffi::CStr;
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: Default::default(), data: Default::default(), data_file: Default::default(),
             settings: std::sync::Arc::new(std::sync::Mutex::new(serde_json::json!({ "x": true }).as_object().unwrap().clone())), recent: Default::default(), kept: Default::default(),
-            view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
+            view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default(), videos: Default::default(), tasks: Default::default(), stopping: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |m: &str, j: &str| {
             let (m, j) = (collabhost_plugin_api::cs(m), collabhost_plugin_api::cs(j));
@@ -1202,7 +1239,7 @@ pub(super) mod tests {
         let notice = crate::cloud::Message { notice: "Anna joined".into(), ..Default::default() };
         p.note_space("s1", &[msg("Anna", false, "one"), notice, msg("Me", true, "two"), msg("Anna", false, "three")]);
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: p.out.clone(), data: Default::default(), data_file: Default::default(), settings: Default::default(), recent: p.recent.clone(), kept: Default::default(),
-            view: p.view.clone(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
+            view: p.view.clone(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default(), videos: Default::default(), tasks: Default::default(), stopping: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |m: &str, j: serde_json::Value| {
             let (m, j) = (collabhost_plugin_api::cs(m), collabhost_plugin_api::cs(&j.to_string()));
@@ -1335,8 +1372,8 @@ pub(super) mod tests {
             super::MenuItem { plugin: key.clone(), id: "forget".into(), label: "Remove deleted message".into(), icon: "delete-regular".into(), danger: true },
             super::MenuItem { plugin: key.clone(), id: "clear".into(), label: "Clear this space's log".into(), icon: String::new(), danger: false },
         ]);
-        p.message_menu_action(&key, "s1", "m2", "forget");
-        p.message_menu_action("someone-else", "s1", "m2", "forget"); // not this plugin's entry: never delivered
+        p.message_menu_action(&key, "s1", "m2", "forget", None);
+        p.message_menu_action("someone-else", "s1", "m2", "forget", None); // not this plugin's entry: never delivered
         {
             let seen = MENU_SEEN.lock().unwrap();
             assert_eq!(seen.len(), 3);
@@ -1356,7 +1393,7 @@ pub(super) mod tests {
         let dir = std::env::temp_dir().join(format!("collabhost-nomenu-{}", std::process::id()));
         let p = super::Plugins::with_root(&dir, dir.join("installed"));
         assert!(p.message_menu(&serde_json::json!({ "space": "s1", "id": "m1", "deleted": true, "edited": true, "mine": true })).is_empty());
-        p.message_menu_action("x", "s1", "m1", "forget"); // nothing to deliver to, no panic
+        p.message_menu_action("x", "s1", "m1", "forget", None); // nothing to deliver to, no panic
         drop(p);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1383,7 +1420,7 @@ pub(super) mod tests {
         let dir = std::env::temp_dir().join(format!("collabhost-keep-{}", std::process::id()));
         let p = super::Plugins::with_root(&dir, dir.join("installed"));
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: p.out.clone(), data: Default::default(), data_file: Default::default(), settings: Default::default(),
-            recent: p.recent.clone(), kept: p.kept.clone(), view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
+            recent: p.recent.clone(), kept: p.kept.clone(), view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default(), videos: Default::default(), tasks: Default::default(), stopping: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |j: serde_json::Value| {
             let (m, j) = (collabhost_plugin_api::cs("message.keep"), collabhost_plugin_api::cs(&j.to_string()));

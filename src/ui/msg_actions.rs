@@ -38,6 +38,8 @@ pub(crate) struct MsgX {
     pub unfurl: super::unfurl::Unfurl,
     /// The YouTube video in the player (ui/youtube.rs).
     pub youtube: Option<super::youtube::Playing>,
+    /// A video link a plugin supplies, in Webox's own player (ui/messages/video/hosted.rs).
+    pub hosted: Option<super::messages::Hosted>,
     /// "Remind me in" reminders, soonest first (ui/msg_remind.rs).
     pub reminders: Vec<super::msg_remind::Reminder>,
 }

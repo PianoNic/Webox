@@ -505,3 +505,18 @@ Sending…	Wird gesendet…
 Zoom in	Vergrößern
 Zoom out	Verkleinern
 Fit to viewer	An Anzeige anpassen
+
+# A video link a plugin supplies (ui/messages/video/hosted.rs)
+The plugin can't play this video. Playing it with YouTube's player instead.	Das Plugin kann dieses Video nicht abspielen. Es wird stattdessen im Player von YouTube abgespielt.
+The plugin can't play this video (%1). Playing it with YouTube's player instead.	Das Plugin kann dieses Video nicht abspielen (%1). Es wird stattdessen im Player von YouTube abgespielt.
+The plugin did not answer in time. Playing the video with YouTube's player instead.	Das Plugin hat nicht rechtzeitig geantwortet. Das Video wird stattdessen im Player von YouTube abgespielt.
+Couldn't load this quality (%1)	Diese Qualität konnte nicht geladen werden (%1)
+Open on YouTube	Auf YouTube öffnen
+Quality	Qualität
+Cancelled	Abgebrochen
+the file is too large	die Datei ist zu groß
+the connection was lost	die Verbindung ist abgebrochen
+the server sent something other than a video	der Server hat etwas anderes als ein Video geschickt
+this address is not allowed	diese Adresse ist nicht erlaubt
+the server answered %1	der Server hat mit %1 geantwortet
+the server can't be reached	der Server ist nicht erreichbar
