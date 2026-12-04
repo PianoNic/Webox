@@ -30,6 +30,20 @@ const STATUS_EMOJI: &str = "status-emoji-picker";
 fn now_ms() -> i64 { crate::i18n::now_ms() }
 fn offset(now: i64) -> i32 { crate::i18n::local_offset_secs(now / 1000) }
 
+impl App {
+    /// Your cover picture (decoded on first use): its texture and size.
+    pub(crate) fn my_cover(&mut self, ctx: &egui::Context) -> Option<(egui::TextureId, [usize; 2])> {
+        if self.cover.is_none() {
+            if let Some(img) = self.cover_bytes.take().and_then(|b| crate::assets::photos::decode_net(&b).ok()) {
+                let img = img.to_rgba8();
+                let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                self.cover = Some(ctx.load_texture("cover", ci, egui::TextureOptions::LINEAR));
+            }
+        }
+        self.cover.as_ref().map(|h| (h.id(), h.size()))
+    }
+}
+
 /// Opens the custom-status dialog with the current text. Used by the header's status button and by the avatar menu's
 /// "Status" item.
 pub(crate) fn open_status_dialog(ctx: &egui::Context, current: &str) {
@@ -102,14 +116,7 @@ impl App {
         // (opens the status dialog), "Edit profile", separator, "Settings", "Help" with chevron, separator, "Sign out",
         // "Exit %1" (%1 = this app's name). No icons. Menu width 318. Availability holds the presence entries, Help the
         // app-wide help entries.
-        if self.cover.is_none() {
-            if let Some(img) = self.cover_bytes.take().and_then(|b| crate::assets::photos::decode_net(&b).ok()) {
-                let img = img.to_rgba8();
-                let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
-                self.cover = Some(ctx.load_texture("cover", ci, egui::TextureOptions::LINEAR));
-            }
-        }
-        let card = menu::ProfileCard { name: self.me.name.clone(), email: self.me.email.clone(), photo, cover: self.cover.as_ref().map(|h| (h.id(), h.size())) };
+        let card = menu::ProfileCard { name: self.me.name.clone(), email: self.me.email.clone(), photo, cover: self.my_cover(ctx) };
         let presence = presence_text(&self.me.status);
         let avail = Item::new("avail", crate::tr!("ApplicationMenuController", "Availability").into_owned()).submenu();
         let items: Vec<Entry> = vec![

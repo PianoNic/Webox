@@ -62,7 +62,7 @@ pub(crate) struct CallUi {
     /// When starting the ringtone / ringback last failed (no output device opened, or the sound file can't be decoded):
     /// retried at most every `MIC_RETRY_SECS` while the call rings, never per frame.
     ring_fail_at: Option<std::time::Instant>,
-    ins: Vec<Dev>, outs: Vec<Dev>, listed_at: f64,
+    pub(crate) ins: Vec<Dev>, pub(crate) outs: Vec<Dev>, listed_at: f64,
     /// Device enumeration runs on a worker thread (it blocks for a noticeable time on Windows); the answer lands here.
     dev_job: Option<std::sync::mpsc::Receiver<(Vec<Dev>, Vec<Dev>)>>,
     // Call history, calendar, scheduler, keypad (ui/meetcall.rs).

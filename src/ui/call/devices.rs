@@ -9,7 +9,14 @@ impl App {
         if self.call.choice.is_none() { self.call.choice = Some(Choice::load(&self.settings)); }
         self.call.choice.clone().unwrap_or_default()
     }
-    pub(super) fn save_choice(&mut self, c: Choice) {
+    /// A choice that changes while it is dragged (the output volume): it reaches the cached choice, the settings and a running
+    /// call at once, and is written to disk by the caller when the drag ends.
+    pub(crate) fn set_choice_live(&mut self, c: Choice) {
+        c.store(&mut self.settings);
+        if self.call.cur.as_ref().is_some_and(|x| x.ended_at.is_none()) { if let Some(cl) = &self.client { cl.req(Req::Call(CallReq::Devices(c.clone()))); } }
+        self.call.choice = Some(c);
+    }
+    pub(crate) fn save_choice(&mut self, c: Choice) {
         c.store(&mut self.settings);
         system::save_settings(&self.cfg, &self.settings);
         if self.call.cur.as_ref().is_some_and(|x| x.ended_at.is_none()) { if let Some(cl) = &self.client { cl.req(Req::Call(CallReq::Devices(c.clone()))); } }
@@ -27,7 +34,7 @@ impl App {
     }
     /// Device lists, refreshed at most every `LIST_EVERY` s while a picker is visible (hot-plug). The enumeration itself runs
     /// on a worker thread so the UI never waits for it; the previous list stays on screen until the new one arrives.
-    fn refresh_devices(&mut self, now: f64) {
+    pub(crate) fn refresh_devices(&mut self, now: f64) {
         // Linux: listing opens every ALSA PCM (cpal probes each one), so not every 2 s.
         const LIST_EVERY: f64 = if cfg!(target_os = "linux") { 10.0 } else { 2.0 };
         if let Some(rx) = &self.call.dev_job {

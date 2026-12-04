@@ -145,6 +145,11 @@ $Scenes = [ordered]@{
     'night_chat_tooltip'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '342,683' }
     'discord_tooltip'           = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_POINTER = '342,683' }
     'night_chat_dropdown'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'dropdown' }
+    # The self panel across the server bar and the list (cover picture behind it), its microphone menu with the device list,
+    # and its speaker menu with the volume.
+    'discord_self_panel'        = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2' }
+    'night_chat_audio_in'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'audio-in-dev' }
+    'discord_audio_out'         = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_MENU = 'audio-out' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

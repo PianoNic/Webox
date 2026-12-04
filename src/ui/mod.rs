@@ -57,7 +57,8 @@ pub(crate) mod search_results;
 pub(crate) mod profile;
 pub(crate) mod profile_menu;
 pub(crate) mod profile_card;
-pub(crate) mod user_popout; // a person's card as a small popout in a theme's flat look // the status menu as a profile card (header variant `profile: card`)
+pub(crate) mod user_popout;
+pub(crate) mod audio_menu; // the self panel's microphone and speaker menus (`menu.audio`) // a person's card as a small popout in a theme's flat look // the status menu as a profile card (header variant `profile: card`)
 pub(crate) mod profile_panel; // the profile panel beside a 1:1 conversation (conversation variant `profile_panel: side`)
 pub(crate) mod app_dialogs;
 pub(crate) mod status_time;

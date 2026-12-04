@@ -199,7 +199,7 @@ impl eframe::App for App {
         self.decor_effects(ctx); // design-plugin effects (burst, ripple, June sparkle), drawn last, no input (ui/theme/fx.rs)
 
         self.shortcut_search(ctx, &t); self.shortcut_dialogs(ctx, &t); // Ctrl+/ popup, sign-out confirm
-        if !self.need_login { self.appwide_dialogs(ctx, &t, now); } // profile / help / device / update dialogs (ui/app_dialogs.rs)
+        if !self.need_login { self.appwide_dialogs(ctx, &t, now); self.audio_menus(ctx, &t, now); } // + the self panel's device menus // profile / help / device / update dialogs (ui/app_dialogs.rs)
 
         for (i, (text, _)) in self.toasts.iter().enumerate() {
             egui::Area::new(egui::Id::new(("toast", i))).anchor(egui::Align2::RIGHT_BOTTOM, [-20.0, -110.0 - 62.0 * i as f32]).show(ctx, |ui| {
@@ -247,6 +247,8 @@ impl eframe::App for App {
                     super::menu::menu_open(ctx, &m);
                     if m == "status-dnd" { super::menu::menu_open(ctx, "status"); }
                     if m == "dropdown" { super::menu::menu_open(ctx, "status-dialog"); super::menu::menu_open(ctx, "dropdown-status-clear-after"); }
+                    // The self panel's device menus (WebCord): audio-in, audio-out, or audio-in-dev / audio-out-dev with the device list.
+                    if let Some(main) = m.strip_suffix("-dev") { super::menu::menu_open(ctx, main); }
                     if m == "status-dialog" { ctx.data_mut(|d| d.insert_temp(egui::Id::new("status-dialog-text"), String::new())); }
                 }
             }
