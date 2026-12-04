@@ -297,7 +297,7 @@ impl App {
 
         if !self.notify.toasts.is_empty() && ctx.embed_viewports() {
             // No multi-viewport support: fall back to the in-window toast.
-            let list: Vec<Toast> = self.notify.toasts.drain(..).collect();
+            let list: Vec<Toast> = std::mem::take(&mut self.notify.toasts);
             for ts in list { self.toast(format!("{}: {}", ts.title, ts.body), now); }
         }
         if !self.notify.toasts.is_empty() { self.show_toasts(ctx, t, clock); } else { self.notify.hwnd = None; self.notify.placed = None; self.notify.shaped = None; }
@@ -383,7 +383,7 @@ impl App {
                     let o = draw_card(ui, icons, &t, ts, lay, rect, photos.get(&ts.id).copied().flatten(), if comp { fin.min(fout) as f32 } else { 1.0 });
                     ts.hovered = o.hovered;
                     if o.close { ts.dismissed = true; ts.deadline = clock; }
-                    if let Some(b) = o.button { hub.out.push(Out::Button(ts.clone(), ts.buttons[b].0)); ts.dismissed = true; ts.deadline = clock; }
+                    if let Some(b) = o.button { hub.out.push(Out::Button(Box::new(ts.clone()), ts.buttons[b].0)); ts.dismissed = true; ts.deadline = clock; }
                     else if o.clicked { hub.out.push(Out::Open(ts.space.clone())); ts.dismissed = true; ts.deadline = clock; }
                 }
             });
@@ -441,7 +441,7 @@ impl App {
             n::close(id);
             if let Some(t) = token { hub.out.push(Out::Token(t)); } // raises the window for this very action (its show_main), not another
             match ts.buttons.iter().find(|b| b.0 == key).map(|b| b.0) {
-                Some(b) => hub.out.push(Out::Button(ts, b)),
+                Some(b) => hub.out.push(Out::Button(Box::new(ts), b)),
                 None => hub.out.push(Out::Open(ts.space.clone())),
             }
         }

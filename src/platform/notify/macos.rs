@@ -58,7 +58,7 @@ impl App {
                 continue;
             };
             match ts.buttons.iter().find(|(b, _, _)| *b == a.action) {
-                Some((b, _, _)) => self.notify.out.push(Out::Button(ts.clone(), b)),
+                Some((b, _, _)) => self.notify.out.push(Out::Button(Box::new(ts.clone()), b)),
                 None => self.notify.out.push(Out::Open(ts.space.clone())),
             }
         }

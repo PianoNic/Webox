@@ -145,7 +145,7 @@ pub(crate) fn stream_configs(dev: &cpal::Device, input: bool, buf: Option<u32>) 
         let ranges: Vec<cpal::SupportedStreamConfigRange> = if input { dev.supported_input_configs().map(|c| c.collect()) } else { dev.supported_output_configs().map(|c| c.collect()) }.unwrap_or_default();
         let fits = |r: &&cpal::SupportedStreamConfigRange| r.sample_format() == def.sample_format() && r.min_sample_rate().0 <= RATE && RATE <= r.max_sample_rate().0;
         if let Some(r) = ranges.iter().filter(fits).find(|r| r.channels() == def.channels()).or_else(|| ranges.iter().find(fits)) {
-            let mut c = r.clone().with_sample_rate(cpal::SampleRate(RATE)).config();
+            let mut c = (*r).with_sample_rate(cpal::SampleRate(RATE)).config();
             if let (Some(b), cpal::SupportedBufferSize::Range { min, max }) = (buf, r.buffer_size()) {
                 if *min <= b && b <= *max { v.push((cpal::StreamConfig { buffer_size: cpal::BufferSize::Fixed(b), ..c.clone() }, def.sample_format())); }
             }
@@ -339,7 +339,7 @@ impl Engine {
     pub fn close(&self) { let _ = self.tx.send(Cmd::Close); }
 }
 
-fn to_f32<T: cpal::Sample>(v: T) -> f32 where T: cpal::SizedSample, f32: cpal::FromSample<T> { v.to_sample::<f32>() }
+fn to_f32<T>(v: T) -> f32 where T: cpal::Sample + cpal::SizedSample, f32: cpal::FromSample<T> { v.to_sample::<f32>() }
 
 /// Builds the stream with the first config that works (`stream_configs` order); the last one's error otherwise.
 pub(crate) fn first_ok(cfgs: &[(cpal::StreamConfig, cpal::SampleFormat)], mut build: impl FnMut(&cpal::StreamConfig, cpal::SampleFormat) -> Result<cpal::Stream, String>) -> Result<cpal::Stream, String> {
@@ -509,7 +509,7 @@ mod tests {
         let mut dec = Decoder::new(RATE, Channels::Mono).unwrap();
         let pcm = tone(440.0, 1000, 0.5);
         let (mut out, mut bytes) = (vec![], 0);
-        for f in pcm.chunks_exact(FRAME) {
+        for f in pcm.as_chunks::<FRAME>().0.iter() {
             let mut pkt = [0u8; 1275];
             let n = enc.encode(f, &mut pkt).unwrap();
             bytes += n;

@@ -325,7 +325,7 @@ impl Session {
                         dbg_conn(&format!("call: roap ANSWER seq={seq} not applied: {}", scrub(&e)));
                         // the round is over either way; a media reconnect's attempt failed
                         if let Some(c) = self.calls.cur.as_mut() { (c.roap_done, c.offer_at) = (true, None); if c.recovery.attempt_at.is_some() { c.recovery.attempt_failed = true; } }
-                        self.media_trouble(&crate::trq!("Media negotiation failed: the media server's answer wasn't accepted.").into_owned());
+                        self.media_trouble(&crate::trq!("Media negotiation failed: the media server's answer wasn't accepted."));
                     }
                 }
             }

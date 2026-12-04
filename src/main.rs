@@ -147,6 +147,9 @@ enum Act {
     ComposerTool(&'static str),
 }
 
+/// What a resolved theme was resolved for: theme, plugin generation, minute, my name, and the last flag of `apply_theme`.
+type ThemeKey = (ThemeId, u64, i64, String, bool);
+
 struct App {
     cfg: PathBuf, settings: serde_json::Value, client: Option<cloud::Client>, status: String,
     me: Person, spaces: Vec<Space>, teams: Vec<Team>, people: Vec<Person>, meetings: Vec<Meeting>,
@@ -161,7 +164,7 @@ struct App {
     new_space: Option<String>, dial: String, show_shortcuts: bool, pending_space: Option<String>,
     shot: Option<PathBuf>, frames: u32, applied: Option<Th>, minimize: bool,
     /// The resolved theme and what it was resolved for (`apply_theme`): theme, plugin generation, minute, my name.
-    theme_cache: Option<((ThemeId, u64, i64, String, bool), Th)>,
+    theme_cache: Option<(ThemeKey, Th)>,
     /// The selection colour the visuals were last set with (a different one means egui replaced them).
     theme_sel: Option<Color32>,
     /// egui time of the last keyboard / pointer input (the text cursor stops blinking 10 s after it, ui/frame.rs).
