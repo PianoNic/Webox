@@ -152,7 +152,9 @@ pub enum SysKind {
     Leave,
     /// The space's name changed.
     Rename,
-    /// Anything else (space created, message deleted, ...).
+    /// A message or reply was deleted (Webex shows a row for it; Discord does not).
+    Deleted,
+    /// Anything else (space created, ...).
     #[default]
     Other,
 }
