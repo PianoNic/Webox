@@ -1478,9 +1478,9 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   joins and leaves, renames, ...), `line` (chat-app system rows: one line in the message column with a small icon centred in
   the avatar column, green phone for a call, grey tilted phone for a missed one, green arrow for a join or add, red arrow for
   a leave or removal, grey pencil for a rename, else a grey info icon, asked for by the names `handset-filled`,
-  `arrow-right-bold`, `arrow-left-bold` (without a theme's own: Momentum's `arrow-tail-down-bold` turned), `edit-filled`, `info-circle-regular` so a theme can draw its own; the sentence in
+  `arrow-right-bold`, `arrow-left-bold` (without a theme's own: Momentum's `arrow-tail-down-bold` turned), `edit-filled`, `delete-regular` (a grey trash can for a deleted message), `info-circle-regular` so a theme can draw its own; the sentence in
   the muted text colour with each person's own name in bold in the primary text colour (a click opens their profile), the
-  time at the end in a smaller font ("today at 19:54"); the row has the hover fill and ends a group of messages).
+  time at the end in a smaller font ("today at 19:54"); the row has the hover fill; it starts like a group of messages, with the group gap above it and the next message starting a new group below it, while consecutive system rows stack without a gap).
   `search`: `menu` (the header's search field with its result menu; the full search's results replace the space list),
   `side` (a 240 pt search box at the right end of the chat header, a little wider while it has the focus, "Search <chat
   name>", the magnifier at its right and a clear button once something is typed; Ctrl+F and "Search in space" put the cursor

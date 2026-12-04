@@ -124,6 +124,8 @@ $Scenes = [ordered]@{
     'night_chat_system'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8' }
     'night_chat_system_hover' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8'; WEBOX_SHOT_POINTER = '900,420' }
     'discord_system'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's8' }
+    # Scrolled up to the run of consecutive system rows (they stack without a group gap).
+    'night_chat_system_run'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8'; WEBOX_SHOT_POINTER = '900,300'; WEBOX_SHOT_WHEEL = '40-43:75' }
     # WebCord's call inside the conversation (made-up call, nothing is called): a 1:1 audio call, a group call of three, a video
     # call, and the voice panel over the self panel while another conversation is open.
     'night_chat_call'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2' }

@@ -162,10 +162,10 @@ impl Session {
                 let own = author.is_null() || same(actor, author);
                 let (by, of) = (name_of(self, actor).unwrap_or_default(), name_of(self, author).unwrap_or_default());
                 let sys = match (reply, own) {
-                    (false, true) => ev(SysKind::Other, "{{0}} deleted their own message.", vec![who(self, actor)]),
-                    (false, false) => ev(SysKind::Other, "{{0}} deleted {{1}}'s message.", vec![who(self, actor), who(self, author)]),
-                    (true, true) => ev(SysKind::Other, "{{0}} deleted their own reply", vec![who(self, actor)]),
-                    (true, false) => ev(SysKind::Other, "{{0}} deleted {{1}}'s reply", vec![who(self, actor), who(self, author)]),
+                    (false, true) => ev(SysKind::Deleted, "{{0}} deleted their own message.", vec![who(self, actor)]),
+                    (false, false) => ev(SysKind::Deleted, "{{0}} deleted {{1}}'s message.", vec![who(self, actor), who(self, author)]),
+                    (true, true) => ev(SysKind::Deleted, "{{0}} deleted their own reply", vec![who(self, actor)]),
+                    (true, false) => ev(SysKind::Deleted, "{{0}} deleted {{1}}'s reply", vec![who(self, actor), who(self, author)]),
                 };
                 Some((match (reply, is_me(self, actor), own) {
                     (false, true, true) => crate::trq!("You deleted your message.").into_owned(),
