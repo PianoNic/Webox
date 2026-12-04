@@ -147,6 +147,8 @@ impl App {
                     prev.clear();
                 }
                 if ri < folded_until { continue; }
+                // A system row ends the group: the next message shows its header again.
+                if !m.notice.is_empty() && self.system_lines() { self.sys_row(ui, t, &c, m); prev.clear(); prev_share = false; continue; }
                 if !m.notice.is_empty() && !m.group.is_empty() { self.group_row(ui, &c, m); prev.clear(); prev_share = false; continue; }
                 if !m.notice.is_empty() { self.notice_row(ui, &c, m); prev.clear(); prev_share = false; continue; }
                 // Grouping: same sender, within a few minutes, and not right after a share.

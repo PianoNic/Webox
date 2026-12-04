@@ -170,6 +170,7 @@ pub(crate) use loading_item::*;
 mod multisel;
 pub(crate) use multisel::*;
 mod rows;
+mod sysrow;
 pub(crate) use rows::row_cache_len;
 mod media;
 mod video;

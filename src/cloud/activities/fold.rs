@@ -50,10 +50,11 @@ impl Session {
 
     /// The info row for a non-message activity, or `None`, worded with the language pack's strings (context "QObject",
     /// e.g. "{{0}} left the space.", "This starts the space, created by {{0}}.", "{{0}} was unavailable.",
-    /// "You had a call ({{0}})"). `space` is the conversation the activity belongs to: activities carry no `target` in a
+    /// "You had a call ({{0}})"), and the row as data (`SysEvent`) for layouts that word it themselves (`None` when a name
+    /// it needs is unknown). `space` is the conversation the activity belongs to: activities carry no `target` in a
     /// listing, so 1:1 vs. group comes from the space (`tags` ONE_ON_ONE in the conversation list) or the create's own
     /// `object.tags`.
-    pub(crate) fn notice_text(&mut self, a: &Value, key_url: &str, space: &str) -> Option<String> {
+    pub(crate) fn notice_text(&mut self, a: &Value, key_url: &str, space: &str) -> Option<(String, Option<SysEvent>)> {
         let sp = self.spaces.get(space).cloned();
         let tagged = |v: &Value, t: &str| v["tags"].as_array().is_some_and(|x| x.iter().any(|x| x == t));
         let direct = sp.as_ref().is_some_and(|s| s.direct) || tagged(&a["object"], "ONE_ON_ONE") || tagged(&a["target"], "ONE_ON_ONE");
@@ -73,6 +74,16 @@ impl Session {
         };
         let is_me = |s: &Self, p: &Value| s.actor_is_me(p) || (!s.my_email.is_empty() && st(p, "email").eq_ignore_ascii_case(&s.my_email));
         let same = |x: &Value, y: &Value| { let (i, u) = (st(x, "id"), st(x, "entryUUID")); (!i.is_empty() && i == st(y, "id")) || (!u.is_empty() && u == st(y, "entryUUID")) };
+        // A person as a system row names them (bold, their profile on a click); `None` without a name.
+        let who = |s: &Self, p: &Value| -> Option<SysArg> {
+            let id = [st(p, "id"), st(p, "entryUUID")].into_iter().find(|x| !x.is_empty()).unwrap_or_default();
+            let email = [st(p, "emailAddress"), st(p, "email")].into_iter().find(|x| !x.is_empty()).unwrap_or_default();
+            name_of(s, p).map(|name| SysArg::Person(SysPerson { name, id, email, me: is_me(s, p) }))
+        };
+        // The row as data, `None` when one of its fillers is unknown.
+        let ev = |kind: SysKind, template: &'static str, args: Vec<Option<SysArg>>| -> Option<SysEvent> {
+            args.into_iter().collect::<Option<Vec<_>>>().map(|args| SysEvent { kind, template, args })
+        };
         let o = &a["object"];
         let actor = &a["actor"];
         match (a["verb"].as_str().unwrap_or(""), o["objectType"].as_str().unwrap_or("")) {
@@ -82,7 +93,12 @@ impl Session {
                 let by_me = initiator.is_some_and(|p| is_me(self, p));
                 let secs = o["duration"].as_u64().unwrap_or(0);
                 let person = |s: &Self, p: &Value| name_of(s, &p["person"]).or_else(|| name_of(s, p));
-                Some(match (direct, secs, by_me) {
+                // Discord's words: who started the call and how long it lasted; a 1:1 call to me that nobody took is a missed one.
+                let caller = initiator.and_then(|p| who(self, &p["person"]).or_else(|| who(self, p)));
+                let dur = Some(SysArg::Duration(secs));
+                let sys = if direct && secs == 0 && !by_me { ev(SysKind::MissedCall, "You missed a call from {{0}} that lasted {{1}}.", vec![caller, dur]) }
+                    else { ev(SysKind::Call, "{{0}} started a call that lasted {{1}}.", vec![caller, dur]) };
+                Some((match (direct, secs, by_me) {
                     (true, 0, true) => {
                         let other = parts.iter().find(|p| !is_me(self, p)).and_then(|p| person(self, p));
                         crate::trq!("{{0}} was unavailable.", other.unwrap_or_default())
@@ -92,38 +108,50 @@ impl Session {
                     (false, 0, true) => crate::trq!("You started a meeting but no one was available.").into_owned(),
                     (false, 0, false) => crate::trq!("{{0}} started a meeting but no one was available.", initiator.and_then(|p| person(self, p)).unwrap_or_default()),
                     (false, _, _) => crate::trq!("You had a meeting ({{0}})", call_duration(secs)),
-                })
+                }, sys))
             }
             ("leave", "person") => {
                 let self_left = actor.is_null() || same(actor, o);
-                let who = name_of(self, o).unwrap_or_default();
+                let who_s = name_of(self, o).unwrap_or_default();
                 let by = name_of(self, actor).unwrap_or_default();
-                Some(match (team, self_left, is_me(self, o), is_me(self, actor)) {
+                let sys = match (team, self_left) {
+                    (false, true) => ev(SysKind::Leave, "{{0}} left the space.", vec![who(self, o)]),
+                    (false, false) => ev(SysKind::Leave, "{{0}} removed {{1}} from this space.", vec![who(self, actor), who(self, o)]),
+                    (true, true) => ev(SysKind::Leave, "{{0}} left the team.", vec![who(self, o)]),
+                    (true, false) => ev(SysKind::Leave, "{{0}} removed {{1}} from this team.", vec![who(self, actor), who(self, o)]),
+                };
+                Some((match (team, self_left, is_me(self, o), is_me(self, actor)) {
                     (false, true, true, _) => crate::trq!("You left the space.").into_owned(),
-                    (false, true, false, _) => crate::trq!("{{0}} left the space.", who),
-                    (false, false, _, true) => crate::trq!("You removed {{0}} from this space.", who),
-                    (false, false, _, false) => crate::trq!("{{0}} removed {{1}} from this space.", by, who),
+                    (false, true, false, _) => crate::trq!("{{0}} left the space.", who_s),
+                    (false, false, _, true) => crate::trq!("You removed {{0}} from this space.", who_s),
+                    (false, false, _, false) => crate::trq!("{{0}} removed {{1}} from this space.", by, who_s),
                     (true, true, true, _) => crate::trq!("You left the team.").into_owned(),
-                    (true, true, false, _) => crate::trq!("{{0}} left the team.", who),
-                    (true, false, _, true) => crate::trq!("You removed {{0}} from this team.", who),
-                    (true, false, _, false) => crate::trq!("{{0}} removed {{1}} from this team.", by, who),
-                })
+                    (true, true, false, _) => crate::trq!("{{0}} left the team.", who_s),
+                    (true, false, _, true) => crate::trq!("You removed {{0}} from this team.", who_s),
+                    (true, false, _, false) => crate::trq!("{{0}} removed {{1}} from this team.", by, who_s),
+                }, sys))
             }
             ("add", "person") if !direct => {
-                let who = name_of(self, o).unwrap_or_default();
+                let who_s = name_of(self, o).unwrap_or_default();
                 let by = name_of(self, actor).unwrap_or_default();
-                Some(match (team, same(actor, o), is_me(self, o), is_me(self, actor)) {
+                let sys = match (team, same(actor, o)) {
+                    (false, true) => ev(SysKind::Join, "{{0}} joined this space.", vec![who(self, o)]),
+                    (false, false) => ev(SysKind::Join, "{{0}} added {{1}} to this space.", vec![who(self, actor), who(self, o)]),
+                    (true, true) => ev(SysKind::Join, "{{0}} joined this team.", vec![who(self, o)]),
+                    (true, false) => ev(SysKind::Join, "{{0}} added {{1}} to this team.", vec![who(self, actor), who(self, o)]),
+                };
+                Some((match (team, same(actor, o), is_me(self, o), is_me(self, actor)) {
                     (false, true, true, _) => crate::trq!("You joined this space.").into_owned(),
-                    (false, true, false, _) => crate::trq!("{{0}} joined this space.", who),
-                    (false, false, _, true) => crate::trq!("You added {{0}} to this space.", who),
+                    (false, true, false, _) => crate::trq!("{{0}} joined this space.", who_s),
+                    (false, false, _, true) => crate::trq!("You added {{0}} to this space.", who_s),
                     (false, false, true, false) => crate::trq!("{{0}} added you to this space. Welcome.", by),
-                    (false, false, false, false) => crate::trq!("{{0}} added {{1}} to this space.", by, who),
+                    (false, false, false, false) => crate::trq!("{{0}} added {{1}} to this space.", by, who_s),
                     (true, true, true, _) => crate::trq!("You joined this team.").into_owned(),
-                    (true, true, false, _) => crate::trq!("{{0}} joined this team.", who),
-                    (true, false, _, true) => crate::trq!("You added {{0}} to this team.", who),
+                    (true, true, false, _) => crate::trq!("{{0}} joined this team.", who_s),
+                    (true, false, _, true) => crate::trq!("You added {{0}} to this team.", who_s),
                     (true, false, true, false) => crate::trq!("{{0}} added you to this team. Welcome.", by),
-                    (true, false, false, false) => crate::trq!("{{0}} added {{1}} to this team.", by, who),
-                })
+                    (true, false, false, false) => crate::trq!("{{0}} added {{1}} to this team.", by, who_s),
+                }, sys))
             }
             // A deleted message ("You deleted your message. 12/15/2025, 3:08 PM"). The service replaces the activity by a
             // `tombstone` with the same id: `actor` deleted it, `object.actor` wrote it. A tombstone of an edit is not shown.
@@ -133,7 +161,13 @@ impl Session {
                 let author = &o["actor"];
                 let own = author.is_null() || same(actor, author);
                 let (by, of) = (name_of(self, actor).unwrap_or_default(), name_of(self, author).unwrap_or_default());
-                Some(match (reply, is_me(self, actor), own) {
+                let sys = match (reply, own) {
+                    (false, true) => ev(SysKind::Other, "{{0}} deleted their own message.", vec![who(self, actor)]),
+                    (false, false) => ev(SysKind::Other, "{{0}} deleted {{1}}'s message.", vec![who(self, actor), who(self, author)]),
+                    (true, true) => ev(SysKind::Other, "{{0}} deleted their own reply", vec![who(self, actor)]),
+                    (true, false) => ev(SysKind::Other, "{{0}} deleted {{1}}'s reply", vec![who(self, actor), who(self, author)]),
+                };
+                Some((match (reply, is_me(self, actor), own) {
                     (false, true, true) => crate::trq!("You deleted your message.").into_owned(),
                     (false, true, false) => crate::trq!("You deleted {{0}}'s message.", of),
                     (false, false, true) => crate::trq!("{{0}} deleted their own message.", by),
@@ -142,13 +176,14 @@ impl Session {
                     (true, true, false) => crate::trq!("You deleted {{0}}'s reply", of),
                     (true, false, true) => crate::trq!("{{0}} deleted their own reply", by),
                     (true, false, false) => crate::trq!("{{0}} deleted {{1}}'s reply", by, of),
-                })
+                }, sys))
             }
             ("update", "conversation") if !st(o, "displayName").is_empty() => {
                 let ku = Some(st(a, "encryptionKeyUrl")).filter(|k| !k.is_empty()).unwrap_or_else(|| key_url.to_string());
                 let title = self.decrypt(&st(o, "displayName"), &ku);
-                Some(if is_me(self, actor) { crate::trq!("You renamed this space to \"{{0}}\".", title) }
-                     else { crate::trq!("{{0}} renamed this space to \"{{1}}\".", name_of(self, actor).unwrap_or_default(), title) })
+                let sys = ev(SysKind::Rename, "{{0}} renamed this space to \"{{1}}\".", vec![who(self, actor), Some(SysArg::Text(title.clone()))]);
+                Some((if is_me(self, actor) { crate::trq!("You renamed this space to \"{{0}}\".", title) }
+                     else { crate::trq!("{{0}} renamed this space to \"{{1}}\".", name_of(self, actor).unwrap_or_default(), title) }, sys))
             }
             // A 1:1 has no start sentence (every "This starts the …" string is for a space or a team).
             ("create", "conversation") if !direct => {
@@ -157,7 +192,19 @@ impl Session {
                 // A general space is titled "General" in the list: its start sentence names the team.
                 let known = |s: &Space| if team { super::super::lists::team_name(&s.team).unwrap_or_else(|| s.title.clone()) } else { s.title.clone() };
                 let title = Some(if own.is_empty() { sp.as_ref().map(known).unwrap_or_default() } else { self.decrypt(&own, &ku) }).filter(|t| !t.trim().is_empty());
-                Some(match (team, title, name_of(self, actor)) {
+                let (by, by_arg) = (name_of(self, actor), who(self, actor));
+                let named = Some(SysArg::Text(title.clone().unwrap_or_default()));
+                let sys = match (team, title.is_some(), by_arg.is_some()) {
+                    (false, true, true) => ev(SysKind::Other, "This starts the \"{{0}}\" space, created by {{1}}.", vec![named, by_arg]),
+                    (false, false, true) => ev(SysKind::Other, "This starts the space, created by {{0}}.", vec![by_arg]),
+                    (false, true, false) => ev(SysKind::Other, "This starts the \"{{0}}\" space.", vec![named]),
+                    (false, false, false) => ev(SysKind::Other, "This starts the space.", vec![]),
+                    (true, true, true) => ev(SysKind::Other, "This starts the \"{{0}}\" team, created by {{1}}.", vec![named, by_arg]),
+                    (true, false, true) => ev(SysKind::Other, "This starts the team, created by {{0}}.", vec![by_arg]),
+                    (true, true, false) => ev(SysKind::Other, "This starts the \"{{0}}\" team.", vec![named]),
+                    (true, false, false) => ev(SysKind::Other, "This starts the team.", vec![]),
+                };
+                Some((match (team, title, by) {
                     (false, Some(t), Some(by)) => crate::trq!("This starts the \"{{0}}\" space, created by {{1}}.", t, by),
                     (false, None, Some(by)) => crate::trq!("This starts the space, created by {{0}}.", by),
                     (false, Some(t), None) => crate::trq!("This starts the \"{{0}}\" space.", t),
@@ -166,7 +213,7 @@ impl Session {
                     (true, None, Some(by)) => crate::trq!("This starts the team, created by {{0}}.", by),
                     (true, Some(t), None) => crate::trq!("This starts the \"{{0}}\" team.", t),
                     (true, None, None) => crate::trq!("This starts the team.").into_owned(),
-                })
+                }, sys))
             }
             _ => None,
         }
@@ -226,9 +273,9 @@ impl Session {
                 },
                 // The members added within seconds of the space's creation are not announced.
                 "add" if a["object"]["objectType"] == "person" && create_ms.is_some_and(|c| (super::super::people::iso_ms(&st(a, "published")) - c).abs() < 5000) => {}
-                _ => if let Some(text) = self.notice_text(a, key_url, space) {
+                _ => if let Some((text, sys)) = self.notice_text(a, key_url, space) {
                     let p = st(a, "published");
-                    list.push(Message { id: st(a, "id"), notice: text, time: hhmm(&p), date: p.get(..10).unwrap_or("").to_string(), ..Default::default() });
+                    list.push(Message { id: st(a, "id"), notice: text, time: hhmm(&p), date: p.get(..10).unwrap_or("").to_string(), sys: sys.map(Box::new), ..Default::default() });
                     if let Some(j) = self.join_leave(a, space) { joins.insert(st(a, "id"), j); }
                 },
             }

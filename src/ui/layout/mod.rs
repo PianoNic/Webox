@@ -101,7 +101,10 @@ const SPECS: [Spec; 13] = [
             // message box, with the all-mention shown as "@everyone" (ui/mention_popup.rs).
             ("mentions", &["list", "compact"]),
             // A 1:1 conversation's profile beside the messages, below the header, while `panel.toggle` `profile` has it open.
-            ("profile_panel", &["none", "side"])],
+            ("profile_panel", &["none", "side"]),
+            // System rows (calls, joins, renames ...): Webex's centred info rows, or chat-app lines with an icon in the avatar
+            // column and the people's names in bold (ui/messages/sysrow.rs).
+            ("system", &["centred", "line"])],
         parts: &["chat_header", "space_tabs", "message_list", "composer", "profile_panel"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
         slots: &[], variants: &[("style", &["tree", "groups"]), ("icons", &["none", "leading"])], parts: &["row", "header", "search"] },
