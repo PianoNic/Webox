@@ -287,3 +287,21 @@ fn webox_overlay_file_format() {
     assert_eq!(t.get("Two\tparts"), Some(&"Zwei\nZeilen"));
     assert_eq!(t.len(), 2);
 }
+
+/// Every text of the profile popout and its submenus (ui/profile_card.rs, ui/profile_menu.rs) has German, from the pack or from
+/// Webox's own list: (context, source) as the popout asks for it.
+#[test]
+fn profile_popout_is_german() {
+    if !crate::assets::cisco_assets::embedded() { return; } // needs the translation packs (docs/cisco-assets.md)
+    let cat = catalog_for("de");
+    let q = "QObject";
+    let a = "ApplicationMenuController";
+    let texts = [
+        (q, "Set a status message"), (a, "Edit profile"), (a, "Availability"), (a, "Status"), (q, "Settings"), (q, "Help"),
+        (q, "Sign out"), (q, "Sign in"), (a, "Exit %1"), (q, "Available"), (q, "Away"), (q, "Do not disturb"),
+        (q, "Clear Do not disturb"), (q, "Set Do not disturb for"), (q, "Help Center"), (q, "What's New"), (q, "Keyboard shortcuts"),
+        (q, "Health Checker"), (q, "Send Feedback"), (q, "Check for updates"), (q, "About"),
+    ];
+    let missing: Vec<&str> = texts.iter().filter(|(c, s)| cat.and_then(|k| k.get(c, s)).or_else(|| overlay::get("de", s)).is_none()).map(|x| x.1).collect();
+    assert!(missing.is_empty(), "no German for {missing:?}");
+}

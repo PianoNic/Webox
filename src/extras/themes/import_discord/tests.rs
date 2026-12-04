@@ -256,6 +256,8 @@ const KEPT: &[&str] = &[
     "keyboard-regular", "location-regular", "markdown-regular", "markdown_16_em", "open-pages-regular", "participant-remove-regular",
     "schedule-send-bold", "schedule-send-regular", "screenshot-regular", "screenshot_16_em", "select-all-regular", "translate-regular",
     "trending-regular", "webex-teams-remove-regular", "zoom-in-regular", "zoom-out-regular",
+    // Quit in the profile popout: Discord has no power icon (its door is Sign out's).
+    "power-regular",
     // System rows' join / leave arrow without a theme's own (turned; the theme maps arrow-right-bold / arrow-left-bold instead).
     "arrow-tail-down-bold",
     // Names that are icon names but not drawn as icons where they appear (a layout variant, a test).
