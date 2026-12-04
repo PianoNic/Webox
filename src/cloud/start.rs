@@ -3,6 +3,7 @@ use super::*;
 
 pub fn start(token: String, device: Option<String>, kms_src: Option<(String, String)>) -> Client {
     let (tx, jobs) = channel::<Job>();
+    let mut jobs = super::job_queue::JobQueue::new(jobs);
     let (out, from_cloud) = channel::<Resp>();
     // Every answer / live event wakes the UI as it arrives. Ends when the session's senders are gone or the UI dropped the client.
     let (to_ui, rx) = channel::<Resp>();
@@ -42,27 +43,32 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
             // A 401 renewed the bearer inside `http()`: later requests (and threads cloning `s.token`) use the new one.
             let live = live_token();
             if !live.is_empty() && live != s.token { if s.kms_token == s.token { s.kms_token = live.clone(); } s.token = live; }
-            // My writes whose live event didn't arrive in time: their space's newest page is loaded (the fallback, see after_write).
-            if let Err(e) = s.echo_overdue() { dbg_conn(&format!("fallback reload failed: {}", e.chars().take(80).collect::<String>())); }
-            s.keepalive_tick(); // my own Active heartbeat (cloud/keepalive.rs)
-            if Instant::now() >= refresh_at { refresh_at = Instant::now() + session::refresh_wait(s.refresh_device(gen), backoff::jitter()); }
-            s.list_reload_due(); // a team / archive change elsewhere: one debounced list reload (cloud/live_list/)
-            if Instant::now() >= loci_at {
-                loci_at = Instant::now() + loci_every;
-                let trace = crate::platform::telemetry::transaction("poll meetings", "cloud.request");
-                if let Err(e) = s.meetings() { trace.failed(&e); dbg_conn(&format!("meetings poll failed: {}", http_status(&e).map_or("transport".into(), |c| c.to_string()))); }
+            // The periodic work below (each part may send requests) waits while a call request / Locus event is queued: it
+            // runs on the next turn, after the call job.
+            if !jobs.urgent_waiting() {
+                // My writes whose live event didn't arrive in time: their space's newest page is loaded (the fallback, see after_write).
+                if let Err(e) = s.echo_overdue() { dbg_conn(&format!("fallback reload failed: {}", e.chars().take(80).collect::<String>())); }
+                s.keepalive_tick(); // my own Active heartbeat (cloud/keepalive.rs)
+                if Instant::now() >= refresh_at { refresh_at = Instant::now() + session::refresh_wait(s.refresh_device(gen), backoff::jitter()); }
+                s.list_reload_due(); // a team / archive change elsewhere: one debounced list reload (cloud/live_list/)
+                if Instant::now() >= loci_at {
+                    loci_at = Instant::now() + loci_every;
+                    let trace = crate::platform::telemetry::transaction("poll meetings", "cloud.request");
+                    if let Err(e) = s.meetings() { trace.failed(&e); dbg_conn(&format!("meetings poll failed: {}", http_status(&e).map_or("transport".into(), |c| c.to_string()))); }
+                }
+                // Presence renewal on its own clock: checked on every turn, not only when the queue was idle for a second (a busy
+                // session starved it for hours). Contacts whose subscription lapsed or was dropped are subscribed with `refresh`,
+                // which makes the server push their current state again (cloud/people/subs.rs).
+                if presence_renew_due(renew_presence, keepalive_now()) {
+                    renew_presence = keepalive_now() + renew_ms;
+                    let _trace = crate::platform::telemetry::transaction("renew presence subscriptions", "cloud.request");
+                    let mut want = s.presence_people();
+                    want.extend(s.extra_people()); // people followed outside the spaces (cloud/presence_sub.rs)
+                    s.subscribe_presence(&want);
+                }
             }
-            // Presence renewal on its own clock: checked on every turn, not only when the queue was idle for a second (a busy
-            // session starved it for hours). Contacts whose subscription lapsed or was dropped are subscribed with `refresh`,
-            // which makes the server push their current state again (cloud/people/subs.rs).
-            if presence_renew_due(renew_presence, keepalive_now()) {
-                renew_presence = keepalive_now() + renew_ms;
-                let _trace = crate::platform::telemetry::transaction("renew presence subscriptions", "cloud.request");
-                let mut want = s.presence_people();
-                want.extend(s.extra_people()); // people followed outside the spaces (cloud/presence_sub.rs)
-                s.subscribe_presence(&want);
-            }
-            let job = match jobs.recv_timeout(Duration::from_secs(1)) {
+            // Call requests and Locus events first (job_queue.rs), the rest in arrival order.
+            let job = match jobs.next(Duration::from_secs(1)) {
                 Ok(j) => j,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     s.presence_recheck(); // a call / meeting / DND whose end passed without an update
@@ -71,6 +77,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 }
                 Err(_) => break,
             };
+            if let Job::Ui(Req::Call(c)) = &job { dbg_conn(&format!("call: {} job starts (t={} ms, {} other jobs waiting)", super::call_log::req_word(c), super::call_log::mono_ms(), jobs.waiting())); }
             let user = super::report::user_started(&job);
             let (name, op) = super::report::job_name(&job);
             let trace = crate::platform::telemetry::transaction(&name, op);

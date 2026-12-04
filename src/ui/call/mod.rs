@@ -69,6 +69,8 @@ pub(crate) struct CallUi {
     /// The ringing call was ignored ("Ignore call"): toast gone, no local ring, the call is not declined (my other
     /// devices keep ringing until the caller gives up). Per call, like `ring_muted` and `reply_open`.
     pub(crate) ignored: bool,
+    /// Answer was pressed and the card says "Connecting..." already; the cloud thread hasn't reported the answer yet.
+    pub(crate) answering: bool,
     /// The toast shows the quick replies ("Decline call and reply with a text") instead of its buttons.
     pub(crate) reply_open: bool,
     /// The caller whose ringing call was declined because of the block list (once per call; cleared when it ends).
@@ -126,6 +128,16 @@ pub(crate) fn ends_quietly(incoming: bool, shown: Option<&CallState>) -> bool {
     incoming && shown.is_none_or(|s| *s == CallState::Incoming)
 }
 
+/// The state to show for a cloud call event while our answer may still be on its way (`answering`), and whether it still
+/// is: the ringing state the cloud thread repeats until it handled the answer stays "Connecting..."; any other state is
+/// the answer's (or the call's end) and ends the wait.
+pub(crate) fn answering_state(answering: bool, ev: CallState) -> (CallState, bool) {
+    match ev {
+        CallState::Incoming if answering => (CallState::Connecting, true),
+        s => (s, false),
+    }
+}
+
 /// The caller's existing 1:1 space (where a quick reply goes), if there is one.
 pub(crate) fn direct_space_with(spaces: &[Space], email: &str) -> Option<String> {
     if email.is_empty() { return None; }
@@ -170,16 +182,25 @@ impl App {
         if let Some(c) = &self.client { c.req(Req::Call(CallReq::HangUp)); }
     }
     /// Answers with the camera on when "Answer calls with my video on" is set.
+    /// The card says "Connecting..." and the ring stops on the click itself, not when the cloud thread's answer reports back
+    /// (opening the audio devices and joining take a moment).
     fn answer_call(&mut self) {
         let choice = self.choice();
         let video = self.answer_with_video();
         self.prime_video(video);
-        if let Some(c) = &self.client { c.req(Req::Call(CallReq::Answer(choice))); }
+        let Some(c) = &self.client else { return };
+        c.req(Req::Call(CallReq::Answer(choice)));
+        if let Some(cur) = self.call.cur.as_mut().filter(|c| c.state == CallState::Incoming && c.ended_at.is_none()) {
+            cur.state = CallState::Connecting;
+            self.call.answering = true;
+        }
     }
 
     /// An error came from the cloud thread: if our dial never got confirmed, it failed, so close the card.
     pub(crate) fn call_failed(&mut self) {
         if self.call.cur.as_ref().is_some_and(|c| !c.confirmed) { self.call.cur = None; }
+        // An answer that failed before the cloud thread reported it: the call still rings here (`answering_state`).
+        if std::mem::take(&mut self.call.answering) { if let Some(c) = self.call.cur.as_mut().filter(|c| c.state == CallState::Connecting) { c.state = CallState::Incoming; } }
         self.call.share_pending = false; // a share start that failed says so with its own error
     }
 
@@ -254,7 +275,12 @@ impl App {
     /// "Do not disturb" or quiet hours: an incoming call does not ring (the toast still shows, silent).
     pub(crate) fn calls_silenced(&self) -> bool { self.me.status == "DoNotDisturb" || self.quiet_now() }
 
-    pub(crate) fn on_call_event(&mut self, ev: CallEvent, now: f64) {
+    pub(crate) fn on_call_event(&mut self, mut ev: CallEvent, now: f64) {
+        // Answered here a moment ago (`answer_call`): until the cloud thread reports the answer, the ringing state it still
+        // repeats keeps showing "Connecting...". Only for the same call, still shown as answered.
+        let answering = std::mem::take(&mut self.call.answering)
+            && self.call.cur.as_ref().is_some_and(|c| c.state == CallState::Connecting && c.ended_at.is_none() && c.email.eq_ignore_ascii_case(&ev.email));
+        (ev.state, self.call.answering) = answering_state(answering, ev.state);
         let prev_incoming = self.call.cur.as_ref().is_some_and(|c| c.state == CallState::Incoming && c.ended_at.is_none());
         if ev.incoming && ev.state == CallState::Incoming {
             // Block list: declined before anything rings or shows (once per call; the locus repeats the ringing state).
@@ -291,7 +317,9 @@ impl App {
             // An incoming call that ends while it still rings here (I declined it, the caller cancelled, another of my
             // devices took it) just stops ringing: no call window, no "Call rejected" screen, no tone. Like the official
             // client, which only removes its incoming-call notification.
-            if ends_quietly(ev.incoming, prev.as_ref().map(|p| &p.state)) { self.call.cur = None; return; }
+            // (an answer still on its way counts as ringing: the call never connected here)
+            let shown = if answering { Some(&CallState::Incoming) } else { prev.as_ref().map(|p| &p.state) };
+            if ends_quietly(ev.incoming, shown) { self.call.cur = None; return; }
             // Call-end tone (see sounds.rs).
             // (sound event, Webox's sound); a theme may replace the sound (media/sounds.rs, THEME_SOUNDS).
             let tone = match w.as_str() { "declined" => Some(("call.declined", "BusyTone")), "unanswered" => Some(("call.failed", "FastBusy")), "left" if was_connected => Some(("call.ended", "FastBusy")), _ => None };
@@ -634,6 +662,17 @@ mod tests {
         assert!(!ends_quietly(true, Some(&CallState::Connected)), "an answered call shows its end");
         assert!(!ends_quietly(true, Some(&CallState::Connecting)));
         assert!(!ends_quietly(false, Some(&CallState::Ringing)), "my outgoing call the other side declined still says so");
+    }
+
+    #[test]
+    fn an_answered_call_stays_connecting_until_the_cloud_answers() {
+        assert_eq!(answering_state(true, CallState::Incoming), (CallState::Connecting, true), "the repeated ringing state doesn't bring the toast back");
+        assert_eq!(answering_state(true, CallState::Connecting), (CallState::Connecting, false));
+        assert_eq!(answering_state(true, CallState::Ended("left".into())), (CallState::Ended("left".into()), false), "the caller gave up meanwhile");
+        assert_eq!(answering_state(false, CallState::Incoming), (CallState::Incoming, false), "not answered: it rings");
+        // the click itself: no ring any more ("Connecting..." is no ringing state)
+        assert_eq!(ring_kind(true, false, false, false, false, Some(&CallState::Connecting)), 0);
+        assert_eq!(state_text(&CallState::Connecting, 0), tr("Connecting..."));
     }
 
     #[test]
