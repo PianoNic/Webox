@@ -358,6 +358,8 @@ impl Client {
     /// external.rs) is dropped here: it must never reach the service.
     pub fn req(&self, r: Req) {
         if external::blocked(&r) { dbg_conn("a request about an external chat was dropped"); return; }
+        // A click on answer / decline / mute ...: in the call log with the monotonic time, to compare with the job's start.
+        if let Req::Call(c) = &r { dbg_conn(&format!("call: {} pressed (t={} ms)", call_log::req_word(c), call_log::mono_ms())); }
         let _ = self.tx.send(Job::Ui(r));
     }
 }
@@ -412,6 +414,7 @@ mod title_tests;
 mod live;
 
 mod start;
+mod job_queue;
 #[allow(unused_imports)]
 pub(crate) use start::*;
 mod session;
