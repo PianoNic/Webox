@@ -149,9 +149,9 @@ pub fn sample_messages(room: &str) -> Vec<Message> {
                 m("7", "Timo Steiner", "timo@example.com", "Haha true 🫠 and also 👍🏽 ❤️ 🇨🇭 🥹 1️⃣ 👨‍💻 🙌 😀", "16:01")]
         }
         "s13" | "s14" => vec![], // empty chats (welcome item / closed chat)
-        // System rows of every kind (WebCord's scene `night_chat_system`): the start of the space days ago, a call of mine
-        // yesterday, then today an add, a missed call, a rename, a removal and a join between two messages of the same person
-        // (the system row breaks their group).
+        // System rows of every kind (WebCord's scenes `night_chat_system*`): the start of the space days ago, a call of mine
+        // yesterday, then today a run of an add, a missed call, a rename and a removal, a join between two messages of the same
+        // person (the system row breaks their group) after reactions, and a deleted message after a thread.
         "s8" => {
             let day = |mut x: Message, d: String| { x.date = d; x };
             let (lina, mara, jonas, timo) = (("Lina Roth", "lina@example.com"), ("Mara Lind", "mara@example.com"), ("Jonas Weber", "jonas@example.com"), ("Timo Steiner", "timo@example.com"));
@@ -163,9 +163,14 @@ pub fn sample_messages(room: &str) -> Vec<Message> {
                 sys("4", "You missed a call.", "08:42", SysKind::MissedCall, "You missed a call from {{0}} that lasted {{1}}.", vec![named(jonas.0, jonas.1), SysArg::Duration(3)]),
                 sys("5", "Mara Lind renamed this space to \"Status Update\".", "08:45", SysKind::Rename, "{{0}} renamed this space to \"{{1}}\".", vec![named(mara.0, mara.1), SysArg::Text("Status Update".into())]),
                 sys("6", "Lina Roth removed Timo Steiner from this space.", "08:48", SysKind::Leave, "{{0}} removed {{1}} from this space.", vec![named(lina.0, lina.1), named(timo.0, timo.1)]),
-                m("7", lina.0, lina.1, "Morning!", "08:50"),
+                // A system row after a message with reactions, and one after a thread.
+                { let mut x = m("7", lina.0, lina.1, "Morning!", "08:50");
+                    x.reactions = vec![Reaction { name: "celebrate".into(), count: 2, mine: None, ..Default::default() }]; x },
                 sys("8", "Eva Sommer joined this space.", "08:51", SysKind::Join, "{{0}} joined this space.", vec![named("Eva Sommer", "eva@example.com")]),
                 m("9", lina.0, lina.1, "Standup in five", "08:52"),
+                m("11", jonas.0, jonas.1, "Who is presenting today?", "08:53"),
+                { let mut x = m("12", mara.0, mara.1, "I am", "08:54"); x.parent = format!("{room}-11"); x },
+                sys("13", "Lina Roth deleted their own message.", "08:55", SysKind::Deleted, "{{0}} deleted their own message.", vec![named(lina.0, lina.1)]),
                 m("10", mara.0, mara.1, "Welcome to the space.", "09:00"),
             ]
         }
