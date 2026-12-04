@@ -22,14 +22,15 @@ pub(crate) fn tooltip_style(s: &mut egui::Style, t: &Th) {
 /// The arrow of a tooltip at `tip` for a widget at `target`: a triangle (base, base, point) on the tooltip's edge that faces
 /// the widget, under the widget's centre as far as the tooltip's corners allow. None when they overlap.
 pub(crate) fn arrow(tip: Rect, target: Rect) -> Option<[egui::Pos2; 3]> {
-    const H: f32 = 5.0; // half the base, and the height
+    const H: f32 = 5.0; // half the base
+    const D: f32 = 3.5; // the height: egui leaves 4 between a tooltip and its widget
     let inset = L::TooltipRadius.get() + H + 1.0;
     let cx = target.center().x.clamp(tip.left() + inset, (tip.right() - inset).max(tip.left() + inset));
     let cy = target.center().y.clamp(tip.top() + inset, (tip.bottom() - inset).max(tip.top() + inset));
-    if tip.top() >= target.bottom() - 0.5 { return Some([pos2(cx - H, tip.top()), pos2(cx + H, tip.top()), pos2(cx, tip.top() - H)]) }
-    if tip.bottom() <= target.top() + 0.5 { return Some([pos2(cx - H, tip.bottom()), pos2(cx + H, tip.bottom()), pos2(cx, tip.bottom() + H)]) }
-    if tip.left() >= target.right() - 0.5 { return Some([pos2(tip.left(), cy - H), pos2(tip.left(), cy + H), pos2(tip.left() - H, cy)]) }
-    if tip.right() <= target.left() + 0.5 { return Some([pos2(tip.right(), cy - H), pos2(tip.right(), cy + H), pos2(tip.right() + H, cy)]) }
+    if tip.top() >= target.bottom() - 0.5 { return Some([pos2(cx - H, tip.top()), pos2(cx + H, tip.top()), pos2(cx, tip.top() - D)]) }
+    if tip.bottom() <= target.top() + 0.5 { return Some([pos2(cx - H, tip.bottom()), pos2(cx + H, tip.bottom()), pos2(cx, tip.bottom() + D)]) }
+    if tip.left() >= target.right() - 0.5 { return Some([pos2(tip.left(), cy - H), pos2(tip.left(), cy + H), pos2(tip.left() - D, cy)]) }
+    if tip.right() <= target.left() + 0.5 { return Some([pos2(tip.right(), cy - H), pos2(tip.right(), cy + H), pos2(tip.right() + D, cy)]) }
     None
 }
 
