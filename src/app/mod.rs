@@ -344,7 +344,7 @@ impl App {
             Act::Next => step(self, 1),
             Act::Back => hist(self, -1),
             Act::Forward => hist(self, 1),
-            Act::CreateSpace => { self.set_tab(Tab::Messaging); self.new_space = Some(String::new()) }
+            Act::CreateSpace => self.create_space_act(ctx), // the pane, or "Select Friends" in a theme's flat look (ui/create_dm.rs)
             Act::NewMessage => self.new_message_open(ctx),
             Act::Contact => self.set_tab(Tab::Contacts),
             Act::Quit => { self.notify.quitting = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close) } // quit, not hide to tray

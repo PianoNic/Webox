@@ -196,11 +196,19 @@ impl App {
                 ui.set_min_size(ui.available_size());
                 self.finish_create_space(ui.ctx());
                 self.finish_direct(ui.ctx());
+                // A theme's flat look never shows the create-space pane (ui/create_dm.rs has its popout and dialog): nothing
+                // selected is an empty conversation card.
+                let flat = super::create_dm::on();
+                if flat { self.new_space = None; }
                 if self.new_space.is_none() && self.tab == Tab::Messaging && !super::new_message::is_open(ui.ctx()) && !super::invite::is_open(ui.ctx()) {
                     if let Some(id) = self.external_open() { return self.external_conversation(ui, t, &id); }
                 }
                 // Nothing selected and no other pane open: the create-space pane is the empty view (as at startup).
                 if self.selected.is_none() && self.new_space.is_none() && self.tab == Tab::Messaging && !super::new_message::is_open(ui.ctx()) && !super::invite::is_open(ui.ctx()) {
+                    if flat {
+                        let full = ui.max_rect();
+                        return vgrad(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), 10.0, t.conv, t.conv_b);
+                    }
                     self.new_space = Some(String::new());
                 }
                 if self.new_space.is_some() { self.create_space_screen(ui, t, now) }

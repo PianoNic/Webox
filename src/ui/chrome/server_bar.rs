@@ -92,7 +92,7 @@ impl App {
                 y += PITCH;
             }
             if visible(y) && self.bar_item(ui, t, pos2(cx, y), Face::Glyph("plus-regular"), false, false, tr("Create a space"), ("sb-new", "")).clicked() {
-                self.act(Act::CreateSpace, ctx);
+                self.create_server_open(ctx, None); // the "Create a space" dialog in a theme's flat look (ui/create_dm.rs)
             }
         });
     }
