@@ -30,6 +30,24 @@ pub fn write(line: &str) {
     append(&path(), &format!("{} {}", stamp(now), clean(line)), MAX_BYTES);
 }
 
+/// Milliseconds on a monotonic clock that starts with the process: the UI's "answer pressed" and the cloud thread's
+/// "answer job starts" lines carry it, so the time between them is exact even when the wall clock jumps.
+pub fn mono_ms() -> u128 {
+    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    T0.get_or_init(std::time::Instant::now).elapsed().as_millis()
+}
+
+/// The call request's name for the call log (never an address, a number or a device name).
+pub fn req_word(r: &crate::cloud::locus::CallReq) -> &'static str {
+    use crate::cloud::locus::CallReq as C;
+    match r {
+        C::Dial(..) => "dial", C::Answer(_) => "answer", C::HangUp => "hang up / decline", C::Mute(true) => "mute", C::Mute(false) => "unmute",
+        C::Devices(_) => "devices", C::SmartMic(_) => "smart mic", C::Audit => "audit", C::Cleanup => "cleanup", C::Dtmf(_) => "keypad",
+        C::Control(_) => "control", C::Share(Some(_)) => "share start", C::Share(None) => "share stop", C::JoinSpace(..) => "join space meeting",
+        C::Video(Some(_)) => "camera on", C::Video(None) => "camera off",
+    }
+}
+
 /// `line` on one line: no line breaks (an SDP or an error text can't split a record), at most 600 characters.
 pub fn clean(line: &str) -> String {
     line.chars().map(|c| if c == '\r' || c == '\n' { ' ' } else { c }).take(600).collect()
