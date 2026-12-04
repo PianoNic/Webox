@@ -1482,7 +1482,9 @@ Text editing, formatting, mentions, emoji and GIF pickers, attachments, drafts p
 Settings' page list and its search. Emits `settings.open`. Parts: `row`, `header`, `search`.
 
 - Variants: `style` = `tree` (the Webex list with icons and expanding parents) or `groups` (category headers in small
-  capitals: User Settings, App Settings, Webox; rows 32 high; Sign Out and the version at the end).
+  capitals: User Settings, App Settings, Webox; rows 32 high; Sign Out and the version at the end). `icons` (for
+  `groups`) = `none` (labels only) or `leading` (a 20 px monochrome icon in front of every row, sub-pages and Edit
+  profile / Sign Out included, in the label's colour: muted, brighter when hovered or selected).
 
 #### `settings_page@1` (required, at least 360 × 300 pt)
 
