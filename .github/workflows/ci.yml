@@ -23,6 +23,10 @@ jobs:
   linux:
     name: Build and test (Linux)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    # Compiler warnings fail CI (they used to pass unnoticed in the release builds). Not when release.yml calls this workflow
+    # as its gate: a release must not fail because a newer compiler brings a new lint.
+    env:
+      RUSTFLAGS: ${{ github.event_name != 'release' && '-D warnings' || '' }}
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
@@ -45,9 +49,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      # Only the example plugins the plugin tests load; `cargo test` compiles the app itself (a separate `cargo build` compiled
-      # the 55k-line app crate a second time).
-      - run: cargo build --locked -p collabhost_slash_commands -p collabhost_pride_theme
+      # The app without its tests (code used only by the tests warns there, and `cargo test` doesn't compile this) and the
+      # example plugins the plugin tests load.
+      - run: cargo build --locked -p webox --bin webox -p collabhost_slash_commands -p collabhost_pride_theme
 
       - run: cargo test --locked
 
@@ -83,16 +87,16 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      # The base first, then the pull request in the same target folder: only the app crate compiles twice.
+      # The base first, then the pull request in the same target folder: only the workspace crates compile twice. Cargo hashes
+      # a workspace crate by its path inside the workspace, which is the same in both checkouts, and checks the base's source
+      # files for changes: without the clean the pull request's build is the base's, reported "Fresh".
       - name: Build the base and the pull request
         run: |
           git worktree add ../base "origin/${{ github.base_ref }}"
           (cd ../base && cargo build --locked -p webox -p collabhost_pride_theme --target-dir "$GITHUB_WORKSPACE/target")
           mkdir -p ../bin-base ../bin-head
           cp target/debug/webox target/debug/libcollabhost_pride_theme.so ../bin-base/
-          # Both checkouts give the workspace crates the same artifact hash, and the pull request's files are older than the
-          # base's fresh build, so cargo would call the base binary up to date and the comparison would be base against base.
-          git ls-files -z '*.rs' '*.json' '*.toml' '*.tsv' | xargs -0 touch
+          cargo clean -p webox -p collabhost_pride_theme -p collabhost-plugin-api -p webox-assets
           cargo build --locked -p webox -p collabhost_pride_theme
           cp target/debug/webox target/debug/libcollabhost_pride_theme.so ../bin-head/
 
@@ -113,6 +117,10 @@ jobs:
   windows:
     name: Build and test (Windows)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    # Compiler warnings fail CI (they used to pass unnoticed in the release builds). Not when release.yml calls this workflow
+    # as its gate: a release must not fail because a newer compiler brings a new lint.
+    env:
+      RUSTFLAGS: ${{ github.event_name != 'release' && '-D warnings' || '' }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -126,15 +134,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      # Only the example plugins the plugin tests load; `cargo test` compiles the app itself (a separate `cargo build` compiled
-      # the 55k-line app crate a second time).
-      - run: cargo build --locked -p collabhost_slash_commands -p collabhost_pride_theme
+      # The app without its tests (code used only by the tests warns there, and `cargo test` doesn't compile this) and the
+      # example plugins the plugin tests load.
+      - run: cargo build --locked -p webox --bin webox -p collabhost_slash_commands -p collabhost_pride_theme
 
       - run: cargo test --locked
 
   macos:
     name: Build and test (macOS)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    # Compiler warnings fail CI (they used to pass unnoticed in the release builds). Not when release.yml calls this workflow
+    # as its gate: a release must not fail because a newer compiler brings a new lint.
+    env:
+      RUSTFLAGS: ${{ github.event_name != 'release' && '-D warnings' || '' }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -148,8 +160,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      # Only the example plugins the plugin tests load (libcollabhost_*.dylib here).
-      - run: cargo build --locked -p collabhost_slash_commands -p collabhost_pride_theme
+      # The app without its tests (see the Linux job) and the example plugins the plugin tests load (libcollabhost_*.dylib here).
+      - run: cargo build --locked -p webox --bin webox -p collabhost_slash_commands -p collabhost_pride_theme
 
       - run: cargo test --locked
 
@@ -162,7 +174,6 @@ jobs:
       - name: Start-up screenshot
         timeout-minutes: 15
         run: |
-          cargo build --locked -p webox --bin webox
           WEBOX_NO_UPDATE_CHECK=1 target/debug/webox --sample --screenshot shot.png
           test -s shot.png
 

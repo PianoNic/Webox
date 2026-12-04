@@ -148,7 +148,8 @@ fn probe() {
 fn sample_clip_plays() {
     let Some(path) = synth::sample_clip() else { eprintln!("SKIPPED: no encoder"); return };
     let p = Player::open(&path, std::env::var("WEBOX_TEST_SPEAKER").ok().as_deref(), None);
-    for _ in 0..300 { if p.info().ready || p.info().error.is_some() { break; } std::thread::sleep(Duration::from_millis(10)); }
+    // up to 10 s: opening the file took over 3 s on a busy Windows runner (the v0.3.19 release gate)
+    for _ in 0..1000 { if p.info().ready || p.info().error.is_some() { break; } std::thread::sleep(Duration::from_millis(10)); }
     assert!(p.info().error.is_none(), "{:?}", p.info().error);
     assert_eq!((p.info().width, p.info().height), (640, 360));
     p.play();
@@ -163,7 +164,8 @@ fn sample_clip_plays() {
 fn player_plays_seeks_and_ends() {
     let Some(path) = synthetic() else { return };
     let p = Player::open(&path, None, None);
-    let wait = |ok: &dyn Fn() -> bool| { for _ in 0..300 { if ok() { return true; } std::thread::sleep(Duration::from_millis(10)); } false };
+    // up to 10 s each: opening the file took over 3 s on a busy Windows runner (the v0.3.19 release gate)
+    let wait = |ok: &dyn Fn() -> bool| { for _ in 0..1000 { if ok() { return true; } std::thread::sleep(Duration::from_millis(10)); } false };
     assert!(wait(&|| p.info().ready || p.info().error.is_some()));
     assert!(p.info().error.is_none(), "{:?}", p.info().error);
     assert!(!p.audible()); // opened without sound

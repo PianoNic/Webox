@@ -132,7 +132,8 @@ impl CamSend {
     pub fn state(&self) -> SendState { self.sh.state.lock().map(|s| s.clone()).unwrap_or(SendState::Opening) }
     /// Pictures handed to the sink so far.
     pub fn sent(&self) -> u64 { self.sh.sent.load(Ordering::Relaxed) }
-    /// The thread has returned (the device is released).
+    /// The thread has returned (the device is released). The tests wait for it; the app only drops the sender.
+    #[cfg(test)]
     pub fn finished(&self) -> bool { self.sh.done.load(Ordering::SeqCst) }
 }
 
