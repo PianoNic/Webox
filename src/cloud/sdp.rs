@@ -106,13 +106,63 @@ pub fn summary(sdp: &str) -> String {
     format!("m=[{}] c=[{}] ice-lite={lite} setup={setup} candidates=[{}]", mlines.join("; "), conn.join(" "), cands.join(" "))
 }
 
-/// The addresses of the UDP candidates (IP literals only: `resolve_names` ran before): where the media server sends from.
-pub fn udp_candidate_addrs(sdp: &str) -> Vec<std::net::SocketAddr> {
-    sdp.lines().filter_map(|l| l.trim().strip_prefix("a=candidate:")).filter_map(|c| {
-        let f: Vec<&str> = c.split_whitespace().collect();
-        if !f.get(2)?.eq_ignore_ascii_case("udp") { return None }
-        Some(std::net::SocketAddr::new(f.get(4)?.parse().ok()?, f.get(5)?.parse().ok()?))
-    }).collect()
+/// A description cut at its m-lines: the session lines, and each section's lines (its `m=` line first).
+pub fn sections(sdp: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
+    let (mut session, mut out) = (vec![], Vec::<Vec<&str>>::new());
+    for l in sdp.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if l.starts_with("m=") { out.push(vec![l]); } else { out.last_mut().unwrap_or(&mut session).push(l); }
+    }
+    (session, out)
+}
+
+/// The description with only its highest-priority UDP candidate (ties: the first). The Webex media server gives each
+/// line two ports (5004, 9000) by address and by name; webrtc-rs checks them all, and a line whose DTLS goes to another of
+/// the server's ports than the one the server took for it never completes its handshake (the call is released after
+/// about 10 s). With one candidate the line's 5-tuple is the same for ICE, DTLS and media.
+pub fn best_candidate_only(sdp: &str) -> String {
+    let prio = |l: &str| l.strip_prefix("a=candidate:").and_then(|c| { let f: Vec<&str> = c.split_whitespace().collect(); f.get(2).filter(|t| t.eq_ignore_ascii_case("udp")).and(f.get(3)?.parse::<u32>().ok()) });
+    let best = sdp.lines().map(str::trim).filter_map(|l| prio(l).map(|p| (p, l))).fold(None::<(u32, &str)>, |a, (p, l)| if a.is_none_or(|(q, _)| p > q) { Some((p, l)) } else { a });
+    let Some((_, keep)) = best else { return sdp.to_string() };
+    sdp.lines().map(str::trim).filter(|l| !l.starts_with("a=candidate:") || *l == keep).map(|l| format!("{l}\r\n")).collect()
+}
+
+/// The section's port is 0: refused, no transport.
+pub fn is_refused(section: &[&str]) -> bool { section[0].split_whitespace().nth(1) == Some("0") }
+
+const PER_LINE: [&str; 3] = ["a=ice-ufrag:", "a=ice-pwd:", "a=fingerprint:"];
+
+/// The description of one m-line alone: no bundle group, no mid (the connection's own is put in by `webrtc_compat`), and
+/// of the session's ICE credentials and fingerprint only those the section doesn't have itself (webrtc-rs refuses a
+/// description with different ones).
+pub fn one_line(session: &[&str], section: &[&str]) -> String {
+    let own = |l: &str| PER_LINE.iter().any(|k| l.starts_with(k) && section.iter().any(|s| s.starts_with(k)));
+    let head = session.iter().filter(|l| !l.starts_with("a=group:") && !own(l));
+    head.chain(section.iter().filter(|l| !l.starts_with("a=mid:"))).map(|l| format!("{l}\r\n")).collect()
+}
+
+/// The session lines of a composed description, from one of its connections' own: what is per line stays out.
+pub fn session_lines(sdp: &str) -> Vec<String> {
+    sections(sdp).0.into_iter().filter(|l| !l.starts_with("a=group:") && !PER_LINE.iter().any(|k| l.starts_with(k))).map(String::from).collect()
+}
+
+/// The section of a composed description from its connection's own one-line description: self-contained (the
+/// fingerprint and ICE credentials in it), with the composed description's `mid` and the `a=content` label.
+pub fn line_section(sdp: &str, mid: Option<&str>, content: &str) -> Vec<String> {
+    let (session, all) = sections(sdp);
+    let section = all.first().cloned().unwrap_or_default();
+    let mut out: Vec<String> = section.iter().filter(|l| !l.starts_with("a=mid:") && !l.starts_with("a=content:")).map(|l| l.to_string()).collect();
+    let at = out.iter().position(|l| l.starts_with("a=")).unwrap_or(out.len()); // a section's lines are ordered `m c b a`
+    let labels = [Some(format!("a=content:{content}")), mid.map(|m| format!("a=mid:{m}"))];
+    out.splice(at..at, labels.into_iter().flatten());
+    for k in PER_LINE {
+        if !section.iter().any(|l| l.starts_with(k)) { out.extend(session.iter().filter(|l| l.starts_with(k)).map(|l| l.to_string())); }
+    }
+    out
+}
+
+/// A description from its session lines and sections.
+pub fn compose(session: &[String], sections: &[Vec<String>]) -> String {
+    session.iter().chain(sections.iter().flatten()).map(|l| format!("{l}\r\n")).collect()
 }
 
 #[cfg(test)]
@@ -120,10 +170,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn server_addresses_are_the_udp_candidates() {
-        let a = udp_candidate_addrs(ANSWER);
-        assert_eq!(a, ["192.0.2.10:5004".parse().unwrap(), "192.0.2.10:9000".parse().unwrap()]);
-        assert!(udp_candidate_addrs("a=candidate:1 1 UDP 1 media.example.com 5004 typ host\r\n").is_empty(), "names are resolved first");
+    fn one_candidate_per_line() {
+        let s = "m=audio 5004 X 111\r\na=candidate:2 1 UDP 2130706175 192.0.2.10 9000 typ host\r\na=candidate:1 1 UDP 2130706431 192.0.2.10 5004 typ host\r\n\
+            a=candidate:1r1 1 UDP 2130706430 192.0.2.11 5004 typ host\r\na=rtcp-mux\r\n";
+        assert_eq!(best_candidate_only(s), "m=audio 5004 X 111\r\na=candidate:1 1 UDP 2130706431 192.0.2.10 5004 typ host\r\na=rtcp-mux\r\n");
+        assert_eq!(best_candidate_only("m=audio 0 X 111\r\n"), "m=audio 0 X 111\r\n", "no candidate: unchanged");
+    }
+
+    /// Every line of a composed description stands for itself, and one m-line of it alone is a whole description again.
+    #[test]
+    fn composes_and_splits_lines() {
+        let own = |n: &str, kind: &str| format!("v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=fingerprint:sha-256 {n}{n}\r\na=group:BUNDLE 0\r\n\
+            m={kind} 9 UDP/TLS/RTP/SAVPF 1\r\nc=IN IP4 0.0.0.0\r\na=setup:actpass\r\na=mid:0\r\na=ice-ufrag:u{n}\r\na=ice-pwd:p{n}\r\na=candidate:1 1 udp 1 192.0.2.1 5{n} typ host\r\n");
+        let (a, b) = (own("11", "audio"), own("22", "video"));
+        let s = compose(&session_lines(&a), &[line_section(&a, Some("0"), "main"), line_section(&b, Some("1"), "slides")]);
+        assert!(!s.contains("BUNDLE") && s.starts_with("v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\nm=audio"), "{s}");
+        let (session, secs) = sections(&s);
+        assert_eq!((session.len(), secs.len()), (4, 2));
+        assert_eq!(&secs[1][..4], ["m=video 9 UDP/TLS/RTP/SAVPF 1", "c=IN IP4 0.0.0.0", "a=content:slides", "a=mid:1"]);
+        assert!(secs[1].contains(&"a=ice-ufrag:u22") && secs[1].contains(&"a=fingerprint:sha-256 2222"), "{s}");
+        // an answer with a session-level fingerprint and credentials, a section with its own
+        let one = one_line(&["v=0", "a=group:BUNDLE 0 1", "a=ice-ufrag:x", "a=ice-pwd:y", "a=fingerprint:sha-256 00"], &secs[1]);
+        assert!(!one.contains("BUNDLE") && !one.contains("ufrag:x") && !one.contains("sha-256 00") && !one.contains("a=mid") && one.contains("ufrag:u22"), "{one}");
+        let one = one_line(&["v=0", "a=fingerprint:sha-256 00"], &["m=audio 9 X 1"]);
+        assert_eq!(one, "v=0\r\na=fingerprint:sha-256 00\r\nm=audio 9 X 1\r\n", "the session's stays where the section has none");
+        assert!(is_refused(&["m=audio 0 X 1"]) && !is_refused(&secs[0]));
     }
 
     /// The shape of a Webex media server answer (documentation addresses).
