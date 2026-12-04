@@ -104,6 +104,9 @@ impl Session {
     }
 
     fn share_start(&mut self, r: ShareReq) -> Result<(), String> {
+        // live tests: the built-in moving test picture instead of the screen (test builds only)
+        #[cfg(test)]
+        let r = if std::env::var("WEBOX_TEST_SYNTH_SHARE").as_deref() == Ok("1") { ShareReq { source: ShareSource::test_pattern(1280, 720), ..r } } else { r };
         let Some(c) = self.calls.cur.as_mut() else { return Err(crate::trq!("Screen sharing is only possible in a call.").into_owned()) };
         if c.share.is_some() { return Ok(()); }
         let url = content_share_url(&c.locus);

@@ -89,6 +89,9 @@ pub fn next_step(up: bool, lines: bool, want: bool, feeding: bool) -> Step {
 impl Session {
     /// `CallReq::Video`: the camera on (this one), switched to another, or off.
     pub(super) fn video_req(&mut self, r: Option<PreviewKey>) -> Result<(), String> {
+        // live tests: the sample mode's moving test picture instead of a camera (test builds only)
+        #[cfg(test)]
+        let r = r.map(|k| if std::env::var("WEBOX_TEST_SYNTH_CAMERA").as_deref() == Ok("1") { PreviewKey { dev: None, sample: true, src: None, ..k } } else { k });
         self.calls.video_want = r.clone();
         if let Some(c) = self.calls.cur.as_mut() {
             match (&r, c.video.feed.as_ref()) {
