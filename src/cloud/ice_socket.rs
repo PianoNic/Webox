@@ -5,6 +5,14 @@
 //! firewall, e.g. one of the server's two ports) makes the next `recv_from` fail with WSAECONNRESET. webrtc-ice (0.14
 //! and 0.17) then stops reading that socket for good, so ICE never completes even though the other port works. Here
 //! such reads are skipped.
+//!
+//! It also keeps one datagram of webrtc-dtls 0.13 off the wire (`spurious_alert`). The Webex media server sends its
+//! handshake flight (ServerHello, a 4 KB Certificate in fragments, ServerKeyExchange, CertificateRequest, ServerHelloDone)
+//! as five datagrams back to back. When the first one to arrive is not the ServerHello (UDP reorders them now and then),
+//! webrtc-dtls' first flight finds neither ServerHello nor HelloVerifyRequest yet and answers with a fatal
+//! `internal_error` alert, then goes on with the handshake as if nothing happened once the ServerHello is there. The
+//! server takes the alert as the end of that line's DTLS: it never answers our next flight, and the call is released
+//! about 10 s later (MEDIA_RELEASED). Without the alert the handshake completes.
 use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr};
@@ -29,8 +37,18 @@ pub struct DtlsCount(std::sync::Mutex<Vec<(u16, u32, u32)>>, pub &'static str, s
 /// How long a connection's DTLS datagrams are described in the call log: the handshake, and its retransmissions.
 const RECORD_LOG: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// A datagram that is nothing but a plaintext (epoch 0, before any keys) fatal `internal_error` alert: what webrtc-dtls
+/// 0.13 sends when the server's handshake datagrams arrive out of order (see the module docs). It is not sent.
+pub fn spurious_alert(b: &[u8]) -> bool {
+    b.len() == 15 && b[0] == 21 && b[3..5] == [0, 0] && b[11..13] == [0, 2] && b[13] == 2 && b[14] == 80
+}
+
 impl DtlsCount {
     pub fn new(name: &'static str) -> DtlsCount { DtlsCount(Default::default(), name, Default::default()) }
+
+    fn dropped_alert(&self) {
+        super::dbg_conn(&format!("call: {} dtls: webrtc-dtls' internal_error alert to the server dropped (its handshake goes on)", if self.1.is_empty() { "?" } else { self.1 }));
+    }
 
     fn add(&self, b: &[u8], port: u16, out: bool) {
         if !b.first().is_some_and(|x| (20..=63).contains(x)) { return; }
@@ -167,10 +185,18 @@ impl Conn for IceSocket {
         Box::pin(async move { loop { match self.sock.recv_from(buf).await { Err(e) if transient(&e) => self.skip(&e).await, Ok((n, a)) => { self.ok(); self.dtls.add(&buf[..n], a.port(), false); return Ok((n, a)) } Err(e) => return Err(e.into()) } } })
     }
     fn send<'a, 'c, 'b>(&'a self, buf: &'c [u8]) -> Fut<'b, usize> where 'a: 'b, 'c: 'b, Self: 'b {
-        Box::pin(async move { if let Ok(a) = self.sock.peer_addr() { self.dtls.add(buf, a.port(), true); } Ok(self.sock.send(buf).await?) })
+        Box::pin(async move {
+            if spurious_alert(buf) { self.dtls.dropped_alert(); return Ok(buf.len()); }
+            if let Ok(a) = self.sock.peer_addr() { self.dtls.add(buf, a.port(), true); }
+            Ok(self.sock.send(buf).await?)
+        })
     }
     fn send_to<'a, 'c, 'b>(&'a self, buf: &'c [u8], target: SocketAddr) -> Fut<'b, usize> where 'a: 'b, 'c: 'b, Self: 'b {
-        Box::pin(async move { self.dtls.add(buf, target.port(), true); Ok(self.sock.send_to(buf, target).await?) })
+        Box::pin(async move {
+            if spurious_alert(buf) { self.dtls.dropped_alert(); return Ok(buf.len()); }
+            self.dtls.add(buf, target.port(), true);
+            Ok(self.sock.send_to(buf, target).await?)
+        })
     }
     fn local_addr(&self) -> Result<SocketAddr, Error> { Ok(self.sock.local_addr()?) }
     fn remote_addr(&self) -> Option<SocketAddr> { self.sock.peer_addr().ok() }
@@ -203,6 +229,21 @@ mod tests {
         assert!(s.ends_with("[hs ServerHelloDone(14) m2 0+0/0 e0 r1 len 12]"), "{s}");
         assert_eq!(records(&[20, 0xfe, 0xfd, 0, 0, 0, 0, 0, 0, 0, 5, 0, 1, 1]), "[ccs e0 r5 len 1]");
         assert_eq!(records(&[22, 0xfe, 0xfd, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 9, 9]), "[hs(enc) e1 r0 len 2]");
+    }
+
+    /// Only webrtc-dtls' plaintext fatal internal_error alert is kept off the wire; other alerts, encrypted ones and
+    /// handshake records go out.
+    #[test]
+    fn only_the_spurious_alert_is_dropped() {
+        let alert = |epoch: u8, level: u8, desc: u8| vec![21, 0xfe, 0xfd, 0, epoch, 0, 0, 0, 0, 0, 1, 0, 2, level, desc];
+        assert!(spurious_alert(&alert(0, 2, 80)));
+        assert!(!spurious_alert(&alert(1, 2, 80)), "an encrypted alert");
+        assert!(!spurious_alert(&alert(0, 2, 40)), "handshake_failure goes out");
+        assert!(!spurious_alert(&alert(0, 1, 0)), "close_notify goes out");
+        let mut two = alert(0, 2, 80);
+        two.extend(alert(0, 2, 80));
+        assert!(!spurious_alert(&two), "only a datagram that is nothing but the alert");
+        assert!(!spurious_alert(&[22, 0xfe, 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 80]), "a handshake record");
     }
 
     #[test]
