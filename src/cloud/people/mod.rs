@@ -23,6 +23,20 @@ fn with_bearer(req: ureq::Request, url: &str, token: &str) -> ureq::Request {
 
 fn is_uuid(s: &str) -> bool { s.len() == 36 && s.matches('-').count() == 4 }
 
+/// The public API's id of a person: `ciscospark://us/PEOPLE/<uuid>` in base64.
+pub(crate) fn hydra_person_id(uuid: &str) -> String { crate::cloud::jose::b64_std(format!("ciscospark://us/PEOPLE/{uuid}").as_bytes()).trim_end_matches('=').to_string() }
+
+/// A query parameter value, percent-encoded.
+fn query_enc(s: &str) -> String {
+    s.bytes().map(|b| match b { b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(), _ => format!("%{b:02X}") }).collect()
+}
+
+/// Job title, department and account creation of a public-API person record; what it lacks stays empty.
+pub(crate) fn parse_person_info(p: &Value) -> PersonInfo {
+    let s = |k: &str| p[k].as_str().unwrap_or_default().trim().to_string();
+    PersonInfo { title: s("title"), department: s("department"), created_ms: iso_ms(&s("created")).max(0) }
+}
+
 /// "2026-11-13T13:37:17.527Z" → Unix milliseconds (0 if unparseable).
 pub fn iso_ms(s: &str) -> i64 {
     let n = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<i64>().ok());
@@ -348,6 +362,23 @@ impl Session {
                 false => dbg_conn("person cover: image download failed"),
             }
         });
+    }
+
+    /// A person's directory details for the profile panel: `GET webexapis.com/v1/people/<id>` (the public API's id of the
+    /// uuid), else `GET …/people?email=<address>`, → `Resp::PersonInfo` with only what the answer has. Read-only.
+    pub(super) fn person_info(&mut self, id: &str, email: &str) -> Result<(), String> {
+        let who = Person { id: id.to_string(), email: email.to_string(), ..Default::default() };
+        let url = match self.uuid_of(&who) {
+            Some(u) => format!("{}/people/{}", super::meetcall::HYDRA, hydra_person_id(&u)),
+            None if !email.is_empty() => format!("{}/people?email={}", super::meetcall::HYDRA, query_enc(email)),
+            None => return Ok(()),
+        };
+        let v = self.http("GET", &url, None)?;
+        let info = parse_person_info(if v["items"].is_array() { &v["items"][0] } else { &v });
+        let mut keys: Vec<String> = [id.to_string(), email.to_lowercase()].into_iter().filter(|k| !k.is_empty()).collect();
+        keys.dedup();
+        let _ = self.out.send(Resp::PersonInfo(keys, info));
+        Ok(())
     }
 
     /// A live `usersub.userstate` / `apheleia.subscription_update` → `Resp::Presence` (+ details). Updates older than one

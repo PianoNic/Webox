@@ -1,5 +1,17 @@
 use super::*;
 
+/// The profile panel's details: only what the public API's person record has; nothing is made up for what it lacks.
+#[test]
+fn person_info_takes_only_what_the_record_has() {
+    let full = json!({"displayName": "Ana", "title": " Engineer ", "department": "Platform", "created": "2019-03-04T10:00:00.000Z"});
+    assert_eq!(parse_person_info(&full), PersonInfo { title: "Engineer".into(), department: "Platform".into(), created_ms: iso_ms("2019-03-04T10:00:00.000Z") });
+    assert_eq!(parse_person_info(&json!({"displayName": "Ben"})), PersonInfo::default());
+    assert_eq!(parse_person_info(&Value::Null), PersonInfo::default());
+    // The public id of a uuid is the base64 of its ciscospark:// URI.
+    assert_eq!(hydra_person_id("00000000-0000-0000-0000-000000000000"), "Y2lzY29zcGFyazovL3VzL1BFT1BMRS8wMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDA");
+    assert_eq!(query_enc("a+b@x.com"), "a%2Bb%40x.com");
+}
+
 /// `statusList[]` entries: DND carries the real end in `expires`/`expiresTime`; for "active" those are only the record's
 /// time-to-live and must not become an "until".
 #[test]

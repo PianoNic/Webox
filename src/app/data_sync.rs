@@ -59,7 +59,7 @@ impl App {
             Resp::SpaceEvent(_) => Marks::of(&[Space, Team, Person, Presence]),
             Resp::Typing { space, .. } => { let _ = space; Marks::of(&[Space]) }
             Resp::Cover(_) => Marks::of(&[Person]),
-            Resp::Found(..) | Resp::MessagesFailed(_) | Resp::Scheduled(_) | Resp::PersonalRoom(_) => Marks::default(),
+            Resp::Found(..) | Resp::MessagesFailed(_) | Resp::Scheduled(_) | Resp::PersonalRoom(_) | Resp::PersonInfo(..) => Marks::default(),
         }
     }
 

@@ -7,7 +7,7 @@ use super::{Job, Req};
 pub(super) fn user_started(job: &Job) -> bool {
     match job {
         Job::Ui(r) => !matches!(r, Req::Spaces | Req::Messages(_) | Req::Meetings | Req::Ack(..) | Req::FullImage(_) | Req::MessagesBefore(_)
-            | Req::DirectorySearch(_) | Req::SearchMessages(_) | Req::Flags | Req::CallHistory | Req::Calendar | Req::Token { .. } | Req::Typing(_)),
+            | Req::DirectorySearch(_) | Req::SearchMessages(_) | Req::Flags | Req::CallHistory | Req::Calendar | Req::Token { .. } | Req::Typing(_) | Req::PersonInfo { .. }),
         _ => false,
     }
 }
@@ -40,7 +40,7 @@ pub(super) fn job_name(job: &Job) -> (String, &'static str) {
             Req::SetPresence { .. } => "set presence", Req::SetFeature { .. } => "set feature toggle", Req::SendFiles(_) => "send files",
             Req::DownloadFile { .. } => "download file", Req::Flag { .. } => "flag message", Req::Flags => "load flags", Req::MarkUnread { .. } => "mark unread",
             Req::PostQuote { .. } => "post quote", Req::CallHistory => "load call history", Req::DeleteCalls(_) => "delete call history",
-            Req::Calendar => "load calendar", Req::Schedule(_) => "schedule meeting", Req::PersonalRoom => "load personal room",
+            Req::Calendar => "load calendar", Req::Schedule(_) => "schedule meeting", Req::PersonalRoom => "load personal room", Req::PersonInfo { .. } => "load person details",
             Req::SpaceOp(_) => "space operation", Req::Token { .. } => "renew token", Req::Typing(_) => "send typing",
         }.into(),
     };
