@@ -62,7 +62,10 @@ fn tag_ends(b: &[u8]) -> Vec<usize> {
     ends
 }
 
-fn parse_tag(inner: &str) -> Option<(bool, String, Vec<(String, String)>, bool)> {
+/// A parsed tag: (closing, name, attributes, self-closing).
+type Tag = (bool, String, Vec<(String, String)>, bool);
+
+fn parse_tag(inner: &str) -> Option<Tag> {
     let closing = inner.starts_with('/');
     let body = inner.trim_start_matches('/');
     if !body.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) { return None; }
@@ -159,7 +162,7 @@ pub(super) fn reply_ref(html: &str) -> Option<QuoteRef> {
         match e {
             Ev::Close(n) if n == "blockquote" && depth == 0 => break,
             Ev::Text(t) if !t.trim().is_empty() => texts.push(t.as_str()),
-            Ev::Text(t) => if !texts.is_empty() { texts.push(t.as_str()) },
+            Ev::Text(t) if !texts.is_empty() => texts.push(t.as_str()),
             _ => {}
         }
         match e {
@@ -403,11 +406,9 @@ impl Doc<'_> {
             }
             // End of a clickable mention: the target carries the shown name.
             "spark-mention" if self.link.as_ref().is_some_and(|l| l.0.starts_with(MENTION)) => {
-                if let Some((href, start)) = self.link.take() {
-                    if let Some(start) = start {
-                        let end = self.b.job.text.len();
-                        if end > start { let name = self.b.job.text[start..end].trim().trim_start_matches('@').to_string(); self.links.push((start..end, format!("{href}\u{1}{name}"))); }
-                    }
+                if let Some((href, Some(start))) = self.link.take() {
+                    let end = self.b.job.text.len();
+                    if end > start { let name = self.b.job.text[start..end].trim().trim_start_matches('@').to_string(); self.links.push((start..end, format!("{href}\u{1}{name}"))); }
                 }
             }
             _ => {}

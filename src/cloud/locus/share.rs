@@ -162,18 +162,18 @@ impl Session {
             // `write_sample` succeeds even when nothing goes out: what the share line really sent since this feed began decides
             let sent = c.media.as_ref().map_or(0, |m| m.share_tx_packets()).saturating_sub(s.tx_base);
             if let Some(s) = self.calls.cur.as_mut().and_then(|c| c.share.as_mut()) { s.tx_checked = true; }
-            if sent == 0 { return self.share_failed(&crate::trq!("Sharing failed: no picture data is being sent to the media server.").into_owned()); }
+            if sent == 0 { return self.share_failed(&crate::trq!("Sharing failed: no picture data is being sent to the media server.")); }
         }
         match (phase, status) {
             (_, Status::Failed(e)) => self.share_failed(&crate::trq!("Screen capture failed: {{0}}", e)),
-            (Phase::Capturing, Status::Ended) => self.share_failed(&crate::trq!("Sharing cancelled: nothing was picked to share, or the source is gone.").into_owned()),
-            (_, Status::Ended) => self.share_failed(&crate::trq!("Sharing stopped: the shared source is no longer available.").into_owned()),
+            (Phase::Capturing, Status::Ended) => self.share_failed(&crate::trq!("Sharing cancelled: nothing was picked to share, or the source is gone.")),
+            (_, Status::Ended) => self.share_failed(&crate::trq!("Sharing stopped: the shared source is no longer available.")),
             (Phase::Capturing, Status::Running { .. }) if busy => {}
             (Phase::Capturing, Status::Running { width, height, encoder }) => {
                 dbg_conn(&format!("call: share: capture running {width}x{height} ({})", encoder.chars().take(60).collect::<String>()));
                 self.share_negotiate();
             }
-            (Phase::Capturing, Status::Starting) if age > CAPTURE_START => self.share_failed(&crate::trq!("Screen capture doesn't start (timeout).").into_owned()),
+            (Phase::Capturing, Status::Starting) if age > CAPTURE_START => self.share_failed(&crate::trq!("Screen capture doesn't start (timeout).")),
             (Phase::Sharing, _) if !granted && age > FLOOR_GRANT => {
                 dbg_conn("call: share: floor GRANTED not seen in the locus, sharing on (like the official client)");
                 if let Some(s) = self.calls.cur.as_mut().and_then(|c| c.share.as_mut()) { s.granted = true; }
@@ -187,7 +187,7 @@ impl Session {
     fn share_negotiate(&mut self) {
         let Some(c) = self.calls.cur.as_ref() else { return };
         if !c.media.as_ref().is_some_and(|m| m.share_negotiated()) {
-            return self.share_failed(&crate::trq!("Sharing failed: the media server didn't accept this call's share line.").into_owned());
+            return self.share_failed(&crate::trq!("Sharing failed: the media server didn't accept this call's share line."));
         }
         self.share_answered();
     }
