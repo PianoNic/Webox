@@ -132,6 +132,10 @@ $Scenes = [ordered]@{
     'night_chat_dialog_input'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_DIALOG = 'rename' }
     'discord_dialog_confirm'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_DIALOG = 'leave' }
     'discord_dialog_input'      = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_DIALOG = 'rename' }
+    # A closed conversation and an announcement space: the composer's box with the notice muted inside.
+    'night_chat_closed'         = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's14' }
+    'night_chat_announcement'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's15' }
+    'discord_closed'            = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's14' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

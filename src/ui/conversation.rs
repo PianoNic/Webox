@@ -39,7 +39,7 @@ impl App {
         // A closed chat has the read-only notice instead of the composer (ui/closed.rs).
         // Editing a message: the live input box moves into the edit overlay at the top; the own one keeps its idle height (ui/edit_overlay.rs).
         let editing = matches!(self.compose, Compose::Edit { .. }) && !space.closed && !space.announcement;
-        let composer_h = if space.closed || space.announcement { super::closed::CLOSED_BAR_H } else if editing { self.composer_idle_height() } else { self.composer_height(ui.ctx()) }; // grows with text rows / chips
+        let composer_h = if space.closed || space.announcement { super::closed::notice_h() } else if editing { self.composer_idle_height() } else { self.composer_height(ui.ctx()) }; // grows with text rows / chips
         if space.closed && self.conv_tab == ConvTab::Profile { self.conv_tab = ConvTab::Messages; }
         // A layout's profile panel beside a 1:1 conversation (`profile_panel: side`, WebCord): a card floating below the header;
         // the rest of the conversation narrows to its left, in a child whose box and clip end at the panel.
