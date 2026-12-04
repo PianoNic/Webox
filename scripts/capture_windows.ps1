@@ -20,6 +20,7 @@ public class W {
 [void][W]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Out | Out-Null
 $env:WEBOX_SAMPLE_CALL = $Kind
+$env:WEBOX_TEST_HIDDEN = '1' # the windows stay off screen; PrintWindow still captures them (src/platform/hidden.rs)
 $p = Start-Process $Exe -ArgumentList '--sample' -PassThru
 Start-Sleep -Seconds $Wait
 foreach ($h in [W]::Of($p.Id)) {

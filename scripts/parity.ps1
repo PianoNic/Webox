@@ -6,7 +6,8 @@
 #   Both:     pwsh scripts/parity.ps1 -BaseExe <main webox.exe> -Exe <branch webox.exe> -Out <dir> [-Diff <dir>]
 #
 # Every scene runs with its own empty config folder (APPDATA / LOCALAPPDATA / XDG_* point into a scratch folder, never the real
-# account), English UI text (WEBOX_LANG=en) and no update check. Scenes that need the Pride Theme copy
+# account), English UI text (WEBOX_LANG=en), no update check, and nothing on screen (WEBOX_TEST_HIDDEN=1: the windows stay
+# off every monitor and out of the taskbar, src/platform/hidden.rs). Scenes that need the Pride Theme copy
 # collabhost_pride_theme.<dll|so|dylib> from the exe's folder into that scratch config. The exit code is the number of scenes that
 # differ (0 = identical). A differing scene gets <name>.diff.png in -Diff: changed pixels red over a dimmed copy of the baseline
 # (Windows; elsewhere both pictures are copied there).
@@ -145,7 +146,7 @@ function Render([string]$exe, [string]$out) {
         $app = Join-Path $cfg 'WebOx'
         New-Item -ItemType Directory -Force (Join-Path $app 'plugins'), (Join-Path $app 'plugin-settings') | Out-Null
         $envs = @{ APPDATA = $cfg; LOCALAPPDATA = $cfg; XDG_CONFIG_HOME = $cfg; XDG_DATA_HOME = $cfg; XDG_CACHE_HOME = $cfg; HOME = $cfg
-                   WEBOX_LANG = 'en'; WEBOX_NO_UPDATE_CHECK = '1' }
+                   WEBOX_LANG = 'en'; WEBOX_NO_UPDATE_CHECK = '1'; WEBOX_TEST_HIDDEN = '1' }
         foreach ($k in $s.Env.Keys) { if ($k -ne 'PRIDE') { $envs[$k] = $s.Env[$k] } }
         if ($s.Env.PRIDE) {
             if (-not (Test-Path $pride)) { Write-Warning "$($s.Name): $pride missing, skipped"; return }

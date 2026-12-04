@@ -6,6 +6,7 @@ pub mod notify; // toast windows + tray
 pub mod webview;
 pub mod nmhost;
 pub mod updater; // app updates from the GitHub releases
+pub mod hidden; // test runs nobody sees (--screenshot, WEBOX_TEST_HIDDEN=1)
 pub mod memprobe; // heap accounting for memory work (feature profile-mem)
 pub mod telemetry; // crash and error reports to GlitchTip (Sentry protocol), off without a DSN
 #[cfg(target_os = "linux")]

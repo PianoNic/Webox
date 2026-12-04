@@ -163,16 +163,15 @@ impl App {
         let clock = self.notify.clock();
         let dt = (clock - self.notify.last).clamp(0.0, 0.5);
         self.notify.last = clock;
-        let screenshot = self.shot.is_some();
 
         // First frame: tray, test hooks.
         if !self.notify.started {
             self.notify.started = true;
             #[cfg(not(target_os = "linux"))]
-            if !screenshot && std::env::var_os("WEBOX_NO_TRAY").is_none() { self.notify.tray = tray::Tray::new(ctx); }
+            if !crate::platform::hidden::on() && std::env::var_os("WEBOX_NO_TRAY").is_none() { self.notify.tray = tray::Tray::new(ctx); }
             // Linux: registered off the UI thread, and only once the panel's watcher is up (autostart may beat the panel).
             #[cfg(target_os = "linux")]
-            if !screenshot && std::env::var_os("WEBOX_NO_TRAY").is_none() { tray::Tray::start(ctx); }
+            if !crate::platform::hidden::on() && std::env::var_os("WEBOX_NO_TRAY").is_none() { tray::Tray::start(ctx); }
             self.notify.tray_tried = true;
             // Restarted by an update while the old window was hidden in the tray: this one goes there too.
             #[cfg(windows)]
@@ -275,10 +274,10 @@ impl App {
         #[cfg(not(windows))]
         {
             use egui::{UserAttentionType, ViewportCommand};
-            if self.notify.want_flash && !focused { ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(UserAttentionType::Informational)); self.notify.flashing = true; }
+            if self.notify.want_flash && !focused && !crate::platform::hidden::on() { ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(UserAttentionType::Informational)); self.notify.flashing = true; }
             if focused && self.notify.flashing { ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(UserAttentionType::Reset)); self.notify.flashing = false; }
             let shown = if self.nb("notif_taskbar_flash", true) { unread } else { 0 };
-            if self.notify.shown_unread != Some(shown) && !screenshot { self.notify.shown_unread = Some(shown); tray::overlay(0, shown); }
+            if self.notify.shown_unread != Some(shown) && !crate::platform::hidden::on() { self.notify.shown_unread = Some(shown); tray::overlay(0, shown); }
         }
         self.notify.want_flash = false;
 

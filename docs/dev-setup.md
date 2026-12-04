@@ -104,6 +104,27 @@ Each variable is documented where it is read. `scripts/shots.ps1` renders a set 
 </details>
 
 <details>
+<summary><b>Test runs nobody sees (agents, scripts)</b></summary>
+
+A `--screenshot` run never shows a window: on Windows every window it opens (main window, call window, dock, toasts,
+tray menu, pickers) stays beside the screen, off every monitor, without a taskbar button, and is never activated. It
+opens no tray icon, flashes nothing and opens no sound device. The picture is the same as on screen: same size, same
+DPI (the windows sit next to the primary monitor, whose scale they keep), every frame painted.
+
+`--sample` runs do the same with `WEBOX_TEST_HIDDEN=1`. `scripts/parity.ps1` and the other scripts in `scripts/` set it.
+By hand:
+
+```powershell
+$env:WEBOX_TEST_HIDDEN = '1'                                       # (a test run never talks to the user's running Webox)
+target\release\webox.exe --sample --screenshot $env:TEMP\start.png  # a screenshot run (hidden even without the variable)
+target\release\webox.exe --sample                                 # a hidden sample run; end it with Stop-Process
+```
+
+Code: `src/platform/hidden.rs`. Without the variable a `--sample` run opens normally, for a person to look at.
+
+</details>
+
+<details>
 <summary><b>Build speed</b></summary>
 
 - While editing, `cargo check` (or rust-analyzer) reports errors in a few seconds without building the exe.
@@ -122,6 +143,10 @@ cargo test
 The tests are offline and never write to an account.
 
 - A few network tests are `#[ignore]`. `cargo test -- --ignored` runs them; they only read.
+- A local `cargo test` stays out of sight and silent: no window on screen, no capture of the screen, no speaker, microphone
+  or camera. The tests that need them (screen sharing of the primary monitor, the speaker) skip unless
+  `WEBOX_TEST_LIVE=1` is set; a test's own window (window sharing) opens off screen without a taskbar button.
+  `WEBOX_TEST_SPEAKER=<device>` additionally plays the video test's sound. CI runners skip all of them as before.
 - The one live call test needs two explicit variables and is run by hand only (see `src/cloud/locus/`).
 
 <details>

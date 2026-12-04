@@ -428,6 +428,8 @@ fn main() -> eframe::Result<()> {
     if args.screenshot.is_none() && !args.sample && std::env::var_os("WEBOX_MULTI_INSTANCE").is_none() && platform::linux::instance::hand_off(args.protocol_uri.as_deref()) {
         return Ok(());
     }
+    // Screenshot runs, and sample runs with WEBOX_TEST_HIDDEN=1: no window on screen, in the taskbar or in front (platform/hidden.rs).
+    if args.screenshot.is_some() || (args.sample && platform::hidden::env_set()) { platform::hidden::enable(); }
     let mut vp = egui::ViewportBuilder::default().with_title("Webox").with_inner_size([1280.0, 800.0]).with_min_inner_size(ui::chrome::MIN_WINDOW)
         .with_decorations(false) // Webox draws its own window controls in its header
         .with_app_id("webox"); // X11 WM_CLASS / Wayland app_id = webox.desktop (icon + grouping in the Linux panels; unused on Windows)

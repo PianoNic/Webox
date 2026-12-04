@@ -192,6 +192,7 @@ impl Drop for Tray {
 // Taskbar button of the main window.
 
 pub fn flash(main: isize, on: bool) {
+    if crate::platform::hidden::on() { return; } // hidden test run: no taskbar flash
     unsafe {
         let fi = FLASHWINFO { cbSize: std::mem::size_of::<FLASHWINFO>() as u32, hwnd: hwnd(main),
             dwFlags: if on { FLASHW_TRAY | FLASHW_TIMERNOFG } else { FLASHW_STOP }, uCount: 0, dwTimeout: 0 };
@@ -201,6 +202,7 @@ pub fn flash(main: isize, on: bool) {
 
 /// Unread badge on the taskbar button (ITaskbarList3::SetOverlayIcon); 0 clears it. Must be called on the UI thread.
 pub fn overlay(main: isize, unread: usize) {
+    if crate::platform::hidden::on() { return; } // hidden test run: no taskbar badge
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let Ok(list) = CoCreateInstance::<_, ITaskbarList3>(&TaskbarList, None, CLSCTX_INPROC_SERVER) else { return };
