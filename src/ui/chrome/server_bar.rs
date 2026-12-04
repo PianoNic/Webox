@@ -50,7 +50,7 @@ impl App {
             .show_separator_line(false).frame(egui::Frame::NONE).show(ctx, |ui| {
             let area = ui.max_rect();
             let cx = area.center().x;
-            let limit = area.bottom() - GAP;
+            let limit = area.bottom() - GAP - self.self_panel_room(); // a spanning self panel sits below the icons
             let mut y = area.top() + 4.0 + ICON / 2.0;
             // Home: Messaging without a team.
             let home = self.team_sel.is_none();

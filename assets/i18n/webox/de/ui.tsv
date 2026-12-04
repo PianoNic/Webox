@@ -173,7 +173,10 @@ In the space	Im Bereich
 Inbox	Posteingang
 Incoming call notification options	Optionen für die Benachrichtigung bei eingehendem Anruf
 Increase indent	Einzug vergrößern
+Input device	Eingabegerät
 Input device and input level	Eingabegerät und Eingangspegel
+Input options	Eingabeoptionen
+Input profile	Eingabeprofil
 Install	Installieren
 Install %1 v%2?	%1 v%2 installieren?
 Install and update plugins from repositories	Plugins aus Repositories installieren und aktualisieren
@@ -265,7 +268,10 @@ Open source licenses and legal notices	Open-Source-Lizenzen und Rechtliche Hinwe
 Operational	Betriebsbereit
 Optimize for motion and video	Für Bewegung und Video optimieren
 Optimize for text and images	Für Text und Bilder optimieren
+Output device	Ausgabegerät
 Output device and volume	Ausgabegerät und Lautstärke
+Output options	Ausgabeoptionen
+Output volume	Ausgabelautstärke
 Override the colors of the chosen theme	Überschreiben die Farben des gewählten Themas
 Packages from Nix or your distribution are updated by the system update.	Pakete von Nix oder Ihrer Distribution werden über die Systemaktualisierung auf den neuen Stand gebracht.
 Pause GIFs	GIFs anhalten
@@ -428,6 +434,7 @@ Version %1 is available	Version %1 ist verfügbar
 Version %1 is installed	Version %1 ist installiert
 Video enhancements	Videoverbesserungen
 Voice only	Nur Stimme
+Voice settings	Spracheinstellungen
 Voicemail, Plugins & Themes, About Webox, Show labels	Voicemail, Plugins & Themes, Info über Webox, Beschriftungen anzeigen
 We can't find a matching emoji. Try something else, there are plenty to choose from.	Wir finden kein passendes Emoji. Versuche es mit etwas anderem, es gibt eine große Auswahl.
 Webox - Call	Webox - Anruf

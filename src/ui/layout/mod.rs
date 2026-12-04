@@ -88,7 +88,7 @@ const SPECS: [Spec; 13] = [
         parts: &["item", "item.badge"] },
     Spec { id: "space_list", version: 1, need: Need::RequiredReachable, min: [220.0, 200.0], reads: &["space.selected", "unread.count"],
         emits: &["space.open", "space.favorite", "space.new", "list.tab"], slots: &["top", "row.trailing", "footer", "row", "footer_top"],
-        variants: &[("row", &["two_line", "one_line"]), ("style", &["card", "flat"]), ("header", &["title", "none"]), ("sections", &["favorites", "flat"]), ("home", &["all", "no_teams"])],
+        variants: &[("row", &["two_line", "one_line"]), ("style", &["card", "flat"]), ("header", &["title", "none"]), ("sections", &["favorites", "flat"]), ("home", &["all", "no_teams"]), ("self_panel", &["inside", "span"])],
         parts: &["row", "row.avatar", "row.unread"] },
     Spec { id: "conversation", version: 1, need: Need::Required, min: [420.0, 300.0],
         reads: &["space.selected", "space.selected.direct", "space.selected.closed", "call.active", "call.space"],

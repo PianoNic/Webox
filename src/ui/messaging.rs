@@ -128,11 +128,65 @@ impl App {
                 // The footer view (Night Chat's self panel) under the rows.
                 if let Some((v, r)) = &above { self.draw_view(ui, t, v, *r, None); }
                 let bottom = above.as_ref().map_or(bottom, |(_, r)| r.bottom() + inset);
-                if let Some(v) = footer { self.draw_view(ui, t, &v, Rect::from_min_max(pos2(crect.left() + 1.0 + inset, bottom), pos2(crect.right() - inset, crect.bottom() - inset)), None); }
+                if let Some(v) = footer {
+                    let mut r = Rect::from_min_max(pos2(crect.left() + 1.0 + inset, bottom), pos2(crect.right() - inset, crect.bottom() - inset));
+                    if self.self_panel_spans() { // across the rail and the list, as a card of its own on a layer above both
+                        let rail_left = self.layout.rect(crate::ui::layout::Component::Rail).filter(|rr| rr.right() <= crect.left() + 1.0).map_or(crect.left(), |rr| rr.left());
+                        r.min.x = rail_left + inset;
+                        let ctx = ui.ctx().clone();
+                        egui::Area::new(egui::Id::new("self-panel")).fixed_pos(r.min).order(egui::Order::Middle).show(&ctx, |ui| {
+                            ui.set_clip_rect(r.expand(8.0));
+                            let _ = ui.allocate_exact_size(r.size(), Sense::hover());
+                            self.self_panel_card(ui, t, r);
+                            self.draw_view(ui, t, &v, r, None);
+                        });
+                    } else { self.draw_view(ui, t, &v, r, None); }
+                    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(crate::ui::audio_menu::PANEL_RECT), r));
+                }
             });
         }
 
         if list.is_some() { self.list_splitter(ctx, t, card_w); }
+    }
+
+    /// Whether the list's footer (the self panel) spans the rail and the list (`space_list` variant `self_panel: span`): only
+    /// while the list and its footer show.
+    pub(crate) fn self_panel_spans(&self) -> bool {
+        use crate::ui::layout::Component;
+        self.layout.rect(Component::SpaceList).is_some() && self.layout.slot_view(Component::SpaceList, "footer").is_some()
+            && self.layout.variant(Component::SpaceList, "self_panel") == "span"
+    }
+
+    /// What the rail leaves free at its bottom for a spanning self panel: the panel and the gaps around it.
+    pub(crate) fn self_panel_room(&self) -> f32 {
+        if self.self_panel_spans() { L::FooterHeight.get() + 2.0 * L::FooterInset.get() } else { 0.0 }
+    }
+
+    /// The spanning self panel's card in `r`: your cover picture cropped to fill it, else a colour from your picture, under a
+    /// dark veil that keeps the name and buttons readable; else `night.panel.background`. A `night.panel.border` line round it.
+    fn self_panel_card(&mut self, ui: &mut egui::Ui, t: &Th, r: Rect) {
+        use crate::ui::theme::values::C;
+        let ctx = ui.ctx().clone();
+        const RADIUS: f32 = 8.0;
+        let p = ui.painter().clone();
+        p.add(egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(if t.light { 20 } else { 60 }) }.as_shape(r, RADIUS));
+        p.rect_filled(r, RADIUS, t.c(C::NightPanel));
+        match self.my_cover(&ctx) {
+            Some((tex, size)) => {
+                egui::Image::from_texture(egui::load::SizedTexture::new(tex, r.size())).uv(super::profile_panel::fill_uv(size, r)).corner_radius(RADIUS).paint_at(ui, r);
+                p.rect_filled(r, RADIUS, Color32::from_black_alpha(150));
+            }
+            None => {
+                let (id, email) = (self.me.id.clone(), self.me.email.clone());
+                let _ = self.photo_for(&ctx, &id, &email); // decodes the picture, which notes its average colour
+                let avg = self.photos.avg_color(&id).or_else(|| self.photos.avg_color(&email));
+                if let Some(c) = avg.map(super::profile_panel::banner_tint) {
+                    p.rect_filled(r, RADIUS, c);
+                    p.rect_filled(r, RADIUS, Color32::from_black_alpha(110));
+                }
+            }
+        }
+        p.rect_stroke(r, RADIUS, Stroke::new(1.0_f32, t.c(C::NightPanelBorder)), egui::StrokeKind::Inside);
     }
 
     /// The conversation (or the create-space / new-message / invite pane) in the rest of the window.

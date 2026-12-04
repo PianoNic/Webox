@@ -71,7 +71,7 @@ impl Act {
             Act::CopyInfo => "space.copy_info", Act::Composer(_) => "composer.command", Act::SpaceOpen(_) => "space.open",
             Act::SpaceFavorite(..) => "space.favorite", Act::CallStart { .. } => "call.start", Act::CallHangUp => "call.hang_up",
             Act::CallMute => "call.mute", Act::CallVideo => "call.video", Act::PanelToggle(_) => "panel.toggle",
-            Act::MenuStatus => "menu.status", Act::SpaceMenu(_) => "menu.space", Act::ProfileOpen(_) => "profile.open",
+            Act::MenuStatus => "menu.status", Act::MenuAudio(_) => "menu.audio", Act::SpaceMenu(_) => "menu.space", Act::ProfileOpen(_) => "profile.open",
             Act::OpenDirect(_) => "space.open_direct", Act::CallJoin(_) => "call.join", Act::SettingsAt(_) => "settings.open",
             Act::ConvTab(_) => "conv.tab", Act::SpacePins(_) => "space.pins", Act::SpaceFind(_) => "space.find",
             Act::SpaceSettingsMenu(_) => "menu.space_settings", Act::CallIn { .. } => "call.start_in", Act::ComposerTool(_) => "composer.tool",
@@ -102,6 +102,7 @@ impl Act {
             "call.share" => Act::CallShare, "call.popout" => Act::CallPopout,
             "panel.toggle" => Act::PanelToggle(Panel::parse(s("panel")?)?),
             "menu.status" => Act::MenuStatus, "menu.space" => Act::SpaceMenu(s("space")?.to_string()),
+            "menu.audio" => Act::MenuAudio(match s("side")? { "input" => true, "output" => false, _ => return None }),
             "profile.open" => Act::ProfileOpen(s("person")?.to_string()), "space.open_direct" => Act::OpenDirect(s("person")?.to_string()),
             "call.join" => Act::CallJoin(s("space")?.to_string()),
             "conv.tab" => Act::ConvTab(match s("tab")? {
@@ -133,7 +134,7 @@ pub(crate) fn call_control(a: &Act) -> Option<crate::ui::call::CallActions> {
 /// navigation and the window's own state). Anything else, such as leaving a space, stays with the built-in UI and its
 /// confirmations.
 pub(crate) fn theme_tier(id: &str) -> Option<(&'static str, Option<&'static str>)> {
-    const FREE: [&str; 26] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
+    const FREE: [&str; 27] = ["menu.audio", "nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
         "shortcuts.toggle", "space.new", "contacts.open", "space.open", "list.tab", "ui.rail_wide", "panel.toggle", "space.copy_info",
         "menu.status", "menu.space", "profile.open", "space.open_direct", "conv.tab", "space.pins", "space.find", "menu.space_settings",
         "composer.tool", "call.popout", "message.new"];
@@ -219,6 +220,7 @@ impl App {
                 crate::ui::space_tabs::pins_toggle(ctx, &id);
             }
             Act::SpaceFind(id) => self.find_in_space(ctx, &id),
+            Act::MenuAudio(input) => Self::audio_menu_toggle(ctx, input, ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor")))),
             Act::SpaceSettingsMenu(_) => {
                 if let Some(at) = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor"))) { ctx.data_mut(|d| d.insert_temp(egui::Id::new(GEAR_ANCHOR), at)); }
                 crate::ui::menu::menu_toggle(ctx, "gear");
@@ -362,6 +364,7 @@ mod tests {
             (Act::SpaceFind("s1".into()), json!({"space": "s1"})), (Act::SpaceSettingsMenu("s1".into()), json!({"space": "s1"})),
             (Act::CallIn { space: "s1".into(), video: true }, json!({"space": "s1", "video": true})), (Act::ComposerTool("gif"), json!({"tool": "gif"})),
             (Act::CallShare, json!({})), (Act::CallPopout, json!({})), (Act::NewMessage, json!({})),
+            (Act::MenuAudio(true), json!({"side": "input"})), (Act::MenuAudio(false), json!({"side": "output"})),
         ];
         for (a, args) in cases { assert_eq!(Act::parse(a.id(), &args).as_ref(), Some(&a), "{}", a.id()); }
     }

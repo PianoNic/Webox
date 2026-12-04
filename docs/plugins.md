@@ -1332,6 +1332,7 @@ plan with them (docs/theming-engine.md, decision 7); they may still change until
 | `call.join` | `space` | the space is known; no call in progress |
 | `settings.open` | `page`? (`audio`, `video`, `appearance`, ... — the Settings pages) | |
 | `menu.status`, `menu.space` | `menu.space`: `space` | opens the built-in menu at the widget |
+| `menu.audio` | `side`: `input` or `output` | opens the microphone or speaker menu above the widget: the device (a submenu of radio rows), the microphone's Smart Audio mode or the output volume, and "Voice settings"; a change is saved and reaches a running call at once |
 | `menu.space_settings` | `space` | the space is known; opens the space settings menu at the widget |
 | `conv.tab` | `tab`: `messages` / `people` (a 1:1 conversation's profile) / `content` / `meetings` / `apps` | a space is open; the shown tab again shows the messages |
 | `space.pins`, `space.find` | `space` | the space is known; opens or closes its pinned messages (at the widget) or its find bar |
@@ -1424,7 +1425,10 @@ unread state, drag to reorder favourites, the row menu and scrolling stay in Web
 - Variants: `row`: `two_line`, `one_line` (the compact view). `style`: `card` (a rounded card, inset rows), `flat` (a list
   with a 1 pt border and a rounded top-left corner, full-width 42 pt rows, a thin scroll bar that shows on hover, no gap
   to the conversation). `header`: `title`, `none` (no title row, filter, tabs or recommended messages). `sections`:
-  `favorites`, `flat`. `home`: `all`, `no_teams` (Discord's DMs: a team's spaces only under the team in the server bar, the list of conversations has the rest with favourites pinned on top).
+  `favorites`, `flat`. `home`: `all`, `no_teams` (Discord's DMs: a team's spaces only under the team in the server bar, the list of conversations has the rest with favourites pinned on top). `self_panel`: `inside` (the
+  `footer` view inside the list), `span` (the `footer` view as a floating rounded card across the rail and the list, the
+  rail's icons ending above it; its background is your cover picture, else a colour from your picture, under a dark veil,
+  else `night.panel.background`, with a `night.panel.border` line).
 - Parts: `row`, `row.avatar`, `row.unread`. Values: `space_list.width`, `space_list.width.min`, `space_list.width.max`,
   `space_list.corner`, `space_list.footer.height`, `space_list.footer.inset`.
 
