@@ -28,6 +28,7 @@ enum DevPage { #[default] List, Search, Code, Failed }
 
 impl App {
     pub(crate) fn appwide_dialogs(&mut self, ctx: &egui::Context, t: &Th, now: f64) {
+        self.hosted_tick(ctx, t, now); // a video link a plugin supplies (ui/messages/video/hosted.rs), under the dialogs
         self.edit_profile_dialog(ctx, t);
         self.health_dialog(ctx, t);
         self.feedback_dialog(ctx, t);

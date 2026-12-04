@@ -16,6 +16,8 @@ use std::sync::Mutex;
 mod bar;
 mod card;
 mod viewer;
+mod hosted;
+pub(crate) use hosted::Hosted;
 pub(super) use card::card_size;
 
 /// An attachment the list shows as a video card.
@@ -52,6 +54,8 @@ struct Active {
     moved_at: f64,
     /// While the seek bar is dragged: the position under the pointer.
     scrub: Option<f64>,
+    /// A video a plugin supplies (hosted.rs): its quality and buttons in the bar instead of "Download".
+    ext: Option<hosted::Ext>,
 }
 
 thread_local! {
@@ -182,7 +186,7 @@ impl App {
                 WANTED.with(|w| *w.borrow_mut() = None);
                 hook(ctx);
                 ACTIVE.with(|s| *s.borrow_mut() = Some(Active { key: a.key.clone(), name: a.name.clone(), player, tex: None, size: [0, 0], drawn: ctx.cumulative_pass_nr(), drawn_at: now,
-                    viewer: false, restore_windowed: false, volume_open: false, bar: 1.0, moved_at: now, scrub: None }));
+                    viewer: false, restore_windowed: false, volume_open: false, bar: 1.0, moved_at: now, scrub: None, ext: None }));
             }
             Src::Remote | Src::Failed(_) => {
                 let Some(path) = cache_path(&a.key, &a.name) else {

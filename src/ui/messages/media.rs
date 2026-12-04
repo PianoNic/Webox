@@ -332,7 +332,7 @@ impl App {
             ui.painter().circle_filled(br.center(), video::PLAY_XL / 2.0, ink("background"));
             self.icons.paint(ui, "play-filled", Rect::from_center_size(br.center() + Vec2::new(1.5, 0.0), Vec2::splat(20.0)), t.at(tok!("button-primary-text")));
         }
-        if resp.clicked() && !(yt && self.youtube_play(&p.url, &p.title)) { open_web(&p.url); }
+        if resp.clicked() && !(yt && (self.hosted_play(ui.ctx(), &p.url, &p.title, ui.input(|i| i.time)) || self.youtube_play(&p.url, &p.title))) { open_web(&p.url); }
         if resp.secondary_clicked() { ctx_menu::note_hit(ui.ctx(), salt.0, ctx_menu::Hit::Link(p.url.clone())); }
         resp.on_hover_text(&p.url);
         l.h

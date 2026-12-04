@@ -16,6 +16,8 @@ const ANSWER: Duration = Duration::from_secs(45);
 /// Largest fetched file.
 const MAX_FILE: u64 = 2 << 30;
 const QUALITY_MENU: &str = "hosted-video-quality";
+/// The id of the screenshot's video (no plugin behind it).
+const SHOT: &str = "shot";
 
 /// What the control bar shows for a hosted video instead of "Download", and what was pressed there.
 pub(super) struct Ext { pub quality: String, pub buttons: Vec<crate::extras::plugins::video::Button>, pub clicked: Option<(String, Rect)> }
@@ -61,7 +63,7 @@ fn ext(kind: &str, content_type: &str) -> Option<&'static str> {
 /// Copies `from` to `path`, at most `max` bytes, `total` (0 = unknown) of them expected; a partial file never stays.
 fn store(mut from: impl std::io::Read, path: &Path, total: u64, max: u64, cancel: &AtomicBool, progress: &dyn Fn(u64, u64)) -> Result<(), String> {
     use std::io::Write;
-    let run = || -> Result<(), String> {
+    let mut run = || -> Result<(), String> {
         let mut f = std::fs::File::create(path).map_err(|e| e.to_string())?;
         let mut buf = vec![0u8; 64 * 1024];
         let mut got = 0u64;
@@ -163,7 +165,7 @@ impl App {
     fn hosted_step(&mut self, ctx: &egui::Context, h: &mut Hosted, now: f64) -> Step {
         let cannot = |e: &str| if e.is_empty() { crate::trq!("The plugin can't play this video. Playing it with YouTube's player instead.").into_owned() }
             else { crate::trq!("The plugin can't play this video (%1). Playing it with YouTube's player instead.", e) };
-        if !self.plugins.is_enabled(&h.plugin) { return Step::Fallback(cannot("")); }
+        if h.id != SHOT && !self.plugins.is_enabled(&h.plugin) { return Step::Fallback(cannot("")); }
         if h.src.is_none() {
             match self.plugins.video_answer(&h.id) {
                 Some(Ok(s)) => { h.shown = s.selected; h.job = Some(start_job(ctx, &h.dir, s.selected, &s.qualities[s.selected])); h.src = Some(s); }
@@ -182,6 +184,12 @@ impl App {
                 Some((id, at)) if id == "quality" => { ctx.data_mut(|d| d.insert_temp(Id::new(QUALITY_MENU), at)); menu::menu_toggle(ctx, QUALITY_MENU); }
                 Some((id, _)) => if let Some(b) = id.strip_prefix("plug:") { self.plugins.video_action(&h.plugin, &h.url, &h.title, b); },
                 None => {}
+            }
+        }
+        if let Some(i) = ctx.data_mut(|d| d.remove_temp::<usize>(Id::new(("hosted-pick", &h.key)))) {
+            if i != h.shown && h.files.contains_key(&i) { self.hosted_show(ctx, h, i, now); }
+            else if i != h.shown && h.job.as_ref().is_none_or(|j| j.index != i) {
+                if let Some(q) = h.src.as_ref().and_then(|s| s.qualities.get(i)) { h.job = Some(start_job(ctx, &h.dir, i, q)); }
             }
         }
         // the fetch that has finished plays
@@ -227,14 +235,15 @@ impl App {
             let w = avail.width().min((avail.height() - BAR) * 16.0 / 9.0).clamp(160.0, 1280.0);
             let frame = Rect::from_center_size(screen.center(), Vec2::new(w, w * 9.0 / 16.0 + BAR));
             let video = Rect::from_min_max(pos2(frame.left(), frame.top() + BAR), frame.max);
-            let pct = h.job.as_ref().and_then(|j| { let p = j.at.lock().unwrap_or_else(|e| e.into_inner()); (p.total > 0).then(|| crate::ui::attach::percent(p.got, p.total)) });
+            let named = h.job.as_ref().and_then(|j| h.src.as_ref()?.qualities.get(j.index)).map_or(0, |q| q.bytes);
+            let pct = h.job.as_ref().and_then(|j| { let p = j.at.lock().unwrap_or_else(|e| e.into_inner()); let total = if p.total > 0 { p.total } else { named.max(p.got) }; (total > 0).then(|| crate::ui::attach::percent(p.got, total)) });
             egui::Area::new(Id::new("hosted-player")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
                 let bg = ui.interact(screen, Id::new("hosted-backdrop"), Sense::click());
                 ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(200));
                 ui.painter().rect_filled(frame, 8.0, menu::background_primary(t));
                 ui.painter().rect_filled(video, egui::CornerRadius { nw: 0, ne: 0, sw: 8, se: 8 }, Color32::BLACK);
                 let cell = |k: f32| Rect::from_center_size(pos2(frame.right() - BAR / 2.0 - k * 34.0, frame.top() + BAR / 2.0), Vec2::splat(28.0));
-                let mut btn = |s: &mut Self, ui: &mut egui::Ui, r: Rect, icon: &'static str, tip: &str, salt: &str| {
+                let btn = |s: &mut Self, ui: &mut egui::Ui, r: Rect, icon: &'static str, tip: &str, salt: &str| {
                     let rs = ui.interact(r, Id::new(("hosted", salt)), Sense::click());
                     if rs.hovered() { ui.painter().rect_filled(r, 14.0, t.hover); ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
                     s.icons.paint(ui, icon, Rect::from_center_size(r.center(), Vec2::splat(16.0)), t.text1);
@@ -289,10 +298,9 @@ impl App {
     fn shot_hosted(&mut self, ctx: &egui::Context, now: f64) {
         if self.shot.is_none() || self.msgx.hosted.is_some() || std::env::var_os("WEBOX_SHOT_HOSTED_VIDEO").is_none() { return; }
         let Src::File(clip) = sample_src(ctx) else { return };
-        let Some(plugin) = self.plugins.list.iter().find(|e| e.enabled).map(|e| e.key.clone()) else { return };
-        let q = |l: &str| Quality { label: l.into(), video: String::new(), audio: None };
+        let q = |l: &str| Quality { label: l.into(), video: String::new(), audio: None, bytes: 0 };
         let src = Source { qualities: vec![q("1080p"), q("720p")], selected: 1, buttons: vec![crate::extras::plugins::video::Button { id: "download".into(), label: "Download".into(), icon: "download-regular".into() }] };
-        let mut h = Hosted { plugin, id: "shot".into(), link: String::new(), url: String::new(), title: "Sample video".into(), start: 0.0, asked: Instant::now(), src: Some(src),
+        let mut h = Hosted { plugin: String::new(), id: SHOT.into(), link: String::new(), url: String::new(), title: "Sample video".into(), start: 0.0, asked: Instant::now(), src: Some(src),
             shown: 1, job: None, files: HashMap::from([(1, (clip, None))]), dir: std::env::temp_dir().join("webox-shot-none"), key: "hosted:shot".into() };
         self.hosted_show(ctx, &mut h, 1, now);
         self.msgx.hosted = Some(h);
