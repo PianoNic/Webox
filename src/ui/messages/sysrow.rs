@@ -80,7 +80,10 @@ fn kind_icon(kind: SysKind, t: &Th, c: &Mc) -> (&'static str, Color32, f32) {
         SysKind::Call => ("handset-filled", t.green, 0.0),
         // Discord's missed call: the phone grey and tilted.
         SysKind::MissedCall => ("handset-filled", t.text2, std::f32::consts::FRAC_PI_4 * 3.0),
-        // Discord's join / leave arrows: Momentum's tailed arrow turned to point right (in) or left (out).
+        // Discord's join / leave arrows: the theme's own arrow when it draws one (the Discord theme), else Momentum's tailed
+        // arrow turned to point right (in) or left (out); Momentum's own right / left arrows are chevrons.
+        SysKind::Join if crate::icons::has_override("arrow-right-bold") => ("arrow-right-bold", t.green, 0.0),
+        SysKind::Leave if crate::icons::has_override("arrow-left-bold") => ("arrow-left-bold", c.danger, 0.0),
         SysKind::Join => ("arrow-tail-down-bold", t.green, -std::f32::consts::FRAC_PI_2),
         SysKind::Leave => ("arrow-tail-down-bold", c.danger, std::f32::consts::FRAC_PI_2),
         SysKind::Rename => ("edit-filled", t.text2, 0.0),
