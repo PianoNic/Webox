@@ -136,15 +136,17 @@ impl App {
             ui.set_clip_rect(outer.expand(24.0));
             ui.allocate_exact_size(outer.size(), Sense::hover());
             let pt = ui.painter().clone();
-            pt.add(egui::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(if dark { 140 } else { 40 }) }.as_shape(body, 10.0));
-            pt.rect_filled(body, 10.0, bg);
-            pt.rect_stroke(body, 10.0, Stroke::new(1.0_f32, border), StrokeKind::Inside);
-            // The arrow: 45° sides, its tip at the count's (grown) edge.
-            let base = if above { body.bottom() } else { body.top() };
-            let inward = if above { -1.0 } else { 1.0 };
-            pt.add(Shape::convex_polygon(vec![pos2(tip.x - ARROW, base + inward), pos2(tip.x + ARROW, base + inward), tip], bg, Stroke::NONE));
-            pt.line_segment([pos2(tip.x - ARROW, base), tip], Stroke::new(1.0_f32, border));
-            pt.line_segment([pos2(tip.x + ARROW, base), tip], Stroke::new(1.0_f32, border));
+            if !crate::ui::menu::flat::paint_surface(&pt, t, body) { // a theme's flat look: its surface, no arrow
+                pt.add(egui::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(if dark { 140 } else { 40 }) }.as_shape(body, 10.0));
+                pt.rect_filled(body, 10.0, bg);
+                pt.rect_stroke(body, 10.0, Stroke::new(1.0_f32, border), StrokeKind::Inside);
+                // The arrow: 45° sides, its tip at the count's (grown) edge.
+                let base = if above { body.bottom() } else { body.top() };
+                let inward = if above { -1.0 } else { 1.0 };
+                pt.add(Shape::convex_polygon(vec![pos2(tip.x - ARROW, base + inward), pos2(tip.x + ARROW, base + inward), tip], bg, Stroke::NONE));
+                pt.line_segment([pos2(tip.x - ARROW, base), tip], Stroke::new(1.0_f32, border));
+                pt.line_segment([pos2(tip.x + ARROW, base), tip], Stroke::new(1.0_f32, border));
+            }
             let list = Rect::from_min_max(pos2(body.left(), body.top() + MARGIN), pos2(body.right(), body.bottom() - MARGIN));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
             child.set_clip_rect(list);

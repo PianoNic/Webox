@@ -75,13 +75,28 @@ impl App {
     fn picker_field(&mut self, ui: &mut egui::Ui, t: &Th, key: &str, label: &str, shown: &str, entries: Vec<Entry>) -> Option<String> {
         let ctx = ui.ctx().clone();
         ui.label(RichText::new(label).size(13.0).color(t.text2));
-        let (r, resp) = ui.allocate_exact_size(Vec2::new(280.0, 36.0), Sense::click());
-        ui.painter().rect_filled(r, 8.0, if resp.hovered() { t.hover } else { t.selected });
-        ui.painter().rect_stroke(r, 8.0, Stroke::new(1.0_f32, t.sep), egui::StrokeKind::Inside);
-        crate::ui::chrome::fit_text(ui.painter(), r.left() + 12.0, r.center().y, shown, F::Body.font(), t.text1, r.width() - 48.0);
-        self.icons.paint(ui, "arrow-down-regular", Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), Vec2::splat(14.0)), t.text2);
-        if resp.clicked() { menu_toggle(&ctx, key); }
-        webex_menu(&ctx, &mut self.icons, t, key, r, Side::Below, Align::Left, false, &entries)
+        // A theme's flat look: the select field (filled, no outline, 40 high) and its list right under it (ui/menu/flat.rs).
+        let fl = crate::ui::menu::flat();
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(280.0, if fl { L::SelectHeight.get() } else { 36.0 }), Sense::click());
+        let open = menu_is_open(&ctx, &format!("dropdown-{key}"));
+        let (text, icon) = if fl {
+            ui.painter().rect_filled(r, L::SelectRadius.get(), t.c(if resp.hovered() || open { C::SelectBackgroundHover } else { C::SelectBackground }));
+            (t.c(C::SelectText), t.c(C::SelectText))
+        } else {
+            ui.painter().rect_filled(r, 8.0, if resp.hovered() { t.hover } else { t.selected });
+            ui.painter().rect_stroke(r, 8.0, Stroke::new(1.0_f32, t.sep), egui::StrokeKind::Inside);
+            (t.text1, t.text2)
+        };
+        crate::ui::chrome::fit_text(ui.painter(), r.left() + 12.0, r.center().y, shown, F::Body.font(), text, r.width() - 48.0);
+        self.icons.paint(ui, if fl && open { "arrow-up-regular" } else { "arrow-down-regular" }, Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), Vec2::splat(14.0)), icon);
+        if !fl {
+            if resp.clicked() { menu_toggle(&ctx, key); }
+            return webex_menu(&ctx, &mut self.icons, t, key, r, Side::Below, Align::Left, false, &entries);
+        }
+        // The flat look: a `dropdown-` list (as wide as the field, right under it).
+        let k = format!("dropdown-{key}");
+        if resp.clicked() { menu_toggle(&ctx, &k); }
+        crate::ui::menu::menu_impl(&ctx, &mut self.icons, t, &k, r, Side::Below, Align::Left, false, &entries, Some(r.width()))
     }
 
     /// Device list as menu entries: "System default", every device (checked = current), and the saved one if unplugged.

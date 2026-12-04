@@ -13,6 +13,7 @@
   "presence": "dots",
   "dialog": "footer",
   "scrollbars": "thin",
+  "popups": "flat",
   "userAssets": true,
   "avatarFallback": [
     "user:avatars/0.png",
@@ -76,6 +77,22 @@
     "composer.icon.dim": "#81828A"
   },
   "dark": {
+    "values": {
+      "menu.background": "#111214",
+      "menu.border": "#FFFFFF0D",
+      "menu.item.text": "#B5BAC1",
+      "menu.item.background:hovered": "#5865F2",
+      "menu.item.text:hovered": "#FFFFFF",
+      "menu.danger.background:hovered": "#DA373C",
+      "menu.separator": "#2E2F34",
+      "tooltip.background": "#111214",
+      "select.background": "#1E1F22",
+      "select.background:hovered": "#232428",
+      "select.text": "#DBDEE1",
+      "select.list.background": "#2B2D31",
+      "select.list.border": "#1E1F22",
+      "select.row.background:hovered": "#35373C"
+    },
     "roles": {
       "win": "#121214",
       "win_b": "#121214",

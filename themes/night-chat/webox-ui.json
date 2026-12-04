@@ -11,6 +11,7 @@
   "presence": "dots",
   "dialog": "footer",
   "scrollbars": "thin",
+  "popups": "flat",
   "values": {
     "card.radius": 0,
     "space_list.width": 303, "space_list.width.min": 192, "space_list.width.max": 360,
@@ -36,6 +37,22 @@
     "dialog.input.text": "#EFEFF1"
   },
   "dark": {
+    "values": {
+      "menu.background": "#0E0E10",
+      "menu.border": "#97979F1F",
+      "menu.item.text": "#B5B6BC",
+      "menu.item.background:hovered": "#6E7BF2",
+      "menu.item.text:hovered": "#FFFFFF",
+      "menu.danger.background:hovered": "#DA3E44",
+      "menu.separator": "#97979F29",
+      "tooltip.background": "#0E0E10",
+      "select.background": "#121214",
+      "select.background:hovered": "#18181B",
+      "select.text": "#EFEFF1",
+      "select.list.background": "#202024",
+      "select.list.border": "#121214",
+      "select.row.background:hovered": "#2C2D32"
+    },
     "roles": {
       "win": "#121214", "win_b": "#121214", "top": "#121214",
       "card": "#121214", "card_b": "#121214",

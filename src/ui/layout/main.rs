@@ -150,6 +150,7 @@ impl crate::App {
             dialog_footer: self.themes.active_pkg().is_some_and(|p| p.dialog_footer),
             mentions_compact: m.chooses(Component::Conversation, "mentions", "compact"),
             scroll_thin: self.themes.active_pkg().is_some_and(|p| p.scroll_thin),
+            popups_flat: self.themes.active_pkg().is_some_and(|p| p.popups_flat),
         });
         self.layout = m;
     }

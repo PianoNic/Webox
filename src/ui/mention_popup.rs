@@ -143,8 +143,11 @@ pub(crate) fn compact_h(cands: &[Cand]) -> f32 {
 
 /// The compact popup's place: as wide as the message box `boxr`, its left edge on the box's, 8 above it (or below when there
 /// is no room above, `viewport_h` = window height), at most [`C_MAX_H`] high.
-pub(crate) fn place_compact(boxr: Rect, viewport_h: f32, cands: &[Cand]) -> Placement {
-    let want = compact_h(cands).min(C_MAX_H);
+pub(crate) fn place_compact(boxr: Rect, viewport_h: f32, cands: &[Cand]) -> Placement { place_compact_h(boxr, viewport_h, compact_h(cands)) }
+
+/// [`place_compact`] for content `content_h` high (the emoji autocomplete uses the same place).
+pub(crate) fn place_compact_h(boxr: Rect, viewport_h: f32, content_h: f32) -> Placement {
+    let want = content_h.min(C_MAX_H);
     let above = (boxr.top() - EDGE - C_PAD).max(0.0);
     let below = (viewport_h - EDGE - boxr.bottom() - C_PAD).max(0.0);
     let opens_below = want > above && below > above;
@@ -155,27 +158,14 @@ pub(crate) fn place_compact(boxr: Rect, viewport_h: f32, cands: &[Cand]) -> Plac
 
 /// Draws the compact popup (non-modal, never takes focus). Returns the clicked candidate index.
 pub(crate) fn popup_compact(ui_app: &mut App, ctx: &egui::Context, t: &Th, pl: Placement, cands: &[Cand], sel: usize, scroll: bool) -> Option<usize> {
-    let outer = Rect::from_min_size(pos2(pl.x, pl.y), Vec2::new(pl.width, pl.height));
     let mut clicked = None;
-    egui::Area::new(egui::Id::new("mention-popup")).fixed_pos(outer.min).order(egui::Order::Foreground).show(ctx, |ui| {
-        ui.allocate_exact_size(outer.size(), Sense::hover()); // the wheel finds the layer under the pointer only when it has a size
-        ui.painter().add(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if t.light { 30 } else { 80 }) }.as_shape(outer, 8.0));
-        ui.painter().rect_filled(outer, 8.0, t.c(C::MentionPopup));
-        let inner = outer.shrink2(Vec2::new(0.0, C_PAD));
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
-        c.set_clip_rect(inner);
-        c.spacing_mut().item_spacing = Vec2::ZERO;
-        crate::ui::look::thin_scroll(&mut c);
-        crate::ui::widgets::vscroll().id_salt("mention-list").max_height(inner.height()).auto_shrink([false, false]).show(&mut c, |ui| {
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
+    compact_surface(ctx, t, "mention-popup", pl, |ui| {
             let mut last = 255u8;
             for (i, cd) in cands.iter().enumerate() {
                 if cd.section != last {
                     last = cd.section;
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), C_HEADER_H), Sense::hover());
                     let head = if cd.section == 0 { crate::ui::widgets::tr("People") } else { crate::ui::widgets::tr("Search results") };
-                    let font = FontId::new(12.0, egui::FontFamily::Name("semibold".into()));
-                    ui.painter().text(pos2(r.left() + 16.0, r.center().y), egui::Align2::LEFT_CENTER, head.to_uppercase(), font, t.text2);
+                    compact_header(ui, t, head, "");
                 }
                 if cd.all {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), C_SEP_H), Sense::hover());
@@ -201,9 +191,37 @@ pub(crate) fn popup_compact(ui_app: &mut App, ctx: &egui::Context, t: &Th, pl: P
                 if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
                 if resp.clicked() { clicked = Some(i); }
             }
-        });
     });
     clicked
+}
+
+/// The compact popup's surface at `pl` (`MentionPopup`, radius 8, soft shadow, the padding at top and bottom) with a thin
+/// scrolling list in which `rows` draws (item spacing 0). The @mention and the emoji autocomplete use it.
+pub(crate) fn compact_surface(ctx: &egui::Context, t: &Th, id: &str, pl: Placement, rows: impl FnOnce(&mut egui::Ui)) {
+    let outer = Rect::from_min_size(pos2(pl.x, pl.y), Vec2::new(pl.width, pl.height));
+    egui::Area::new(egui::Id::new(id)).fixed_pos(outer.min).order(egui::Order::Foreground).show(ctx, |ui| {
+        ui.allocate_exact_size(outer.size(), Sense::hover()); // the wheel finds the layer under the pointer only when it has a size
+        ui.painter().add(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if t.light { 30 } else { 80 }) }.as_shape(outer, 8.0));
+        ui.painter().rect_filled(outer, 8.0, t.c(C::MentionPopup));
+        let inner = outer.shrink2(Vec2::new(0.0, C_PAD));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+        c.set_clip_rect(inner);
+        c.spacing_mut().item_spacing = Vec2::ZERO;
+        crate::ui::look::thin_scroll(&mut c);
+        crate::ui::widgets::vscroll().id_salt((id, "list")).max_height(inner.height()).auto_shrink([false, false]).show(&mut c, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            rows(ui);
+        });
+    });
+}
+
+/// A compact popup's section header: small, muted, upper case, 16 in from the left; `rest` follows in normal case and the
+/// primary text colour (the emoji popup's typed ":so").
+pub(crate) fn compact_header(ui: &mut egui::Ui, t: &Th, head: &str, rest: &str) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), C_HEADER_H), Sense::hover());
+    let font = FontId::new(12.0, egui::FontFamily::Name("semibold".into()));
+    let hr = ui.painter().text(pos2(r.left() + 16.0, r.center().y), egui::Align2::LEFT_CENTER, head.to_uppercase(), font.clone(), t.text2);
+    if !rest.is_empty() { ui.painter().text(pos2(hr.right() + 4.0, r.center().y), egui::Align2::LEFT_CENTER, rest, font, t.text1); }
 }
 
 #[cfg(test)]

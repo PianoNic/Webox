@@ -213,7 +213,7 @@ impl App {
         let anchor = st.legend_anchor.unwrap_or(Rect::NOTHING);
         let mut inside = Rect::NOTHING;
         let area = egui::Area::new(egui::Id::new("md-legend")).fixed_pos(pos2(anchor.left().max(8.0), anchor.top() - 8.0)).pivot(egui::Align2::LEFT_BOTTOM).order(egui::Order::Foreground).show(ctx, |ui| {
-            egui::Frame::default().fill(bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(8.0).show(ui, |ui| {
+            super::super::menu::flat::popover_frame(t, 0).unwrap_or_else(|| egui::Frame::default().fill(bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(8.0)).show(ui, |ui| {
                 ui.set_width(280.0);
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let wrap = |ui: &mut egui::Ui, text: &str, font: FontId, top: f32, bottom: f32| {

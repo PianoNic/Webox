@@ -81,7 +81,9 @@ pub(crate) fn dropdown(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, id: 
     let enabled = ui.is_enabled();
     let key = format!("dropdown-{id}");
     let open = menu_is_open(&ctx, &key);
-    let (r, mut resp) = ui.allocate_exact_size(Vec2::new(width.min(ui.available_width()).max(60.0), 32.0), if enabled { Sense::click() } else { Sense::hover() });
+    let fl = super::flat();
+    let fh = if fl { L::SelectHeight.get() } else { 32.0 };
+    let (r, mut resp) = ui.allocate_exact_size(Vec2::new(width.min(ui.available_width()).max(60.0), fh), if enabled { Sense::click() } else { Sense::hover() });
     let lt = light(t);
     let base = if lt { Color32::BLACK } else { Color32::WHITE };
     let (border_a, text_a) = combo_alphas(enabled, open);
@@ -89,7 +91,11 @@ pub(crate) fn dropdown(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, id: 
     let p = ui.painter();
     // Hovered wins over open (white 7 %); normal #000000.
     let fill = if !enabled { Color32::TRANSPARENT } else if resp.is_pointer_button_down_on() { alpha(base, 0.11) } else if resp.hovered() { alpha(base, 0.07) } else if open { alpha(base, 0.11) } else if lt { Color32::WHITE } else { Color32::BLACK };
-    let col = if super::footer_dialog::in_body() { // a dialog in the footer look: the filled, borderless field
+    let col = if fl { // the flat look's select: a filled field without outline, a little lighter under the pointer
+        let hot = enabled && (resp.hovered() || open);
+        p.rect_filled(r, L::SelectRadius.get(), t.c(if hot { C::SelectBackgroundHover } else { C::SelectBackground }));
+        alpha(t.c(C::SelectText), if enabled { 1.0 } else { 0.5 })
+    } else if super::footer_dialog::in_body() { // a dialog in the footer look: the filled, borderless field
         p.rect_filled(r, L::DialogInputRadius.get(), t.c(C::DialogInput));
         alpha(t.c(C::DialogInputText), if enabled { 1.0 } else { 0.5 })
     } else {

@@ -136,6 +136,15 @@ $Scenes = [ordered]@{
     'night_chat_closed'         = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's14' }
     'night_chat_announcement'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's15' }
     'discord_closed'            = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's14' }
+    # The flat popups of both chat themes: a person's popout (opened without a click: beside the window's centre), a message's
+    # right-click menu, and the tooltip of the self panel's settings button.
+    'night_chat_user_popout'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CARD = '1' }
+    'discord_user_popout'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CARD = '1' }
+    'night_chat_ctx_menu'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CTX = '4' }
+    'discord_ctx_menu'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CTX = '4' }
+    'night_chat_tooltip'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '342,683' }
+    'discord_tooltip'           = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_POINTER = '342,683' }
+    'night_chat_dropdown'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'dropdown' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

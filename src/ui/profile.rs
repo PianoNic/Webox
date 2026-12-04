@@ -41,8 +41,13 @@ impl App {
         match id { Some(id) => { self.open_space(id); true } None => false }
     }
 
-    /// Opens the card popup for `p` (drawn by `nav_card_popup`).
-    pub(crate) fn contact_card_open(ctx: &egui::Context, p: &Person) {
+    /// Opens the card popup for `p` (drawn by `nav_card_popup`); in a theme's flat look it opens beside the widget that was
+    /// just clicked (ui/user_popout.rs).
+    pub(crate) fn contact_card_open(ctx: &egui::Context, p: &Person) { Self::contact_card_open_at(ctx, p, None) }
+
+    /// [`Self::contact_card_open`] beside `at` (None: the widget clicked this frame).
+    pub(crate) fn contact_card_open_at(ctx: &egui::Context, p: &Person, at: Option<Rect>) {
+        super::user_popout::set_anchor(ctx, at);
         ctx.data_mut(|d| d.insert_temp(card_key(), (p.id.clone(), p.name.clone(), p.email.clone(), p.status.clone())));
     }
 
@@ -137,6 +142,11 @@ impl App {
     pub(crate) fn nav_card_popup(&mut self, ctx: &egui::Context, t: &Th, now: f64) {
         let Some((id, name, email, status)) = ctx.data(|d| d.get_temp::<(String, String, String, String)>(card_key())) else { return };
         let p = Person { id, name, email, status };
+        // A theme's flat look: the small popout beside what was clicked (ui/user_popout.rs).
+        if menu::flat() {
+            if self.user_popout(ctx, t, &p, now) { ctx.data_mut(|d| d.remove::<(String, String, String, String)>(card_key())); }
+            return;
+        }
         let light = menu::light(t);
         let (bg, border) = if light { (Color32::WHITE, alpha(Color32::BLACK, 0.2)) } else { (hex(0x000000), alpha(Color32::WHITE, 0.2)) }; // modal-primary-*
         let screen = ctx.screen_rect();
