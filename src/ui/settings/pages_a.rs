@@ -174,6 +174,9 @@ impl App {
         // The Discord theme brings its own: Discord's colour schemes (ui/settings/themes_page.rs), when they were found.
         if self.themes.active.as_deref() == Some(crate::extras::themes::DISCORD) && !self.themes.discord_schemes.is_empty() {
             section(ui, t, tr("Color scheme"), tr("Discord's themes, from Discord's web client on this computer."), true, |ui| self.discord_scheme_picker(ui, t));
+            if !self.themes.discord_app_icons.is_empty() {
+                section(ui, t, tr("App icon"), tr("The icon of the Webox window and its taskbar button while the Discord theme is in use."), false, |ui| self.discord_app_icon_picker(ui, t));
+            }
             grid_bottom = ui.cursor().top();
         } else {
         section(ui, t, tr("Themes"), &crate::trq!("Choose how you want {{APP_NAME}} to look."), true, |ui| {
