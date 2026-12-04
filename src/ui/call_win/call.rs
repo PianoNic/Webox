@@ -263,12 +263,17 @@ impl App {
         let p = ui.painter();
         p.rect_filled(bar, 0.0, t.win_b);
         let who = self.call.remote_share.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| v.name.clone());
-        crate::ui::chrome::fit_text(p, bar.left() + 12.0, bar.center().y, &crate::trq!("%1 is sharing the screen", who), F::Secondary.semibold(), t.text1, bar.width() - 24.0);
+        // The zoom group at the bar's right end (official: in the share control bar), when there is room next to the name.
+        let zoom_at = (bar.width() > 360.0).then(|| Rect::from_center_size(pos2(bar.right() - 8.0 - super::share_zoom::CONTROLS.x / 2.0, bar.center().y), super::share_zoom::CONTROLS));
+        let name_w = bar.width() - 24.0 - zoom_at.map_or(0.0, |z| z.width() + 8.0);
+        crate::ui::chrome::fit_text(p, bar.left() + 12.0, bar.center().y, &crate::trq!("%1 is sharing the screen", who), F::Secondary.semibold(), t.text1, name_w);
         p.rect_filled(stage, 4.0, Color32::BLACK);
+        // Zoom: Ctrl + wheel / pinch, drag, double-click, Ctrl + = / - / 0 (share_zoom.rs).
         match self.remote_share_picture(vctx) {
             Some((id, size)) => {
-                let r = Rect::from_center_size(stage.center(), fit_size(size, stage.size()));
-                ui.painter().image(id, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                self.share_zoom_keys(vctx, false);
+                self.share_picture(ui, stage, id, size, 0.0, false);
+                if let Some(z) = zoom_at { self.share_zoom_controls(ui, t, z, false); }
             }
             None => { ui.painter().text(stage.center(), egui::Align2::CENTER_CENTER, tr("Loading share…"), F::Body.font(), t.text2); }
         }

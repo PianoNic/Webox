@@ -126,5 +126,7 @@ pub(crate) use call::{fill_uv, fit_size};
 mod dock;
 mod full_screen;
 mod inline;
+mod share_zoom;
+pub(crate) use share_zoom::ZoomUi;
 mod stats;
 mod roster;
