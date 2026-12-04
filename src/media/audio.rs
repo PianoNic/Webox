@@ -333,6 +333,12 @@ impl Engine {
     pub fn open_input_async(&self, input: &str) -> std::sync::mpsc::Receiver<Result<String, String>> { self.send_open(Some(input), None) }
     fn send_open(&self, input: Option<&str>, output: Option<&str>) -> std::sync::mpsc::Receiver<Result<String, String>> {
         let (rtx, rrx) = channel();
+        // A hidden test run (platform/hidden.rs) opens no device: the open "succeeds" and nothing is played or recorded.
+        if crate::platform::hidden::on() {
+            let info = [input.map(|_| "In: none (test run)"), output.map(|_| "Out: none (test run)")].into_iter().flatten().collect::<Vec<_>>().join(", ");
+            let _ = rtx.send(Ok(info));
+            return rrx;
+        }
         let _ = self.tx.send(Cmd::Open(input.map(String::from), output.map(String::from), rtx));
         rrx
     }
