@@ -345,7 +345,8 @@ impl App {
 
     pub(super) fn show_toasts(&mut self, ctx: &egui::Context, t: &Th, clock: f64) {
         // Photos need the app's texture cache; resolve before the viewport closure borrows the other fields.
-        let photos: HashMap<u64, Option<egui::TextureId>> = self.notify.toasts.iter().map(|ts| (ts.id, ts.avatar.as_ref().and_then(|a| self.photos.texture(ctx, &a.1)))).collect();
+        let keys: Vec<(u64, Option<String>)> = self.notify.toasts.iter().map(|ts| (ts.id, ts.avatar.as_ref().map(|a| a.1.clone()))).collect();
+        let photos: HashMap<u64, Option<egui::TextureId>> = keys.into_iter().map(|(id, k)| (id, k.and_then(|k| self.photo_for(ctx, "", &k)))).collect();
         let App { notify: hub, icons, .. } = self;
         // The window is exactly the stack of cards: no shadow, so no padding around it; the gaps between the cards and the room
         // beside a narrower card are transparent (tray::see_through), or cut away without a compositor (tray::popup_shape).
