@@ -5,7 +5,9 @@
 //! - Fonts: the upright gg sans `@font-face` rules (400 / 500 / 600 / 700) in the style files; the WOFF2 files become TrueType
 //!   (`wuff`).
 //! - Icons: the icon components of the scripts, by export name (`MicrophoneIcon:function(e){...}`) or, when a name changed,
-//!   by a signature of their shapes; written as one-colour SVGs.
+//!   by a signature of their shapes; written as one-colour SVGs after the checks every theme icon gets
+//!   (`icons::check_svg`). One Discord no longer has is left out and noted in `import.json`: the theme then draws Webox's
+//!   own icon there, in the same colours, and the import does not run again for it until Discord's client changes.
 //! - Sounds: the scripts' module map names them (`"./message1.mp3":"31742"`), and that module gives the file
 //!   (`31742(e,t,n){... n.p+"3ed2….mp3"}`).
 //! - Default avatars: the six pictures Discord shows for people without one, from the documented CDN endpoint
@@ -37,27 +39,101 @@ pub struct Icon { pub file: &'static str, pub export: &'static str, pub sig: &'s
 
 pub const ICONS: &[Icon] = &[
     Icon { file: "icons/apps.svg", export: "AppsIcon", sig: "83cb6e1c9b508ef1" },
+    Icon { file: "icons/arrow-angle-left-up.svg", export: "ArrowAngleLeftUpIcon", sig: "067f049db168a301" },
+    Icon { file: "icons/arrow-angle-right-up.svg", export: "ArrowAngleRightUpIcon", sig: "22c9bd0df47a968c" },
+    Icon { file: "icons/arrow-large-left.svg", export: "ArrowLargeLeftIcon", sig: "e3ea070131b6269b" },
+    Icon { file: "icons/arrow-large-right.svg", export: "ArrowLargeRightIcon", sig: "f9a5aa71b1a60c75" },
+    Icon { file: "icons/arrow-small-down.svg", export: "ArrowSmallDownIcon", sig: "7ebf12a6e1269660" },
     Icon { file: "icons/arrow-small-left.svg", export: "ArrowSmallLeftIcon", sig: "54d722448306b1fe" },
     Icon { file: "icons/arrow-small-right.svg", export: "ArrowSmallRightIcon", sig: "9313b9698885ae01" },
     Icon { file: "icons/at.svg", export: "AtIcon", sig: "ad592a3eb411255d" },
+    Icon { file: "icons/attachment.svg", export: "AttachmentIcon", sig: "878bc14fa042183c" },
+    Icon { file: "icons/bell-slash.svg", export: "BellSlashIcon", sig: "76f85373492f1d8d" },
     Icon { file: "icons/bell.svg", export: "BellIcon", sig: "f3466e05a59b8b3a" },
+    Icon { file: "icons/bold.svg", export: "BoldIcon", sig: "5c950b68c4b41ce9" },
+    Icon { file: "icons/calendar.svg", export: "CalendarIcon", sig: "e4ca6002420ee363" },
+    Icon { file: "icons/chat-plus.svg", export: "ChatPlusIcon", sig: "753d9fde7de65335" },
     Icon { file: "icons/chat.svg", export: "ChatIcon", sig: "f5bb8c59ee13c465" },
+    Icon { file: "icons/checkmark-large.svg", export: "CheckmarkLargeIcon", sig: "6b654a326e2d8ef4" },
+    Icon { file: "icons/chevron-small-down.svg", export: "ChevronSmallDownIcon", sig: "d2abbd0c6274191e" },
+    Icon { file: "icons/chevron-small-right.svg", export: "ChevronSmallRightIcon", sig: "4fbe9d46026e6031" },
+    Icon { file: "icons/chevron-small-up.svg", export: "ChevronSmallUpIcon", sig: "e153f02d63c111de" },
+    Icon { file: "icons/circle-check.svg", export: "CircleCheckIcon", sig: "1b56edfed673315e" },
+    Icon { file: "icons/circle-error.svg", export: "CircleErrorIcon", sig: "cd2de7803fa3d84e" },
+    Icon { file: "icons/circle-information.svg", export: "CircleInformationIcon", sig: "2a671b45862f8c4e" },
     Icon { file: "icons/circle-plus.svg", export: "CirclePlusIcon", sig: "661909d2b28fed6b" },
     Icon { file: "icons/circle-question.svg", export: "CircleQuestionIcon", sig: "23af8bd1ceedb0bd" },
+    Icon { file: "icons/clock.svg", export: "ClockIcon", sig: "65d3ead41a8d4af1" },
     Icon { file: "icons/clyde.svg", export: "ClydeIcon", sig: "7d565bdf2dc105b5" },
+    Icon { file: "icons/copy.svg", export: "CopyIcon", sig: "57a00e6fbd6d5665" },
+    Icon { file: "icons/deny.svg", export: "DenyIcon", sig: "d32c6e36ec1a93bb" },
+    Icon { file: "icons/door-enter.svg", export: "DoorEnterIcon", sig: "94b8c1c626e60191" },
+    Icon { file: "icons/door-exit.svg", export: "DoorExitIcon", sig: "30c859cb22adbe2d" },
+    Icon { file: "icons/download.svg", export: "DownloadIcon", sig: "2d52d693d0c9447f" },
+    Icon { file: "icons/emoji-slightly-smiling-face.svg", export: "EmojiSlightlySmilingFaceIcon", sig: "d728299324ab9b35" },
+    Icon { file: "icons/envelope.svg", export: "EnvelopeIcon", sig: "c6a76e2ff2653560" },
+    Icon { file: "icons/eye-slash.svg", export: "EyeSlashIcon", sig: "f9e8639cd73548c4" },
+    Icon { file: "icons/eye.svg", export: "EyeIcon", sig: "dd04aebaeb6a3744" },
+    Icon { file: "icons/filters-horizontal.svg", export: "FiltersHorizontalIcon", sig: "0b7a1f121b32ad32" },
+    Icon { file: "icons/flag.svg", export: "FlagIcon", sig: "bb95ad08e7a1fe7c" },
+    Icon { file: "icons/folder.svg", export: "FolderIcon", sig: "c1dbeed6dd144f1d" },
+    Icon { file: "icons/food.svg", export: "FoodIcon", sig: "3d17c54a6838a6c1" },
     Icon { file: "icons/friends.svg", export: "FriendsIcon", sig: "4bbdd43d966c653a" },
+    Icon { file: "icons/fullscreen-enter.svg", export: "FullscreenEnterIcon", sig: "70a2289ce6d4b4e9" },
+    Icon { file: "icons/fullscreen-exit.svg", export: "FullscreenExitIcon", sig: "910db57a2c020168" },
     Icon { file: "icons/gif.svg", export: "GifIcon", sig: "c0d2f34acaebde72" },
+    Icon { file: "icons/group-plus.svg", export: "GroupPlusIcon", sig: "7030a7f99032915a" },
+    Icon { file: "icons/group.svg", export: "GroupIcon", sig: "33342d98510f3a1f" },
     Icon { file: "icons/headphones.svg", export: "HeadphonesIcon", sig: "13b17889bfb9ae4d" },
+    Icon { file: "icons/id.svg", export: "IdIcon", sig: "39881b75b768583e" },
+    Icon { file: "icons/image.svg", export: "ImageIcon", sig: "2b35c172082b1f7d" },
+    Icon { file: "icons/inbox.svg", export: "InboxIcon", sig: "46e7c46ca5f025bc" },
+    Icon { file: "icons/italic.svg", export: "ItalicIcon", sig: "a428fbc4b1804e92" },
+    Icon { file: "icons/link.svg", export: "LinkIcon", sig: "f7571b3edf449474" },
+    Icon { file: "icons/lock.svg", export: "LockIcon", sig: "2889e76ab7399ecf" },
     Icon { file: "icons/magnifying-glass.svg", export: "MagnifyingGlassIcon", sig: "a661dba11d58ec13" },
+    Icon { file: "icons/maximize.svg", export: "MaximizeIcon", sig: "e8c27c3ed8fd0d53" },
     Icon { file: "icons/microphone-slash.svg", export: "MicrophoneSlashIcon", sig: "c463152102ed2f86" },
     Icon { file: "icons/microphone.svg", export: "MicrophoneIcon", sig: "b3851d860a163287" },
+    Icon { file: "icons/minimize.svg", export: "MinimizeIcon", sig: "dc487b398a4e6929" },
+    Icon { file: "icons/minus.svg", export: "MinusIcon", sig: "fd8d6d903aa5c057" },
+    Icon { file: "icons/mobile-phone.svg", export: "MobilePhoneIcon", sig: "5731200a79627d81" },
     Icon { file: "icons/more-horizontal.svg", export: "MoreHorizontalIcon", sig: "7ef13e88856cb690" },
+    Icon { file: "icons/music.svg", export: "MusicIcon", sig: "11b67150269d9fcf" },
+    Icon { file: "icons/nature.svg", export: "NatureIcon", sig: "9102498129f91dd3" },
+    Icon { file: "icons/paint-palette.svg", export: "PaintPaletteIcon", sig: "a2a4fd5bf1939676" },
+    Icon { file: "icons/paper.svg", export: "PaperIcon", sig: "24ba1aa407d5f913" },
+    Icon { file: "icons/pause.svg", export: "PauseIcon", sig: "fd7613d6c5a853aa" },
+    Icon { file: "icons/pencil.svg", export: "PencilIcon", sig: "6fb33f317e9d5cbd" },
     Icon { file: "icons/phone-call.svg", export: "PhoneCallIcon", sig: "589b6c6ac5ed1e36" },
     Icon { file: "icons/pin.svg", export: "PinIcon", sig: "a9d939f7d4ce1c2d" },
+    Icon { file: "icons/play.svg", export: "PlayIcon", sig: "8248f376985fe3a3" },
+    Icon { file: "icons/plus-large.svg", export: "PlusLargeIcon", sig: "de9a8154fdec49e6" },
+    Icon { file: "icons/quote.svg", export: "QuoteIcon", sig: "fa99f140f9b1ecd0" },
     Icon { file: "icons/reaction.svg", export: "ReactionIcon", sig: "d728299324ab9b35" },
+    Icon { file: "icons/refresh.svg", export: "RefreshIcon", sig: "1b3ad93a2f8bbf67" },
+    Icon { file: "icons/save.svg", export: "SaveIcon", sig: "e19cb70bae778c6b" },
     Icon { file: "icons/screen-arrow.svg", export: "ScreenArrowIcon", sig: "b0c37554bb81461c" },
+    Icon { file: "icons/send-message.svg", export: "SendMessageIcon", sig: "e78ce9340e3a49e1" },
+    Icon { file: "icons/server.svg", export: "ServerIcon", sig: "ed47af25fe75827c" },
     Icon { file: "icons/settings.svg", export: "SettingsIcon", sig: "b7fd078cb3dc556e" },
+    Icon { file: "icons/sparkles.svg", export: "SparklesIcon", sig: "5009a51954fa977b" },
+    Icon { file: "icons/star-outline.svg", export: "StarOutlineIcon", sig: "5167844c04e4914f" },
+    Icon { file: "icons/star.svg", export: "StarIcon", sig: "65758a6c30d6d43a" },
+    Icon { file: "icons/strikethrough.svg", export: "StrikethroughIcon", sig: "5f8d7f2ee29e1ba0" },
+    Icon { file: "icons/text.svg", export: "TextIcon", sig: "282a8d2d75d37abe" },
+    Icon { file: "icons/trash.svg", export: "TrashIcon", sig: "6b6e3dee3ced19dd" },
+    Icon { file: "icons/underline.svg", export: "UnderlineIcon", sig: "97699e45f9de73b3" },
+    Icon { file: "icons/user-circle.svg", export: "UserCircleIcon", sig: "05997a82645973d0" },
+    Icon { file: "icons/user.svg", export: "UserIcon", sig: "4d7f6ab7cc156de8" },
+    Icon { file: "icons/video-slash.svg", export: "VideoSlashIcon", sig: "4a093ea84a1921dc" },
     Icon { file: "icons/video.svg", export: "VideoIcon", sig: "baa41d15999eab85" },
+    Icon { file: "icons/voice-normal.svg", export: "VoiceNormalIcon", sig: "1cf2e74e8b4a1c14" },
+    Icon { file: "icons/voice-x.svg", export: "VoiceXIcon", sig: "a838ef4cf84e736f" },
+    Icon { file: "icons/warning.svg", export: "WarningIcon", sig: "881e7743fd9fb1db" },
+    Icon { file: "icons/waveform.svg", export: "WaveformIcon", sig: "7e84631c75d66a73" },
+    Icon { file: "icons/window-launch.svg", export: "WindowLaunchIcon", sig: "99b235d0b1f08dab" },
+    Icon { file: "icons/wrench.svg", export: "WrenchIcon", sig: "65a2d318261de73f" },
     Icon { file: "icons/x-small.svg", export: "XSmallIcon", sig: "a94d827506b04063" },
 ];
 /// The Discord logo (the server bar's home icon can use it).
@@ -310,6 +386,10 @@ pub fn signature(svg: &str) -> String {
     hex16(ds.join("|"))
 }
 
+/// Whether an extracted icon passes the checks every theme icon gets ([`crate::icons::check_svg`]: size, no scripts or
+/// outside references, draws something). One that does not is left out, like one not found.
+pub fn usable(svg: &str) -> bool { crate::icons::check_svg(svg.as_bytes()).is_ok() }
+
 /// The URL of sound `name` (`message1`): its module id from the module map, then the file that module exports.
 pub fn sound_url(js: &str, name: &str) -> Option<String> {
     let key = format!("\"./{name}.mp3\":");
@@ -427,11 +507,11 @@ pub fn run(f: &dyn Fetch, dir: &Path, html: Option<String>, cancel: &AtomicBool)
         let src = text(f.get(url, JS_MAX, cancel).map_err(|e| Fail::Net(format!("{url}: {e}")))?);
         budget.take(src.len())?;
         if src.contains("Icon:function(") {
-            for (i, ic) in ICONS.iter().enumerate() { if icon_svgs[i].is_none() { icon_svgs[i] = icon(&src, ic.export) } }
+            for (i, ic) in ICONS.iter().enumerate() { if icon_svgs[i].is_none() { icon_svgs[i] = icon(&src, ic.export).filter(|s| usable(s)) } }
             if icon_svgs.iter().any(Option::is_none) {
                 for (_, svg) in icons(&src) {
                     let sig = signature(&svg);
-                    if let Some(i) = ICONS.iter().position(|ic| ic.sig == sig) { if icon_svgs[i].is_none() { icon_svgs[i] = Some(svg) } }
+                    if let Some(i) = ICONS.iter().position(|ic| ic.sig == sig) { if icon_svgs[i].is_none() && usable(&svg) { icon_svgs[i] = Some(svg) } }
                 }
             }
         }
@@ -521,26 +601,34 @@ pub fn remove(dir: &Path) -> usize {
 
 // ---- when to run ----
 
-/// The record of the last import: when, which client version (bundle fingerprint), when it was last compared.
+/// The record of the last import: when, which client version (bundle fingerprint), when it was last compared, and the
+/// icons (export names) that client did not have. `missing` is `None` in a record from before Webox noted them: then every
+/// icon counts as wanted, so an older import runs once more and picks up the icons added since.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Stamp { pub imported_ms: i64, pub fingerprint: String, pub checked_ms: i64 }
+pub struct Stamp { pub imported_ms: i64, pub fingerprint: String, pub checked_ms: i64, pub missing: Option<Vec<String>> }
 impl Stamp {
     pub fn read(dir: &Path) -> Option<Stamp> {
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(STAMP)).ok()?).ok()?;
-        Some(Stamp { imported_ms: v["imported_ms"].as_i64()?, fingerprint: v["fingerprint"].as_str()?.to_string(), checked_ms: v["checked_ms"].as_i64().unwrap_or(0) })
+        let missing = v["missing_icons"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
+        Some(Stamp { imported_ms: v["imported_ms"].as_i64()?, fingerprint: v["fingerprint"].as_str()?.to_string(), checked_ms: v["checked_ms"].as_i64().unwrap_or(0), missing })
     }
     pub fn write(&self, dir: &Path) {
-        let v = serde_json::json!({ "imported_ms": self.imported_ms, "fingerprint": self.fingerprint, "checked_ms": self.checked_ms });
+        let mut v = serde_json::json!({ "imported_ms": self.imported_ms, "fingerprint": self.fingerprint, "checked_ms": self.checked_ms });
+        if let Some(m) = &self.missing { v["missing_icons"] = serde_json::json!(m); }
         let _ = std::fs::create_dir_all(dir);
         let _ = write(dir, STAMP, v.to_string().as_bytes());
     }
 }
 
 /// Whether the fonts, icons and default avatars the theme needs are all there (sounds Discord may stop shipping do not
-/// count). An import from before the avatars existed is incomplete, so it runs again once.
+/// count). An icon the last import did not find in Discord's client is not needed: the theme draws Webox's own icon in its
+/// place, and the next import (when the daily check sees a new client) looks for it again, so an icon Discord renamed never
+/// makes every start import again. An import from before the avatars existed is incomplete, so it runs again once.
 pub fn complete(dir: &Path) -> bool {
-    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().map(|i| i.file.to_string())).chain((0..AVATARS).map(avatar_file)).all(|f| dir.join(f).is_file())
-        && Stamp::read(dir).is_some()
+    let Some(stamp) = Stamp::read(dir) else { return false };
+    let gone = |i: &&Icon| stamp.missing.as_ref().is_some_and(|m| m.iter().any(|x| x == i.export));
+    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().filter(|i| !gone(i)).map(|i| i.file.to_string())).chain((0..AVATARS).map(avatar_file))
+        .all(|f| dir.join(f).is_file())
 }
 
 /// What to do now.
@@ -565,7 +653,11 @@ pub fn update(f: &dyn Fetch, dir: &Path, force: bool, now_ms: i64, cancel: &Atom
         if let Some(mut s) = Stamp::read(dir).filter(|s| s.fingerprint == fp) { s.checked_ms = now_ms; s.write(dir); return Done::Unchanged }
     }
     match run(f, dir, Some(html), cancel) {
-        Ok(o) => { Stamp { imported_ms: now_ms, fingerprint: fp, checked_ms: now_ms }.write(dir); Done::Imported(o) }
+        Ok(o) => {
+            let missing = ICONS.iter().filter(|i| o.missing.iter().any(|m| m == i.export)).map(|i| i.export.to_string()).collect();
+            Stamp { imported_ms: now_ms, fingerprint: fp, checked_ms: now_ms, missing: Some(missing) }.write(dir);
+            Done::Imported(o)
+        }
         Err(e) => Done::Failed(e.to_string()),
     }
 }
