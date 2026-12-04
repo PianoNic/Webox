@@ -4,6 +4,11 @@ use super::*;
 pub const RECONNECT_FIRST_MS: u64 = 3000;
 /// Later waits double up to this cap (ms).
 pub const RECONNECT_MAX_MS: u64 = 32_000;
+/// A socket counts as stable (the reconnect back-off starts over) after it has been online this long.
+pub const STABLE_AFTER: Duration = Duration::from_secs(60);
+
+/// The reconnect wait while a socket is online for `up`: back to the first wait once it is stable, else unchanged.
+pub fn wait_after_online(wait_ms: u64, up: Duration) -> u64 { if up >= STABLE_AFTER { RECONNECT_FIRST_MS } else { wait_ms } }
 /// A ping that isn't answered within this closes the socket ("Pong not received"). Without it a dead TCP connection
 /// (sleep, network change) would stay "connected" forever and no event would arrive. The official client's pong check
 /// (0x1388 = 5000 ms).
@@ -71,6 +76,7 @@ pub(super) fn mercury(mut ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<S
                 let mut last_pong = Instant::now();
                 let mut ping: Option<(String, Instant)> = None;
                 let mut online = false;
+                let mut online_at: Option<Instant> = None;
                 let mut forced = None;
                 loop {
                     if !session_current(gen) { let _ = sock.close(None); let _ = sock.flush(); return }
@@ -93,7 +99,9 @@ pub(super) fn mercury(mut ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<S
                         Err(tungstenite::Error::ConnectionClosed) | Err(tungstenite::Error::AlreadyClosed) => break,
                         Err(e) => { dbg_conn(&format!("mercury read error: {e}")); break }
                     }
-                    if online { wait_ms = RECONNECT_FIRST_MS; } // reset the back-off once mercury is connected
+                    // Reset the back-off once mercury has stayed connected for a while: a socket that drops right after coming
+                    // online would otherwise reconnect every 3 s, each time with a full catch-up (list, presence, subscriptions).
+                    if online { wait_ms = wait_after_online(wait_ms, online_at.get_or_insert_with(Instant::now).elapsed()); }
                     // Fixed ping schedule: a ping MERCURY_PING_MS after the last pong, closed when its pong doesn't come.
                     match &ping {
                         Some((_, sent)) if sent.elapsed() > Duration::from_millis(PONG_TIMEOUT_MS) => {
@@ -190,6 +198,21 @@ fn handle<S: std::io::Read + std::io::Write>(t: &str, sock: &mut tungstenite::We
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A socket that drops soon after coming online keeps backing off (3, 6, 12 … 32 s) instead of reconnecting, and catching
+    /// up, every 3 s; one that stayed up a minute starts over at 3 s.
+    #[test]
+    fn a_flapping_socket_keeps_its_back_off() {
+        let mut wait = RECONNECT_FIRST_MS;
+        let mut waits = vec![];
+        for _ in 0..6 {
+            wait = wait_after_online(wait, Duration::from_secs(5)); // online for 5 s, then dropped
+            waits.push(wait);
+            wait = (wait * 2).min(RECONNECT_MAX_MS);
+        }
+        assert_eq!(waits, [3000, 6000, 12_000, 24_000, 32_000, 32_000]);
+        assert_eq!(wait_after_online(32_000, STABLE_AFTER), RECONNECT_FIRST_MS);
+        assert_eq!(wait_after_online(32_000, STABLE_AFTER - Duration::from_millis(1)), 32_000);
+    }
     #[test]
     fn socket_url_is_the_originals() {
         assert_eq!(socket_url("wss://m/v1/apps/wx2/registrations/r/messages", 5), "wss://m/v1/apps/wx2/registrations/r/messages?clientTimestamp=5&mercuryRegistrationStatus=true");
