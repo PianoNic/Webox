@@ -28,6 +28,8 @@ pub(crate) struct CallUi {
     /// The other side shares (their name): the call window shows it as the stage. Its texture and the picture number
     /// it holds (a new picture is uploaded once, never per frame).
     pub(crate) remote_share: Option<String>, share_tex: Option<egui::TextureHandle>, share_seq: u64,
+    /// The zoom of the received share (`call_win/share_zoom.rs`): kept while it goes on, fitted again for the next one.
+    pub(crate) share_zoom: super::call_win::ZoomUi,
     /// Mute as Locus has it: the other side's microphone, ours (muted by others, unmute allowed, asked to unmute).
     pub(crate) mute: cloud::locus::MuteInfo,
     /// Everyone in the call (the participants panel, `call_win/roster.rs`), as Locus has them.
@@ -214,6 +216,7 @@ impl App {
     /// The other side's share started (their name) or ended.
     pub(crate) fn on_remote_share(&mut self, who: Option<String>) {
         if who.is_none() { self.call.share_tex = None; self.call.share_seq = 0; }
+        if who != self.call.remote_share { self.share_zoom_reset(); } // a new share starts fitted
         self.call.remote_share = who;
     }
 
