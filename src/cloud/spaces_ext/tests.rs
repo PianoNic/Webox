@@ -55,3 +55,15 @@ fn list_entries_yield_settings_moderators_and_teams() {
     assert_eq!((t.id.as_str(), t.general.as_str()), ("t1", "g1"));
     assert!(team_of(&json!({"id": "c2"})).is_none());
 }
+
+#[test]
+fn member_tags_mark_bots_and_other_organisations() {
+    let mine = Some("org-a");
+    assert_eq!(member_tag(&json!({"id": "1", "type": "ROBOT"}), mine), Some(MemberTag::Bot));
+    assert_eq!(member_tag(&json!({"id": "2", "emailAddress": "Helper@webex.bot", "orgId": "org-a"}), mine), Some(MemberTag::Bot));
+    assert_eq!(member_tag(&json!({"id": "3", "orgId": "org-b"}), mine), Some(MemberTag::External));
+    assert_eq!(member_tag(&json!({"id": "4", "orgId": "ORG-A"}), mine), None);
+    // Not knowing either organisation marks nobody.
+    assert_eq!(member_tag(&json!({"id": "5"}), mine), None);
+    assert_eq!(member_tag(&json!({"id": "6", "orgId": "org-b"}), None), None);
+}

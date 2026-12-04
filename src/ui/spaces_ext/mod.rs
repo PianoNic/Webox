@@ -6,7 +6,7 @@
 //! State that has no field in the shared `App` / `Space` structs (notification setting, moderators, full people lists,
 //! team facts, open dialog) lives in a thread-local store here.
 use crate::*;
-use crate::cloud::spaces_ext::{Notify, SpaceEvent, SpaceOp, TeamInfo, TeamSpace};
+use crate::cloud::spaces_ext::{MemberTag, Notify, SpaceEvent, SpaceOp, TeamInfo, TeamSpace};
 use super::menu::{self, Button};
 use std::cell::RefCell;
 
@@ -35,6 +35,8 @@ pub(crate) struct Extras {
     pub team_spaces_asked: HashSet<String>,
     pub people: HashMap<String, Vec<Person>>,
     pub people_asked: HashSet<String>,
+    /// The people a member list marks (bots, other organisations), by space and person id.
+    pub tags: HashMap<String, HashMap<String, MemberTag>>,
     pub dlg: Option<Dlg>,
     pub drawn_pass: u64,
     seeded: bool,
@@ -76,7 +78,11 @@ impl App {
                 }
                 x.teams = teams.into_iter().map(|t| (t.id.clone(), t)).collect();
             }),
-            SpaceEvent::People(id, list, mods) => with(|x| { x.people.insert(id.clone(), list); x.moderators.insert(id, mods.into_iter().collect()); }),
+            SpaceEvent::People(id, list, mods, tags) => with(|x| {
+                x.people.insert(id.clone(), list);
+                x.moderators.insert(id.clone(), mods.into_iter().collect());
+                x.tags.insert(id, tags.into_iter().collect());
+            }),
             SpaceEvent::TeamSpaces(team, list) => with(|x| { x.team_spaces.insert(team, list); }),
         }
     }
@@ -113,6 +119,10 @@ impl App {
     pub(crate) fn is_moderator(&self, space: &str, p: &Person) -> bool {
         self.seed_sample();
         with(|x| x.moderators.get(space).is_some_and(|m| m.contains(&p.id) || (!p.email.is_empty() && m.iter().any(|e| e.eq_ignore_ascii_case(&p.email)))))
+    }
+    /// The member-list tag of `p` in `space` (a bot, someone of another organisation), when Webex said so.
+    pub(crate) fn member_tag(&self, space: &str, p: &Person) -> Option<MemberTag> {
+        with(|x| x.tags.get(space).and_then(|m| m.get(&p.id).copied()))
     }
     pub(crate) fn i_moderate(&self, space: &str) -> bool { let me = self.me.clone(); self.is_moderator(space, &me) }
     /// Whether the space is moderated (any moderator known) or locked.

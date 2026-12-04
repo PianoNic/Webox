@@ -157,6 +157,7 @@ fn r_card(t: &Th) -> Color32 { t.card }
 fn r_conv(t: &Th) -> Color32 { t.conv }
 fn r_selected(t: &Th) -> Color32 { t.selected }
 fn r_hover(t: &Th) -> Color32 { t.hover }
+fn r_text1(t: &Th) -> Color32 { t.text1 }
 fn r_text2(t: &Th) -> Color32 { t.text2 }
 /// Between the secondary and the primary text: a slightly lighter outline under the pointer.
 fn r_text2_lit(t: &Th) -> Color32 { t.text2.lerp_to_gamma(t.text1, 0.5) }
@@ -280,6 +281,13 @@ registry! {
     ProfilePanelBannerButtonHover = "profile_panel.banner_button.background:hovered" => Def::Alpha(0x000000, 0.65),
     ProfilePanelButton = "profile_panel.button.background" => Def::Role(r_pill),
     ProfilePanelButtonHover = "profile_panel.button.background:hovered" => Def::Role(r_selected),
+    /// The member list beside a group space (`conversation` variant `member_list: side`): its surface (the channel list's),
+    /// a member's row under the pointer, the names (brighter under the pointer) and the small tag of bots and external people.
+    MemberList = "member_list.background" => Def::Role(r_card),
+    MemberListRowHover = "member_list.row.background:hovered" => Def::Role(r_hover),
+    MemberListName = "member_list.name.text" => Def::Role(r_text2_lit),
+    MemberListNameHover = "member_list.name.text:hovered" => Def::Role(r_text1),
+    MemberListTag = "member_list.tag.background" => Def::Role(r_accent),
     /// The message search of `conversation` variant `search: side`: the box in the chat header, its filter chips, the
     /// results panel, the result cards (and under the pointer) and the marked match in a result.
     SearchBox = "search_box.background" => Def::Role(r_search),

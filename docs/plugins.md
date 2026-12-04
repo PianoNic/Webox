@@ -1324,7 +1324,7 @@ plan with them (docs/theming-engine.md, decision 7); they may still change until
 | `space.favorite_toggle`, `space.add_people`, `space.leave`, `space.reload`, `space.copy_info` | | act on the selected space |
 | `list.tab` | `tab`: `all` / `direct` / `spaces` / `public` | |
 | `ui.rail_wide` | | toggles the labelled rail |
-| `panel.toggle` | `panel`: `list` / `profile` (the profile panel beside a 1:1 conversation, `conversation` variant `profile_panel: side`) | |
+| `panel.toggle` | `panel`: `list` / `profile` (the profile panel beside a 1:1 conversation, `conversation` variant `profile_panel: side`) / `members` (the member list beside a group space, `member_list: side`) | |
 | `call.start` | `email`, `name`?, `video`? | no call in progress; `locus::call_allowed`; connected |
 | `call.hang_up`, `call.mute`, `call.video` | | a call is in progress; does what the call window's button does |
 | `call.share` | | a call is in progress; the share picker, or our share stops (the call window's share button) |
@@ -1359,6 +1359,7 @@ State keys (read-only):
 | `nav.can_back`, `nav.can_forward` | bool: `nav.back` / `nav.forward` has somewhere to go |
 | `ui.rail_wide`, `ui.list_hidden` | bool |
 | `ui.profile_panel` | bool: the profile panel beside a 1:1 conversation is open (shown where the layout has one) |
+| `ui.member_list` | bool: the member list beside a group space is open (shown where the layout has one) |
 | `unread.count` | number of unread spaces |
 | `window.width_class` | `narrow` (< 720 pt), `medium` (< 1100 pt), `wide`; layout conditions only |
 
@@ -1480,7 +1481,17 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   their picture's average colour), round "More" (Show full profile, Copy email) and "Call" buttons on it, the 80 pt picture
   overlapping the banner with its presence dot, the name, e-mail and status line, a card with the directory details Webex
   gives (job title, department, member since; each left out when Webex has none) and a full-width "Show full profile"
-  button that opens the contact card. Colours `profile_panel.*`). `system`: `centred` (Webex's centred info rows: calls,
+  button that opens the contact card. Colours `profile_panel.*`). `member_list`: `none`, `side` (Discord's member list:
+  in a group space, a flat 240 pt panel on the channel list's surface at the right, from under the header to the bottom,
+  while `ui.member_list` is on; `panel.toggle` with `members` opens and closes it and it stays open across spaces and
+  restarts. The messages narrow beside it; a conversation narrower than 640 pt does not show it. A top row with the search
+  field (only above 20 members) and a small "Add people" button; then the members in groups with a "Name — count" header:
+  Moderators (when the space has any), Online (available, busy, away, do not disturb, in a meeting or call), Offline
+  (dimmed, no status dot), each sorted by name. A row is 42 pt: the 32 pt picture with its presence shape, the name, a
+  muted line only for a status message, "In a meeting" or "In a call", and a small tag for bots and people of another
+  organisation. A click opens the person's popout to the left of the panel, a right click their menu (profile, message,
+  call, copy e-mail, the moderator actions). Only the rows in view are drawn. Without it the header's people button opens
+  the People page. Colours `member_list.*`). `system`: `centred` (Webex's centred info rows: calls,
   joins and leaves, renames, ...), `line` (chat-app system rows: one line in the message column with a small icon centred in
   the avatar column, green phone for a call, grey tilted phone for a missed one, green arrow for a join or add, red arrow for
   a leave or removal, grey pencil for a rename, else a grey info icon, asked for by the names `handset-filled`,
@@ -1497,7 +1508,7 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   with the match marked, attachments as chips) with "Jump" on hover; a click opens the message in its chat, and "Load more"
   asks for the next results. Without an `in:` filter the open chat is searched. Esc or the clear button closes it; the
   space list is never replaced. Colours `search_box.*`, `search_panel.*`).
-- Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below), `profile_panel`, `search_panel`. Values:
+- Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below), `profile_panel`, `member_list`, `search_panel`. Values:
   `conversation.width.min`, `icon_button.size`, `icon_button.icon`, `icon_button.gap`.
 
 #### `chat_header@1` (part of `conversation`, at least 420 × 60 pt)
