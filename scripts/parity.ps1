@@ -160,6 +160,10 @@ $Scenes = [ordered]@{
     'night_chat_search_from'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CHAT_SEARCH = 'from: ' }
     'night_chat_search_results' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CHAT_SEARCH = 'the'; WEBOX_SHOT_CHAT_SEARCH_RUN = '1' }
     'discord_search_results'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CHAT_SEARCH = 'what'; WEBOX_SHOT_CHAT_SEARCH_RUN = '1' }
+    # Discord's Quick Switcher (header variant search: switcher) over the dimmed window: the recent conversations without text,
+    # the matching conversations and people with "jo".
+    'night_chat_switcher'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_SEARCH = '1' }
+    'discord_switcher'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_SEARCH = 'jo' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample
