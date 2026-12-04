@@ -21,6 +21,9 @@ fn with_bearer(req: ureq::Request, url: &str, token: &str) -> ureq::Request {
     if super::session::bearer_host(url) { req.set("Authorization", &format!("Bearer {token}")) } else { req }
 }
 
+/// (person id, end of the status in Unix ms, custom-status text), as in `Resp::PresenceDetail`.
+type Detail = (String, Option<i64>, String);
+
 fn is_uuid(s: &str) -> bool { s.len() == 36 && s.matches('-').count() == 4 }
 
 /// The public API's id of a person: `ciscospark://us/PEOPLE/<uuid>` in base64.
@@ -262,6 +265,7 @@ impl Session {
             let users: Vec<(String, bool)> = chunk.iter().map(|u| (u.clone(), self.subs.refresh(u, now))).collect();
             let refresh = users.iter().filter(|(_, r)| *r).count();
             let url = self.url("usersub", "/subscribe");
+            #[allow(clippy::result_large_err)] // ureq's own error type
             let post = |body: Value| {
                 let span = crate::platform::telemetry::span("http.client", &crate::platform::telemetry::http_desc("POST", &url));
                 let r = with_bearer(self.agent.post(&url), &url, &self.token)
@@ -396,7 +400,7 @@ impl Session {
 
     /// Updates keyed by uuid → the UI's (participant id, status, last active) and (id, until, text). A status-less update
     /// keeps the person's known status (it is sent again unchanged) and only brings the activity time.
-    fn map_updates(&self, updates: &[Update]) -> (Vec<(String, String, i64)>, Vec<(String, Option<i64>, String)>) {
+    fn map_updates(&self, updates: &[Update]) -> (Vec<(String, String, i64)>, Vec<Detail>) {
         let ids_of = |uuid: &str| -> Vec<String> {
             let mut v: Vec<String> = self.uuids.iter().filter(|(_, u)| u.as_str() == uuid).map(|(id, _)| id.clone()).collect();
             if uuid == self.user { v.push(self.my_email.clone()); }

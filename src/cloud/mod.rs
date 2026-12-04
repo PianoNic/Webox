@@ -264,6 +264,8 @@ pub enum Req {
     /// I am typing in this space (the UI sends at most one per 5 s, see cloud/typing.rs). WRITE, the user's own typing.
     Typing(String),
 }
+// A message through the channel, moved once: the big variants are not worth a box each.
+#[allow(clippy::large_enum_variant)]
 pub enum Resp {
     Status(String), Device(String), Me(Person), Spaces(Vec<Space>), Teams(Vec<Team>), People(Vec<Person>),
     Messages(String, Vec<Message>), /** the first page of a space could not be loaded (the list shows its retry item) */ MessagesFailed(String), Incoming(String, Message), Meetings(Vec<Meeting>), Error(String),

@@ -45,7 +45,7 @@ impl eframe::App for App {
             if t - l.0 > 5.0 {
                 let mut m: std::collections::BTreeMap<String, u32> = Default::default();
                 for k in l.2.drain(..) { *m.entry(k).or_default() += 1; }
-                let mut v: Vec<_> = m.into_iter().collect(); v.sort_by(|a, b| b.1.cmp(&a.1));
+                let mut v: Vec<_> = m.into_iter().collect(); v.sort_by_key(|x| std::cmp::Reverse(x.1));
                 let (n, bytes) = ctx.tex_manager().read().allocated().fold((0usize, 0usize), |(n, b), (_, m)| (n + 1, b + m.size[0] * m.size[1] * m.bytes_per_pixel));
                 let heap = crate::platform::memprobe::heap().map(|(live, _)| format!(" heap_mb={:.1}", live as f64 / 1048576.0)).unwrap_or_default();
                 let atlas = ctx.fonts(|f| f.font_image_size());

@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(ui, format!("Call failed: {}", crate::trq!("Webex answered with error {{0}}.", 400)));
         assert_eq!(friendly("https://conv-a.example.com/x: Connection Failed: tls"), crate::trq!("No connection to Webex."));
         assert_eq!(friendly("A call is already in progress."), "A call is already in progress.");
-        for s in [ui.as_str()] { assert!(!s.contains("http") && !s.contains("tracking")); }
+        assert!(!ui.contains("http") && !ui.contains("tracking"));
         assert!(log_safe("GET https://x/people/a@example.com → 404").contains("<addr>"));
     }
 }

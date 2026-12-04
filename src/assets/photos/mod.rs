@@ -497,7 +497,7 @@ impl crate::App {
     #[allow(dead_code)]
     pub(crate) fn history_state(&self, space: &str) -> HistoryState {
         match self.photos.history.get(space) {
-            Some(h) => HistoryState { loading: h.requested.map_or(false, |t| t.elapsed().as_secs() < 30), reached_start: h.reached_start, last_prepended: h.last_prepended, generation: h.generation },
+            Some(h) => HistoryState { loading: h.requested.is_some_and(|t| t.elapsed().as_secs() < 30), reached_start: h.reached_start, last_prepended: h.last_prepended, generation: h.generation },
             None => HistoryState::default(),
         }
     }
@@ -579,8 +579,9 @@ impl crate::App {
 }
 
 // Regression guard: these accessors are called by the UI; the build fails if one of them disappears or changes signature.
-const _: fn(&mut crate::App, &egui::Context, &str) -> Option<(egui::TextureId, [usize; 2])> = crate::App::space_avatar;
-const _: fn(&mut crate::App, &egui::Context, &str) -> Option<(egui::TextureId, [usize; 2])> = crate::App::space_cover;
+type Picture = Option<(egui::TextureId, [usize; 2])>;
+const _: fn(&mut crate::App, &egui::Context, &str) -> Picture = crate::App::space_avatar;
+const _: fn(&mut crate::App, &egui::Context, &str) -> Picture = crate::App::space_cover;
 const _: fn(&crate::App, &str) -> HistoryState = crate::App::history_state;
 const _: fn(&mut crate::App, &str) = crate::App::load_older_messages;
 
