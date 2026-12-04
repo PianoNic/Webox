@@ -2,20 +2,28 @@
 //! grouped navigation (`settings_nav` variant `style: groups`).
 //!
 //! The layer covers everything below the header (the layout leaves the rail out of its settings case) and opens with a
-//! 150 ms fade and scale from 104 %. Left the sidebar region in `settings.sidebar.background`, with the navigation column
-//! (218 wide: padding 20 left, 6 right) right-aligned in it; right the content region in `settings.content.background` with
-//! the page column (at most 740 wide, padding 60 top and 40 at the sides) and the close button beside it (a 36 circle, "ESC"
-//! under it). The two regions share the width beyond 218 + 800 equally, so the content stays centred on wide windows.
+//! 150 ms fade and scale from 104 %. Left the sidebar region in `settings.sidebar.background` with the navigation column
+//! (240 wide: padding 12 left, 8 right) at the window's left edge; right the content region in
+//! `settings.content.background` with the page column (at most 740 wide, padding 60 top and 40 at the sides) right next to
+//! the navigation and the close button beside it (a 36 circle, "ESC" under it). The pair stays left-aligned and uses the
+//! width; only on very wide windows (more than [`CENTRE_SLACK`] left over beside it) does it move towards the middle, like
+//! Discord's centred settings ([`geometry`]).
 //! Navigation: search field on top, category headers (12 bold capitals), rows 32 high 2 apart (radius 4, 16 px text),
 //! dividers between groups, then "Sign Out" in the danger colour and the version.
 use super::nav::{self, Page, Row};
 use super::SUi;
 use crate::*;
 
-const NAV_COL: f32 = 218.0;
-const CONTENT_BASIS: f32 = 800.0;
+const NAV_COL: f32 = 240.0;
+/// The navigation column's inner padding (left, right) in the layer.
+const NAV_PAD: (f32, f32) = (12.0, 8.0);
 const COLUMN_MAX: f32 = 740.0;
+/// The page column's padding at the sides (the text starts 40 after the navigation).
+const COLUMN_PAD: f32 = 40.0;
 const TOOLS_W: f32 = 60.0;
+/// Room left over beside navigation + page + close button before the pair starts to move towards the middle; up to a
+/// 1920 wide window it stays at the left edge.
+const CENTRE_SLACK: f32 = 800.0;
 const OPEN_SECS: f64 = 0.15;
 
 impl App {
@@ -27,13 +35,10 @@ impl App {
             ui.set_clip_rect(full);
             ui.multiply_opacity(k);
             let _ = ui.allocate_rect(full, Sense::hover());
-            // The regions: the sidebar keeps its column and takes half of the width beyond column + content basis.
-            let free = (full.width() - NAV_COL - CONTENT_BASIS).max(0.0);
-            let side = Rect::from_min_max(full.min, pos2(full.left() + NAV_COL + free / 2.0, full.bottom()));
-            let content = Rect::from_min_max(pos2(side.right(), full.top()), full.max);
-            ui.painter().rect_filled(side, 0.0, t.c(C::SettingsSidebar));
-            ui.painter().rect_filled(content, 0.0, t.c(C::SettingsContent));
-            let col = Rect::from_min_max(pos2(side.right() - NAV_COL, full.top()), side.right_bottom());
+            let g = geometry(full);
+            ui.painter().rect_filled(g.side, 0.0, t.c(C::SettingsSidebar));
+            ui.painter().rect_filled(g.content, 0.0, t.c(C::SettingsContent));
+            let (col, content) = (g.nav, g.content);
             self.settings_nav_groups(ui, t, s, col, true);
             self.settings_overlay_content(ui, t, s, content, now);
         });
@@ -41,7 +46,7 @@ impl App {
 
     /// The page column and the close button.
     fn settings_overlay_content(&mut self, ui: &mut egui::Ui, t: &Th, s: &mut SUi, content: Rect, now: f64) {
-        let outer_w = (COLUMN_MAX + 80.0).min(content.width() - TOOLS_W).max(240.0);
+        let outer_w = (COLUMN_MAX + 2.0 * COLUMN_PAD).min(content.width() - TOOLS_W).max(240.0);
         let col = Rect::from_min_size(content.min, Vec2::new(outer_w, content.height()));
         // Close button: 36 circle, X 18, "ESC" 13 under it.
         let cr = Rect::from_min_size(pos2(col.right(), content.top() + 60.0), Vec2::splat(36.0));
@@ -53,12 +58,12 @@ impl App {
         ui.painter().text(pos2(cr.center().x, cr.bottom() + 14.0), egui::Align2::CENTER_CENTER, tr("ESC"), semibold(13.0), if hot { t.text1 } else { t.text2 });
         if resp.clicked() { ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("settings-close-now"), true)); }
         // The column scrolls as a whole, title included.
-        let body = Rect::from_min_max(pos2(col.left() + 40.0, content.top()), pos2(col.right() - 20.0, content.bottom()));
+        let body = Rect::from_min_max(pos2(col.left() + COLUMN_PAD, content.top()), pos2(col.right() - 20.0, content.bottom()));
         let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
         bui.set_clip_rect(body);
         bui.spacing_mut().item_spacing.y = 0.0;
         let page = s.page;
-        let w = (outer_w - 80.0).max(160.0);
+        let w = (outer_w - 2.0 * COLUMN_PAD).max(160.0);
         crate::ui::widgets::vscroll().id_salt(("settings-overlay-scroll", page as usize)).auto_shrink([false, false]).show(&mut bui, |ui| {
             ui.set_width(w);
             ui.add_space(60.0);
@@ -77,7 +82,7 @@ impl App {
     /// The grouped navigation in column `col`: search, then the groups (scrolling), then Sign Out and the version. `overlay`
     /// gives the reference padding (60 top); inside a navigation card it starts under the search field.
     pub(super) fn settings_nav_groups(&mut self, ui: &mut egui::Ui, t: &Th, s: &mut SUi, col: Rect, overlay: bool) {
-        let (pad_l, pad_r) = if overlay { (20.0, 6.0) } else { (8.0, 8.0) };
+        let (pad_l, pad_r) = if overlay { NAV_PAD } else { (8.0, 8.0) };
         let x0 = col.left() + pad_l;
         let iw = col.width() - pad_l - pad_r;
         let sf = Rect::from_min_size(pos2(x0, col.top() + if overlay { 20.0 } else { 12.0 }), Vec2::new(iw, 28.0));
@@ -139,6 +144,22 @@ impl App {
             if nav::has_children(p) { if let Some(i) = s.open.iter().position(|x| *x == p) { s.open.remove(i); } else { s.open.push(p); } }
         }
     }
+}
+
+/// The layer's regions in `full`: the sidebar (from the left edge to the navigation column's right), the navigation column
+/// and the content region (the rest).
+pub(super) struct Geometry { pub side: Rect, pub nav: Rect, pub content: Rect }
+
+/// Where the navigation and the page go: the navigation column at the left edge and the page right after it, so a normal
+/// window's width goes to the page. Only the width beyond navigation + page + close button + [`CENTRE_SLACK`] shifts the
+/// pair to the right (one to one) until it sits in the middle, so very wide windows get Discord's centred look without an
+/// empty band on ordinary ones.
+pub(super) fn geometry(full: Rect) -> Geometry {
+    let pair = NAV_COL + COLUMN_MAX + 2.0 * COLUMN_PAD + TOOLS_W;
+    let spare = (full.width() - pair).max(0.0);
+    let shift = (spare - CENTRE_SLACK).clamp(0.0, spare / 2.0).round();
+    let nav = Rect::from_min_size(pos2(full.left() + shift, full.top()), Vec2::new(NAV_COL, full.height()));
+    Geometry { side: Rect::from_min_max(full.min, nav.right_bottom()), nav, content: Rect::from_min_max(nav.right_top(), full.max) }
 }
 
 /// The opening of the layer `id` over `full`: it fades in and settles from a slight zoom (`animate` false: at once, for
@@ -226,6 +247,61 @@ mod tests {
         for (i, f) in frames.iter().enumerate() {
             assert_eq!(f.0, 1.0, "frame {i}: the layer fades in again");
             assert_eq!(f.1, frames[0].1, "frame {i}: the layer zooms again");
+        }
+    }
+
+    #[test]
+    fn the_navigation_starts_at_the_left_edge_and_the_page_follows_it() {
+        // (window width, where the navigation column starts): left-aligned up to 1920, then moving towards the middle.
+        for (w, left) in [(1000.0, 0.0), (1280.0, 0.0), (1400.0, 0.0), (1920.0, 0.0), (2560.0, 640.0), (3840.0, 1360.0)] {
+            let full = Rect::from_min_size(pos2(0.0, 40.0), Vec2::new(w, 760.0));
+            let g = geometry(full);
+            assert_eq!(g.nav.left(), left, "{w}: navigation column");
+            assert_eq!(g.nav.width(), NAV_COL, "{w}");
+            assert!((218.0..=240.0).contains(&(NAV_COL - NAV_PAD.0 - NAV_PAD.1 + 20.0)) && (8.0..=16.0).contains(&NAV_PAD.0), "Discord's nav width, a normal padding");
+            assert_eq!((g.side.left(), g.side.right()), (0.0, g.nav.right()), "{w}: the sidebar runs from the edge to the navigation");
+            assert_eq!((g.content.left(), g.content.right()), (g.nav.right(), w), "{w}: the page region is the rest");
+            // The page column (40 in, at most 740 wide) and the close button fit the window.
+            let outer = (COLUMN_MAX + 2.0 * COLUMN_PAD).min(g.content.width() - TOOLS_W);
+            assert!(g.content.left() + outer + TOOLS_W <= w, "{w}: page column cut");
+            if w <= 1400.0 { assert!(outer - 2.0 * COLUMN_PAD >= 600.0, "{w}: the page gets the width ({outer})"); }
+            if w >= 1400.0 { assert_eq!(outer, COLUMN_MAX + 2.0 * COLUMN_PAD, "{w}: the full 740 column"); }
+            // Very wide: never past the middle.
+            let pair = NAV_COL + COLUMN_MAX + 2.0 * COLUMN_PAD + TOOLS_W;
+            assert!(g.nav.left() <= ((w - pair) / 2.0).max(0.0).ceil(), "{w}: past the middle");
+        }
+        let centred = geometry(Rect::from_min_size(pos2(0.0, 40.0), Vec2::new(5000.0, 760.0)));
+        let pair = NAV_COL + COLUMN_MAX + 2.0 * COLUMN_PAD + TOOLS_W;
+        assert_eq!(centred.nav.left(), ((5000.0 - pair) / 2.0_f32).round(), "centred on a very wide window");
+    }
+
+    /// The width a label needs in the app's fonts.
+    fn text_w(ctx: &egui::Context, text: &str, font: FontId) -> f32 {
+        ctx.fonts(|f| f.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x)
+    }
+
+    #[test]
+    fn navigation_labels_and_the_search_hint_fit_in_english_and_german() {
+        let ctx = egui::Context::default();
+        crate::set_fonts(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let iw = NAV_COL - NAV_PAD.0 - NAV_PAD.1;
+        let de = |s: &str| crate::i18n::lookup_any_in("de", s).unwrap_or(s).to_string();
+        if crate::assets::cisco_assets::embedded() { assert_ne!(de("Sharing content"), "Sharing content", "the German pack is read"); }
+        for lang in ["en", "de"] {
+            let tl = |s: &str| if lang == "de" { de(s) } else { s.to_string() };
+            // The search hint in the pill field (inset 8 left, 28 for the magnifier at the right).
+            let hint = tl(super::super::SEARCH_HINT);
+            let room = iw - super::super::SEARCH_TEXT_INSET.0 - super::super::SEARCH_TEXT_INSET.1;
+            let need = text_w(&ctx, &hint, FontId::proportional(14.0));
+            assert!(need <= room, "{lang}: search hint {hint:?} needs {need}, has {room}");
+            // Every top-level row: 10 in, icon 20 + 8, 6 at the end; selected rows are semibold (the wider weight).
+            for (p, title, _, _) in nav::NAV.into_iter().filter(|n| n.3 == 0) {
+                let label = tl(title);
+                let room = iw - 10.0 - NAV_ICON_STEP - 6.0;
+                let need = text_w(&ctx, &label, F::Title.semibold());
+                assert!(need <= room, "{lang}: {p:?} {label:?} needs {need}, has {room}");
+            }
         }
     }
 
