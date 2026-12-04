@@ -30,22 +30,38 @@ impl App {
         crate::ui::theme::decor::card(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), false);
         let dm = self.conv_metrics(); // banner geometry
         let banner = Rect::from_min_size(full.min, Vec2::new(full.width(), dm.banner_h));
-        let pin_rect = if let Some(v) = self.header_view() { self.view_header(ui, t, &v, &space, person.as_ref(), banner, now) }
-            else if self.header_pills() { self.pills_header(ui, t, &space, person.as_ref(), banner, now) } else {
-            self.chat_header(ui, t, &space, person.as_ref(), banner, now);
-            self.space_tabs_row(ui, t, &space, banner, now)
+        // A layout's search box at the right end of the header (`search: side`, WebCord): the header's own content keeps the rest.
+        let view = self.header_view();
+        let search_box = self.chat_search_box_rect(ui.ctx(), banner, if view.is_some() { banner.center().y } else { banner.top() + dm.banner_actions_y });
+        let head = search_box.map_or(banner, |b| super::chat_search::header_rest(banner, b));
+        let pin_rect = if let Some(v) = view { self.view_header(ui, t, &v, &space, person.as_ref(), head, now) }
+            else if self.header_pills() { self.pills_header(ui, t, &space, person.as_ref(), head, now) } else {
+            self.chat_header(ui, t, &space, person.as_ref(), head, now);
+            self.space_tabs_row(ui, t, &space, head, now)
         };
+        if let Some(b) = search_box {
+            // The header's bottom line goes on under the box.
+            ui.painter().hline(head.right()..=banner.right(), banner.bottom() - 1.0, Stroke::new(1.0_f32, t.sep));
+            self.chat_search_box(ui, t, &space, b);
+        }
 
         // A closed chat has the read-only notice instead of the composer (ui/closed.rs).
         // Editing a message: the live input box moves into the edit overlay at the top; the own one keeps its idle height (ui/edit_overlay.rs).
         let editing = matches!(self.compose, Compose::Edit { .. }) && !space.closed && !space.announcement;
         let composer_h = if space.closed || space.announcement { super::closed::notice_h() } else if editing { self.composer_idle_height() } else { self.composer_height(ui.ctx()) }; // grows with text rows / chips
         if space.closed && self.conv_tab == ConvTab::Profile { self.conv_tab = ConvTab::Messages; }
-        // A layout's profile panel beside a 1:1 conversation (`profile_panel: side`, WebCord): a card floating below the header;
-        // the rest of the conversation narrows to its left, in a child whose box and clip end at the panel.
-        if let Some(pr) = self.profile_panel_rect(&space, full, banner.bottom()) {
+        // A layout's side panel: the search results (`search: side`) while a search is open, else the profile panel beside a 1:1
+        // conversation (`profile_panel: side`, WebCord), a card floating below the header. The rest of the conversation narrows
+        // to its left, in a child whose box and clip end at the panel.
+        let side = if let Some(sr) = self.chat_search_panel_rect(ui.ctx(), full, banner.bottom()) {
+            self.chat_search_panel(ui, t, sr);
+            Some(sr.left())
+        } else if let Some(pr) = self.profile_panel_rect(&space, full, banner.bottom()) {
             self.profile_panel(ui, t, &space, person.as_ref(), pr, now);
-            let rest = Rect::from_min_max(full.min, pos2(pr.left() - super::profile_panel::GAP, full.bottom()));
+            Some(pr.left() - super::profile_panel::GAP)
+        } else { None };
+        if let Some(edge) = side {
+            let rest = Rect::from_min_max(full.min, pos2(edge, full.bottom()));
             let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rest).layout(*ui.layout()));
             c.set_clip_rect(rest.intersect(ui.clip_rect()));
             self.conversation_rest(&mut c, t, &space, person.as_ref(), &id, banner, pin_rect, composer_h, editing, now);

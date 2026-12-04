@@ -296,7 +296,8 @@ impl App {
         });
         if g.q != before {
             g.since = now; g.sel = None; g.more = None;
-            if g.picking.is_none() {
+            // Discord's search (`search: side`) takes its filters in the chat header's box, not here.
+            if g.picking.is_none() && !self.chat_search_side() {
                 if let Some((k, kept, rest)) = typed_modifier(&g.q) {
                     g.picking = Some((k, kept)); g.q = rest;
                 }
@@ -387,6 +388,12 @@ impl App {
             }
         }
         if let Some((i, how)) = action { if let Some(row) = rows.get(i).cloned() { self.gs_pick(ctx, &mut g, &row, how, now); } }
+        // Discord's search (`search: side`): the full search runs in the results panel beside the chat, not in the list.
+        if g.full.is_some() && g.picking.is_none() && self.chat_search_side() {
+            let (q, mods) = (g.q.trim().to_string(), g.mods.clone());
+            end(ctx);
+            return self.chat_search_take(ctx, &q, &mods);
+        }
         // One more frame only when the state changed; input, the text cursor and arriving data wake it otherwise.
         if g != start { ctx.request_repaint(); }
         set(ctx, g);
