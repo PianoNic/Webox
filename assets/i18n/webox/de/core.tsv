@@ -53,6 +53,8 @@ Test guard active: no space meetings.	Testschutz aktiv: keine Bereichs-Meetings.
 Meetings are only available in group spaces.	Meetings gibt es nur in Gruppenbereichen.
 No meeting address is known for this space.	Für diesen Bereich ist keine Meeting-Adresse bekannt.
 Joining the meeting failed: {{0}}	Meeting beitreten fehlgeschlagen: {{0}}
+Calling isn't available in this space.	Anrufe sind in diesem Bereich nicht verfügbar.
+Calling isn't available.	Anrufe sind nicht verfügbar.
 Call: unexpected answer (keys: {{0}})	Anruf: unerwartete Antwort (keys: {{0}})
 Invalid media address.	Keine gültige Medien-Adresse.
 The media server rejected the video connection: {{0}}	Der Medienserver hat die Videoverbindung abgelehnt: {{0}}

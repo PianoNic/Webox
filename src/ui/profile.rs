@@ -87,11 +87,13 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if !me {
-                if pill(ui, &mut self.icons, t, "handset-regular", tr("Call"), Pill::Green).clicked() {
-                    if p.email.is_empty() { self.toast(tr("Calls work in direct spaces"), now) } else { self.start_call(&p.email, &p.name, now) }
-                }
-                if pill(ui, &mut self.icons, t, "video-regular", tr("Video call"), Pill::Green).clicked() {
-                    if p.email.is_empty() { self.toast(tr("Calls work in direct spaces"), now) } else { self.start_call_with(&p.email, &p.name, now, true) }
+                if self.person_callable(&p) {
+                    if pill(ui, &mut self.icons, t, "handset-regular", tr("Call"), Pill::Green).clicked() {
+                        if p.email.is_empty() { self.toast(tr("Calls work in direct spaces"), now) } else { self.start_call(&p.email, &p.name, now) }
+                    }
+                    if pill(ui, &mut self.icons, t, "video-regular", tr("Video call"), Pill::Green).clicked() {
+                        if p.email.is_empty() { self.toast(tr("Calls work in direct spaces"), now) } else { self.start_call_with(&p.email, &p.name, now, true) }
+                    }
                 }
                 if pill(ui, &mut self.icons, t, "chat-regular", tr("Message"), Pill::Outline).clicked() {
                     // Opens the 1:1 (or creates it, see `open_or_create_direct`).

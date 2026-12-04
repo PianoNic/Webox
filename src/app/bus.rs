@@ -232,7 +232,8 @@ impl App {
                 crate::ui::menu::menu_toggle(ctx, "gear");
             }
             Act::CallIn { space, video } => if let Some(s) = self.spaces.iter().find(|s| s.id == space).cloned() {
-                if s.direct {
+                if !self.calls_offered(&s) { self.toast(crate::tr("Calling isn't available in this space."), now) }
+                else if s.direct {
                     // The 1:1 call goes through `call.start` and its guards.
                     let peer = self.direct_person(&s).filter(|p| !p.email.is_empty()).map(|p| (p.email, p.name))
                         .or_else(|| s.participants.iter().find(|p| !p.email.is_empty() && !p.email.eq_ignore_ascii_case(&self.me.email)).map(|p| (p.email.clone(), p.name.clone())));

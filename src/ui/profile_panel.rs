@@ -108,7 +108,7 @@ impl App {
         let more = round(self, ui, "more-regular", "more", tr("More"));
         if more.clicked() { menu::menu_toggle(&ctx, MENU); }
         let more_rect = more.rect;
-        if !me && round(self, ui, "handset-regular", "call", tr("Call")).clicked() {
+        if !me && self.person_callable(&person) && round(self, ui, "handset-regular", "call", tr("Call")).clicked() {
             match person.email.is_empty() {
                 true => self.toast(cloud::locus::call_allowed("", None).err().unwrap_or_default(), now),
                 false => self.act(Act::CallStart { email: person.email.clone(), name: person.name.clone(), video: false }, &ctx),
