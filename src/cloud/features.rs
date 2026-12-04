@@ -23,7 +23,6 @@ impl FeatureValue {
         match s.to_ascii_lowercase().as_str() { "true" => FeatureValue::Bool(true), "false" => FeatureValue::Bool(false), _ => FeatureValue::Str(s) }
     }
     pub fn as_bool(&self) -> Option<bool> { match self { FeatureValue::Bool(b) => Some(*b), FeatureValue::Num(n) => Some(*n != 0.0), FeatureValue::Str(_) => None } }
-    pub fn as_str(&self) -> String { match self { FeatureValue::Bool(b) => b.to_string(), FeatureValue::Num(n) => n.to_string(), FeatureValue::Str(s) => s.clone() } }
 }
 
 #[derive(Default)]
@@ -106,7 +105,7 @@ mod tests {
         assert_eq!(f.get("s"), Some(FeatureValue::Str("Manual".into())));
         assert_eq!(f.get("u"), Some(FeatureValue::Bool(false)));
         assert_eq!(f.get_typed("entitlement", "squared-call-initiation"), Some(&FeatureValue::Bool(true)));
-        assert_eq!(f.get("ucf-giphy-rating").map(|v| v.as_str()), Some("G".into()), "a policy of the device answer");
+        assert_eq!(f.get("ucf-giphy-rating"), Some(FeatureValue::Str("G".into())), "a policy of the device answer");
         assert_eq!(f.get("ucf-disable-shrunken-heads"), None);
         // Live: user / developer only.
         assert!(f.update(&json!({"key": "u", "val": "true", "type": "USER"})));

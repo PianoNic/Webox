@@ -88,7 +88,8 @@ pub fn swap(exe: &Path, new: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Undoes a swap: the new file goes, `webox.exe.old` comes back.
+/// Undoes a swap: the new file goes, `webox.exe.old` comes back. macOS replaces the whole Webox.app instead (`macos::rollback`).
+#[cfg(any(test, not(target_os = "macos")))]
 pub fn rollback(exe: &Path) -> Result<(), String> {
     let old = old_path(exe);
     if !old.exists() { return Err(crate::trq!("No backup there").into_owned()); }

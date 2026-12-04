@@ -83,7 +83,9 @@ pub struct Media {
     /// Video RTP packets received on `video/slides` (the far end's share) and on `video/main` (its camera).
     pub rx_video: Arc<AtomicU64>,
     pub rx_main: Arc<AtomicU64>,
-    /// Pictures decoded from the far end's share / camera (stats, and the tests' frame rate).
+    /// Pictures decoded from the far end's share / camera (stats, and the tests' frame rate). The share's count is read by
+    /// the tests only; its decoder keeps its own handle (`VideoRx::decoded`).
+    #[cfg(test)]
     pub decoded_share: Arc<AtomicU64>,
     pub decoded_main: Arc<AtomicU64>,
     /// Counters for the call statistics (`stats`).
@@ -529,7 +531,7 @@ impl Media {
             }
         }
         let me = Media { rt, lines, muted: Arc::new(AtomicBool::new(false)), rx_packets: sh.rx_packets, tx_frames: n(), stop: sh.stop, v6: matches!(net, Net::Route(Some(IpAddr::V6(_)))),
-            rx_video, rx_main, decoded_share, decoded_main, live: sh.live, slides_audio, t0: Instant::now() };
+            rx_video, rx_main, #[cfg(test)] decoded_share, decoded_main, live: sh.live, slides_audio, t0: Instant::now() };
         me.start_sender(io)?;
         Ok(me)
     }
