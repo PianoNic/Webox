@@ -143,6 +143,8 @@ fn r_conv(t: &Th) -> Color32 { t.conv }
 fn r_selected(t: &Th) -> Color32 { t.selected }
 fn r_hover(t: &Th) -> Color32 { t.hover }
 fn r_text2(t: &Th) -> Color32 { t.text2 }
+/// Between the secondary and the primary text: a slightly lighter outline under the pointer.
+fn r_text2_lit(t: &Th) -> Color32 { t.text2.lerp_to_gamma(t.text1, 0.5) }
 fn r_sep(t: &Th) -> Color32 { t.sep }
 fn r_green(t: &Th) -> Color32 { t.green }
 fn r_accent(t: &Th) -> Color32 { t.accent }
@@ -265,6 +267,11 @@ registry! {
     SettingsRadioHover = "settings.radio.background:hovered" => Def::Role(r_hover),
     SettingsRadioSelected = "settings.radio.background:selected" => Def::Role(r_selected),
     SettingsRadioRing = "settings.radio.ring" => Def::Role(r_accent),
+    /// A bare check box (the rows of Customize the interface): the checked fill (a white check on it), the 2 px border of an
+    /// empty one, and that border under the pointer.
+    SettingsCheckbox = "settings.checkbox.checked" => Def::Role(r_accent),
+    SettingsCheckboxBorder = "settings.checkbox.border" => Def::Role(r_text2),
+    SettingsCheckboxBorderHover = "settings.checkbox.border:hovered" => Def::Role(r_text2_lit),
     /// The slider's track, its filled part and its grabber.
     SettingsSliderTrack = "settings.slider.track" => Def::Role(r_selected),
     SettingsSliderFill = "settings.slider.fill" => Def::Role(r_accent),
