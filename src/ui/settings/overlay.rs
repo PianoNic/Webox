@@ -21,19 +21,8 @@ const OPEN_SECS: f64 = 0.15;
 impl App {
     /// The whole layer in `full` (the area below the header).
     pub(super) fn settings_overlay(&mut self, ctx: &egui::Context, t: &Th, s: &mut SUi, full: Rect, now: f64) {
-        // Opening: fade in and settle from a slight zoom (not in screenshot runs, which must not depend on timing).
         let id = egui::Id::new("settings-overlay");
-        let last: f64 = ctx.data(|d| d.get_temp(id.with("seen"))).unwrap_or(f64::NEG_INFINITY);
-        let mut opened: f64 = ctx.data(|d| d.get_temp(id.with("opened"))).unwrap_or(now);
-        if now - last > 0.25 { opened = now; }
-        ctx.data_mut(|d| { d.insert_temp(id.with("seen"), now); d.insert_temp(id.with("opened"), opened); });
-        let k = if self.shot.is_some() { 1.0 } else { ((now - opened) / OPEN_SECS).clamp(0.0, 1.0) as f32 };
-        let k = 1.0 - (1.0 - k) * (1.0 - k); // ease out
-        if k < 1.0 { ctx.request_repaint(); }
-        let layer = egui::LayerId::new(egui::Order::Middle, id);
-        let scale = 1.0 + 0.04 * (1.0 - k);
-        let c = full.center().to_vec2();
-        ctx.set_transform_layer(layer, egui::emath::TSTransform::from_translation(c) * egui::emath::TSTransform::from_scaling(scale) * egui::emath::TSTransform::from_translation(-c));
+        let k = open_layer(ctx, id, full, now, self.shot.is_none());
         egui::Area::new(id).order(egui::Order::Middle).fixed_pos(full.min).constrain(false).movable(false).default_size(full.size()).show(ctx, |ui| {
             ui.set_clip_rect(full);
             ui.multiply_opacity(k);
@@ -152,6 +141,26 @@ impl App {
     }
 }
 
+/// The opening of the layer `id` over `full`: it fades in and settles from a slight zoom (`animate` false: at once, for
+/// screenshot runs, which must not depend on timing). Sets the layer's zoom and gives the opacity 0..1.
+/// The opening starts when the layer was not drawn in the previous pass (Settings was closed), not after a pause in the
+/// clock: egui repaints only on input, so a clock gap restarted the fade and zoom on the first pointer move after every
+/// still moment and the whole page pulsed.
+fn open_layer(ctx: &egui::Context, id: egui::Id, full: Rect, now: f64, animate: bool) -> f32 {
+    let pass = ctx.cumulative_pass_nr();
+    let shown = ctx.data(|d| d.get_temp::<u64>(id.with("pass"))).is_some_and(|p| p + 1 >= pass);
+    let opened: f64 = if shown { ctx.data(|d| d.get_temp(id.with("opened"))).unwrap_or(now) } else { now };
+    ctx.data_mut(|d| { d.insert_temp(id.with("pass"), pass); d.insert_temp(id.with("opened"), opened); });
+    let k = if animate { ((now - opened) / OPEN_SECS).clamp(0.0, 1.0) as f32 } else { 1.0 };
+    let k = 1.0 - (1.0 - k) * (1.0 - k); // ease out
+    if k < 1.0 { ctx.request_repaint(); }
+    let layer = egui::LayerId::new(egui::Order::Middle, id);
+    let scale = 1.0 + 0.04 * (1.0 - k);
+    let c = full.center().to_vec2();
+    ctx.set_transform_layer(layer, egui::emath::TSTransform::from_translation(c) * egui::emath::TSTransform::from_scaling(scale) * egui::emath::TSTransform::from_translation(-c));
+    k
+}
+
 /// A navigation row: 32 high, 2 below it, radius 4, 16 px text at 10 (+ indent); with an icon, a 20 px icon there in the
 /// label's colour and the text 8 after it.
 #[allow(clippy::too_many_arguments)]
@@ -180,4 +189,52 @@ fn nav_divider(ui: &mut egui::Ui, t: &Th) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
     ui.painter().rect_filled(r.shrink2(Vec2::new(10.0, 0.0)), 0.0, t.c(C::SettingsDivider));
     ui.add_space(8.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::Pos2;
+
+    const FULL: Rect = Rect { min: pos2(0.0, 40.0), max: pos2(1280.0, 800.0) };
+
+    /// One frame at time `t` with the pointer at `p`; with `open` the layer is drawn and gives its opacity and the on-screen
+    /// rect of a row inside it.
+    fn frame(ctx: &egui::Context, t: f64, p: Pos2, open: bool) -> Option<(f32, Rect)> {
+        let input = egui::RawInput { time: Some(t), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            events: vec![egui::Event::PointerMoved(p)], ..Default::default() };
+        let id = egui::Id::new("settings-overlay");
+        let mut out = None;
+        let _ = ctx.run(input, |ctx| {
+            if !open { return; }
+            let k = open_layer(ctx, id, FULL, t, true);
+            egui::Area::new(id).order(egui::Order::Middle).fixed_pos(FULL.min).constrain(false).show(ctx, |ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::new(200.0, 32.0), Sense::click());
+                out = Some((k, r));
+            });
+        });
+        let to_global = ctx.layer_transform_to_global(egui::LayerId::new(egui::Order::Middle, id)).unwrap_or_default();
+        out.map(|(k, r)| (k, to_global * r))
+    }
+
+    #[test]
+    fn pointer_moves_after_a_still_moment_leave_the_open_settings_layer_where_it_is() {
+        let ctx = egui::Context::default();
+        frame(&ctx, 0.0, pos2(10.0, 10.0), true);
+        // egui repaints only on input: a second between frames is a still pointer, then a move.
+        let frames: Vec<_> = (1..8).map(|i| frame(&ctx, i as f64, pos2(100.0 + 37.0 * i as f32, 300.0), true).unwrap()).collect();
+        for (i, f) in frames.iter().enumerate() {
+            assert_eq!(f.0, 1.0, "frame {i}: the layer fades in again");
+            assert_eq!(f.1, frames[0].1, "frame {i}: the layer zooms again");
+        }
+    }
+
+    #[test]
+    fn reopening_settings_plays_the_opening_again() {
+        let ctx = egui::Context::default();
+        frame(&ctx, 0.0, pos2(10.0, 10.0), true);
+        assert_eq!(frame(&ctx, 0.5, pos2(10.0, 10.0), true).unwrap().0, 1.0);
+        frame(&ctx, 0.6, pos2(10.0, 10.0), false); // Settings closed for a frame
+        assert!(frame(&ctx, 0.62, pos2(10.0, 10.0), true).unwrap().0 < 1.0, "opens with the fade");
+    }
 }
