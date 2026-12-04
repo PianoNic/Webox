@@ -16,9 +16,12 @@ use std::rc::Rc;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Backdrop { pub id: String, pub gradient: Gradient, pub ink: Color32, pub alpha: f32 }
 
+/// What the gradient texture was made for: scheme id and texel size.
+type TexKey = (String, u32, u32);
+
 thread_local! {
     static CUR: RefCell<Option<Rc<Backdrop>>> = const { RefCell::new(None) };
-    static TEX: RefCell<Option<((String, u32, u32), egui::TextureHandle)>> = const { RefCell::new(None) };
+    static TEX: RefCell<Option<(TexKey, egui::TextureHandle)>> = const { RefCell::new(None) };
 }
 
 /// Sets the backdrop (`None`: the window's own background). Set by `resolve_theme`.
