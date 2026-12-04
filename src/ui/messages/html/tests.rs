@@ -205,3 +205,33 @@ fn author_only_message_quote_still_gets_the_header() {
     // A plain quote with one line stays an ordinary quote.
     assert!(parse("<blockquote>Lina Roth</blockquote>x").reply_quote.is_none());
 }
+
+/// The reply quote flattened to one line (`replies: line`, and the text used to find the quoted message) keeps the spaces at
+/// mention boundaries and puts one where a line ended (<br>, paragraphs, list items).
+#[test]
+fn reply_quote_one_line_keeps_word_breaks() {
+    let q = |body: &str| format!(r#"<blockquote class="messageQuote"><span class="spark-contact">Max Muster</span><br>{body}</blockquote><p>ok</p>"#);
+    let m = |n: &str| format!(r#"<spark-mention data-object-type="person" data-object-id="u-{n}">{n}</spark-mention>"#);
+    let cases = [
+        (format!("<p>{} laded uf web</p>", m("Timo Steiner")), "Timo Steiner laded uf web"),
+        (format!("<p>{}&nbsp;laded uf web</p>", m("Timo Steiner")), "Timo Steiner\u{a0}laded uf web"),
+        (format!("<p>frag {} bitte</p>", m("Timo Steiner")), "frag Timo Steiner bitte"),
+        (format!("{}<br>laded", m("Timo Steiner")), "Timo Steiner laded"),
+        ("eins<br/>zwei<br>drei".to_string(), "eins zwei drei"),
+        ("<p>eins</p><p>zwei</p>".to_string(), "eins zwei"),
+        ("<p>Liste:</p><ul><li>eins</li><li>zwei</li></ul><ol><li>drei</li></ol>".to_string(), "Liste: eins zwei drei"),
+        ("<p>a <b>fett</b> b</p>".to_string(), "a fett b"),
+        ("<p>a<b>b</b>c</p>".to_string(), "abc"), // inline markup inside a word adds nothing
+    ];
+    for (body, want) in cases {
+        let h = q(&body);
+        let r = reply_ref(&h).expect("reply quote");
+        assert_eq!((r.author.as_str(), r.text.as_str()), ("Max Muster", want), "{h}");
+        // The normal (multi-line) quote reads the same text.
+        assert_eq!(parse(&h).reply_quote.map(|x| x.text), Some(want.to_string()), "{h}");
+    }
+    // A shared-file summary line is still recognised after the line-break spaces.
+    let r = reply_ref(&q("Shared a file: a.pdf<br/>Hier<br>der Bericht")).unwrap();
+    assert!(r.shared.is_some());
+    assert_eq!(r.text, "Hier der Bericht");
+}
