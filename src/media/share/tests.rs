@@ -6,7 +6,8 @@
 //! The tests that capture or encode run one at a time, also against other test runs on the same machine (`exclusive`):
 //! desktop duplication slots, the GPU encoder and the timer resolution are shared. Tests that need the live desktop skip
 //! where there is none to capture (`no_desktop`: CI runners, a locked or disconnected session), and every encoder test
-//! skips where the system has no H.264 encoder or decoder; the pure tests always run.
+//! skips where the system has no H.264 encoder or decoder; the pure tests always run. The monitor tests capture the user's
+//! screen and run only with WEBOX_TEST_LIVE=1; without it the window test's window stays off screen.
 use super::*;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -24,6 +25,17 @@ macro_rules! skip_if {
 }
 
 use crate::media::ci;
+
+/// Set to run the tests that capture the user's screen (a local `cargo test` stays out of sight without it; docs/dev-setup.md).
+#[cfg(windows)]
+fn live() -> bool { std::env::var_os("WEBOX_TEST_LIVE").is_some_and(|v| !v.is_empty() && v != "0") }
+
+/// Why the user's monitor must not or cannot be captured right now, None when it can.
+#[cfg(windows)]
+fn no_screen() -> Option<String> {
+    if !ci() && !live() { return Some("captures the screen: set WEBOX_TEST_LIVE=1 to run it".into()); }
+    no_desktop()
+}
 
 /// Why the live desktop cannot be captured right now, None when it can.
 fn no_desktop() -> Option<String> {
@@ -211,7 +223,10 @@ fn shares_a_window_of_its_own() {
         let inst = GetModuleHandleW(None).unwrap();
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: HINSTANCE(inst.0), hbrBackground: brush, lpszClassName: w!("WeboxShareTest"), ..Default::default() };
         RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(WS_EX_NOACTIVATE, w!("WeboxShareTest"), w!("Webox share test"), WS_OVERLAPPEDWINDOW, 40, 40, 480, 320, None, None, inst, None).unwrap();
+        // Beside the virtual screen and out of the taskbar unless WEBOX_TEST_LIVE=1: the capture reads the window's own
+        // surface, so it needs no place on a monitor.
+        let (x, ex) = if live() { (40, WS_EX_NOACTIVATE) } else { (GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 400, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) };
+        let hwnd = CreateWindowExW(ex, w!("WeboxShareTest"), w!("Webox share test"), WS_OVERLAPPEDWINDOW, x, 40, 480, 320, None, None, inst, None).unwrap();
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let pump = || { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } };
         pump();
@@ -244,7 +259,7 @@ fn shares_a_window_of_its_own() {
 #[cfg(windows)]
 #[test]
 fn shares_the_primary_monitor() {
-    skip_if!(no_desktop());
+    skip_if!(no_screen());
     let _x = exclusive();
     let Some(mon) = sources().into_iter().find(|s| s.kind == Kind::Screen && s.primary) else { eprintln!("SKIPPED: no monitor"); return };
     let opts = Opts { fps: 10, ..Opts::preset(Optimize::Text) };
@@ -257,7 +272,7 @@ fn shares_the_primary_monitor() {
     let Some(aus) = aus else { return };
     eprintln!("{} pictures, {status:?}", aus.len());
     // the session got locked (or the screen went to the secure desktop) while the test ran: no picture to judge
-    if aus.is_empty() { skip_if!(no_desktop()); }
+    if aus.is_empty() { skip_if!(no_screen()); }
     let size = convert::fit(mon.size.0, mon.size.1, opts.max_size);
     check_stream(&aus, size);
     let Some((info, frames)) = decode(&aus) else { return };
@@ -270,7 +285,7 @@ fn shares_the_primary_monitor() {
 #[test]
 fn duplication_fallback_reads_the_monitor() {
     use super::windows::{dupl::Dupl, Capture, Grab};
-    skip_if!(no_desktop());
+    skip_if!(no_screen());
     let _x = exclusive();
     let Some(mon) = sources().into_iter().find(|s| s.kind == Kind::Screen && s.primary) else { eprintln!("SKIPPED: no monitor"); return };
     // no duplication here (remote session, a GPU without it, all slots taken by other programs)
@@ -281,7 +296,7 @@ fn duplication_fallback_reads_the_monitor() {
     while got.is_none() && t0.elapsed() < Duration::from_secs(5) {
         match d.grab(&mut buf, Duration::from_millis(100)) { Ok(Grab::Frame { w, h, .. }) => got = Some((w, h)), Ok(_) => {} Err(e) => last = e }
     }
-    if got.is_none() { skip_if!(no_desktop()); }
+    if got.is_none() { skip_if!(no_screen()); }
     assert_eq!(got, Some(mon.size), "{last}");
     assert_eq!(buf.len(), (mon.size.0 * mon.size.1 * 4) as usize);
 }

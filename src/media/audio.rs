@@ -558,11 +558,13 @@ mod tests {
         let _ = (inputs(), outputs());
     }
 
-    /// A real speaker-only engine at volume 0 (silent): it opens no microphone and plays its queue out. Skips on CI runners
-    /// and on machines without an output device.
+    /// A real speaker-only engine at volume 0 (silent): it opens no microphone and plays its queue out. Runs only with
+    /// WEBOX_TEST_LIVE=1; skips on CI runners and on machines without an output device.
     #[test]
     fn output_only_engine_plays_out_silently() {
         if crate::media::ci() { eprintln!("SKIPPED: CI runner, no speaker to open"); return; }
+        // opens the user's speaker (Bluetooth earbuds wake up, the mixer lists Webox): only on request (docs/dev-setup.md)
+        if std::env::var("WEBOX_TEST_LIVE").map_or(true, |v| v.is_empty() || v == "0") { eprintln!("SKIPPED: opens the speaker: set WEBOX_TEST_LIVE=1 to run it"); return; }
         if outputs().is_empty() { eprintln!("SKIPPED: no audio output device"); return; }
         let e = Engine::new();
         e.io.set_volume(0.0);

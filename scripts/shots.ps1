@@ -1,5 +1,6 @@
 # Renders offline screenshots of the sample data into shots/ (git-ignored). Run after `cargo build --release`.
 Set-Location (Join-Path $PSScriptRoot '..')
+$env:WEBOX_TEST_HIDDEN = '1' # no window on screen or in the taskbar (src/platform/hidden.rs)
 $exe = Join-Path ($env:CARGO_TARGET_DIR ?? 'target') 'release\webox.exe'
 New-Item -ItemType Directory -Force shots | Out-Null
 function Shot($name, $envs) {

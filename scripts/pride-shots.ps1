@@ -1,6 +1,7 @@
 # Renders the Pride Theme (in-tree plugins/pride-theme) with three flags on dark and light into shots/ (git-ignored). Run after
 # `cargo build`; uses a scratch config folder, never the real one.
 Set-Location (Join-Path $PSScriptRoot '..')
+$env:WEBOX_TEST_HIDDEN = '1' # no window on screen or in the taskbar (src/platform/hidden.rs)
 New-Item -ItemType Directory -Force shots | Out-Null
 $exe = Join-Path ($env:CARGO_TARGET_DIR ?? 'target') 'debug\webox.exe'
 function Shot($name, $flag, $theme, $envs) {

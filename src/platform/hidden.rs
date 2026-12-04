@@ -41,8 +41,9 @@ mod win {
 
     /// Space between the virtual screen and a hidden window, in pixels.
     const GAP: i32 = 400;
-    /// The class winit registers for its windows (winit's default `class_name`).
-    const WINIT_CLASS: &str = "Window Class";
+    /// The classes winit registers: its windows (winit's default `class_name`), and its message window, which winit shows
+    /// as a 16 x 16 fully transparent popup at 0,0 (never seen, but it would count as a visible window on screen).
+    const WINIT_CLASSES: [&str; 2] = ["Window Class", "Winit Thread Event Target"];
 
     pub(super) fn install() {
         unsafe {
@@ -73,7 +74,7 @@ mod win {
     unsafe fn is_winit(h: HWND) -> bool {
         let mut buf = [0u16; 64];
         let n = GetClassNameW(h, &mut buf);
-        n > 0 && String::from_utf16_lossy(&buf[..n as usize]) == WINIT_CLASS
+        n > 0 && WINIT_CLASSES.contains(&String::from_utf16_lossy(&buf[..n as usize]).as_str())
     }
 
     const HIDE_EX: u32 = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0;
