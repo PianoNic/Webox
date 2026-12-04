@@ -206,12 +206,26 @@ impl App {
             ui.painter().rect_filled(r, TILE_RADIUS, t.win_b);
             ui.painter().rect_filled(r, TILE_RADIUS, t.pill);
             // The picture: a received share fitted (aspect kept), else the person's camera cropped to the tile.
-            let pic = if tile.share { self.remote_share_picture(&ctx).map(|(id, s)| (id, Rect::from_center_size(r.center(), fit_size(s, r.size())), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)))) }
+            // The share zooms like the call window's (share_zoom.rs); its zoom group shows over it while the pointer is on it
+            // or it is zoomed.
+            let mut share_drawn = false;
+            if tile.share {
+                if let Some((id, s)) = self.remote_share_picture(&ctx) {
+                    share_drawn = true;
+                    self.share_picture(ui, r, id, s, TILE_RADIUS, true);
+                    if self.share_zoom_active() && r.width() > 220.0 && r.height() > 120.0 {
+                        let c = super::share_zoom::CONTROLS;
+                        self.share_zoom_controls(ui, t, Rect::from_min_size(pos2(r.right() - 8.0 - c.x, r.top() + 8.0), c), true);
+                    }
+                }
+            }
+            let pic = if tile.share { None }
                 else if tile.me && self.call.video.wanted && !self.call.video_ui.hidden { self.self_view_picture(&ctx).map(|(id, s)| (id, r, super::super::call::video::mirror_uv(fill_uv(s, r.size()), self.self_view_mirrored()))) }
                 else if !tile.me && one_peer && v.state == CallState::Connected && !v.ended { self.remote_video_picture(&ctx).map(|(id, s)| (id, r, fill_uv(s, r.size()))) }
                 else { None };
             match pic {
                 Some((id, at, uv)) => { egui::Image::new(egui::load::SizedTexture::new(id, at.size())).uv(uv).corner_radius(TILE_RADIUS).paint_at(ui, at); }
+                None if share_drawn => {}
                 None if tile.share => { ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, tr("Loading share…"), F::Body.font(), t.text2); }
                 None => {
                     let d = (r.height() * 0.4).clamp(32.0, 96.0);
