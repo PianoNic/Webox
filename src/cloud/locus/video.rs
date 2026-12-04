@@ -12,8 +12,7 @@
 //! 4. Another camera mid-call: a new feed on the same line, no negotiation; the first picture is a key frame.
 //!
 //! The far end's camera: a participant other than us whose `status.videoStatus` is SENDRECV / SENDONLY (`peer_video`).
-//! Its pictures arrive on `video/main` and are decoded into `video_rx::MAIN`; when they come from an SSRC the answer
-//! didn't declare, it is declared on our side (`Session::media_tick`, `Media::redeclare`).
+//! Its pictures arrive on `video/main` and are decoded into `video_rx::MAIN`.
 //!
 //! The UI's side (call window): `CallReq::Video(Some(PreviewKey))` / `CallReq::Video(None)`, `Resp::CallVideo(VideoInfo)`,
 //! the pictures from `cloud::video_rx::{remote, self_view}`.
@@ -46,6 +45,8 @@ pub struct CallVideo {
     remote: bool,
     /// The info last sent to the UI.
     shown: Option<VideoInfo>,
+    /// The video states Locus last showed (`video_statuses`, for the call log).
+    statuses: String,
 }
 
 impl CallVideo {
@@ -63,6 +64,16 @@ pub fn peer_video(l: &Value, self_id: &str) -> bool {
         let user = p["type"].as_str().is_none_or(|t| t == "USER");
         !me && user && st(p, "state") == "JOINED" && matches!(p["status"]["videoStatus"].as_str(), Some("SENDRECV" | "SENDONLY"))
     })
+}
+
+/// The video states Locus shows, for the call log (enum values only): ours from `self` and from our participant entry,
+/// then the other joined participants', e.g. `self=SENDRECV/SENDRECV others=[RECVONLY]`.
+pub fn video_statuses(l: &Value, self_id: &str) -> String {
+    let v = |p: &Value| p["status"]["videoStatus"].as_str().unwrap_or("-").to_string();
+    let ps = l["participants"].as_array().cloned().unwrap_or_default();
+    let mine = ps.iter().find(|p| !self_id.is_empty() && st(p, "id") == self_id).map_or("-".into(), v);
+    let others: Vec<String> = ps.iter().filter(|p| st(p, "id") != self_id && st(p, "state") == "JOINED").map(v).collect();
+    format!("self={}/{mine} others=[{}]", v(&l["self"]), others.join(" "))
 }
 
 /// Why the camera can't be sent (a toast).
@@ -90,6 +101,9 @@ pub fn next_step(up: bool, lines: bool, want: bool, feeding: bool) -> Step {
 impl Session {
     /// `CallReq::Video`: the camera on (this one), switched to another, or off.
     pub(super) fn video_req(&mut self, r: Option<PreviewKey>) -> Result<(), String> {
+        // live tests: the sample mode's moving test picture instead of a camera (test builds only)
+        #[cfg(test)]
+        let r = r.map(|k| if std::env::var("WEBOX_TEST_SYNTH_CAMERA").as_deref() == Ok("1") { PreviewKey { dev: None, sample: true, src: None, ..k } } else { k });
         self.calls.video_want = r.clone();
         if let Some(c) = self.calls.cur.as_mut() {
             match (&r, c.video.feed.as_ref()) {
@@ -125,14 +139,14 @@ impl Session {
         let Some(m) = c.media.as_ref() else { return self.video_sync() };
         let up = c.answered && c.roap_done && m.state() == MediaState::Connected;
         let want = self.calls.video_want.is_some();
-        if up && want && c.video.feed.is_none() && !m.lines_negotiated() {
+        if up && want && c.video.feed.is_none() && !m.camera_negotiated() {
             // the server never answered the call's video lines: say so once, the camera stays off
             dbg_conn("call: video: the media server did not accept the video line, camera off");
             self.calls.video_want = None;
             let _ = self.out.send(Resp::Error(crate::trq!("Video not possible: the media server didn't accept this call's video line.").into_owned()));
             return self.video_sync();
         }
-        if next_step(up, m.lines_negotiated(), want, c.video.feed.is_some()) == Step::Start { self.video_start(); }
+        if next_step(up, m.camera_negotiated(), want, c.video.feed.is_some()) == Step::Start { self.video_start(); }
         self.video_sync();
     }
 
@@ -151,13 +165,14 @@ impl Session {
     /// Tells Locus whether our camera is sent (`videoMuted`), the "normal flow" without ROAP; only when it changes.
     fn video_mute(&mut self, video_muted: bool) {
         let audio_muted = self.calls.muted;
-        let Some(c) = self.calls.cur.as_mut().filter(|c| c.answered && !c.media_id.is_empty()) else { return };
+        let Some(c) = self.calls.cur.as_mut().filter(|c| c.answered && !c.media_id.is_empty()) else { dbg_conn("call: video: state not sent to locus (not joined yet)"); return };
         if c.video.muted() == video_muted { return; }
         c.video.unmuted = !video_muted;
         let (self_url, media_id, corr) = (c.self_url.clone(), c.media_id.clone(), c.correlation_id.clone());
-        if !webex_host(&self_url) { return; }
+        if !webex_host(&self_url) { dbg_conn("call: video: state not sent to locus (bad address)"); return; }
         let r = self.http("PUT", &format!("{self_url}/media"), Some(local_mute_body(self.device_body(), &corr, &media_id, audio_muted, video_muted)));
-        dbg_conn(&format!("call: video {} sent to locus -> {}", if video_muted { "off" } else { "on" }, if r.is_ok() { "ok" } else { "failed" }));
+        let shown = r.as_ref().ok().map(|v| video_statuses(locus_of(v), &self.calls.cur.as_ref().map(|c| c.self_id.clone()).unwrap_or_default()));
+        dbg_conn(&format!("call: video {} sent to locus -> {}", if video_muted { "off" } else { "on" }, shown.map_or("failed".into(), |s| format!("ok, its answer: {s}"))));
         if let Err(e) = r { let _ = self.out.send(Resp::Error(if video_muted { crate::trq!("Couldn't report video off to Webex: {{0}}", scrub(&e)) } else { crate::trq!("Couldn't report video on to Webex: {{0}}", scrub(&e)) })); }
     }
 
@@ -167,13 +182,12 @@ impl Session {
     /// The locus changed: the far end's camera on or off.
     pub(super) fn video_locus(&mut self, l: &Value) {
         let Some(c) = self.calls.cur.as_mut() else { return };
+        let s = video_statuses(l, &c.self_id);
+        if s != c.video.statuses { dbg_conn(&format!("call: video: locus video status {s}")); c.video.statuses = s; }
         let on = peer_video(l, &c.self_id);
         if on == c.video.remote { return; }
         dbg_conn(&format!("call: video: the far end's camera {}", if on { "on" } else { "off" }));
         c.video.remote = on;
-        if let Some(m) = c.media.as_ref() {
-            if on { m.expect.fetch_or(crate::cloud::media::EXPECT_VIDEO, Ordering::Relaxed); } else { m.expect.fetch_and(!crate::cloud::media::EXPECT_VIDEO, Ordering::Relaxed); }
-        }
         if !on { crate::cloud::video_rx::clear_remote(); }
         self.video_tick();
     }
@@ -218,6 +232,7 @@ mod tests {
         assert!(!peer_video(&l("SENDRECV", "LEFT"), "me"), "left the call");
         assert!(!peer_video(&json!({"participants": [{"id": "me", "state": "JOINED", "status": {"videoStatus": "SENDRECV"}}]}), "me"), "our own camera is not the far end's");
         assert!(!peer_video(&json!({}), "me"));
+        assert_eq!(video_statuses(&l("RECVONLY", "JOINED"), "me"), "self=-/SENDRECV others=[RECVONLY]");
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub mod video_rx; // camera video in a call: the far end's picture and our self 
 mod sdp; // answer filtering and address-free summaries for the media leg
 mod sdp_compat; // remote descriptions rewritten into what webrtc-rs accepts
 mod ice_socket; // the call's own ICE socket (survives Windows' ICMP errors)
+mod webrtc_log; // webrtc-rs log lines about DTLS in the call log
 mod backoff; // 429 / 503: Retry-After and exponential backoff per host
 mod report; // which job errors the user sees, in which words
 mod mercury;

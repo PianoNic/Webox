@@ -7532,6 +7532,7 @@ dependencies = [
  "image",
  "libc",
  "libloading",
+ "log",
  "minisign-verify",
  "ndarray",
  "nnnoiseless",
