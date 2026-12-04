@@ -22,7 +22,6 @@ mod sdp_compat; // remote descriptions rewritten into what webrtc-rs accepts
 mod ice_socket; // the call's own ICE socket (survives Windows' ICMP errors)
 mod webrtc_log; // webrtc-rs log lines about DTLS in the call log
 mod backoff; // 429 / 503: Retry-After and exponential backoff per host
-pub mod http_meter; // every HTTP request counted per endpoint family, a rate guard per Webex host, 429 back-off for all agents
 mod report; // which job errors the user sees, in which words
 mod mercury;
 pub mod chat_watch; // periodic / focus catch-up: chat events the socket never delivered are loaded, a deaf socket reconnects
@@ -153,9 +152,7 @@ pub enum SysKind {
     Leave,
     /// The space's name changed.
     Rename,
-    /// A message or reply was deleted (Webex shows a row for it; Discord does not).
-    Deleted,
-    /// Anything else (space created, ...).
+    /// Anything else (space created, message deleted, ...).
     #[default]
     Other,
 }
@@ -258,6 +255,9 @@ pub enum Req {
     /// Set MY presence (`status` as the UI names it: active / inactive / DoNotDisturb) for `ttl` seconds (-1 = no end); WRITE,
     /// only on the user's click in the status menu. See cloud/presence_set.rs.
     SetPresence { status: String, ttl: i64 },
+    /// Change MY display name (identity SCIM `PATCH Users/<me>`), then read it back (`Resp::Me`); WRITE, only on the user's
+    /// "Save Changes" in Settings > Profiles. An organisation that manages names in its directory answers with an error.
+    SetDisplayName(String),
     /// Set one of MY user feature toggles (`POST feature /features/users/<me>/user`); WRITE, only on the user's click in Settings.
     SetFeature { key: String, val: Value },
     /// Upload files (encrypted) and share them in a space with the composer's text (WRITE; only on the user's Send). Progress and

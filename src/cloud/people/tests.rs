@@ -138,31 +138,6 @@ fn a_call_that_ends_without_an_event_is_checked_again() {
     assert_eq!(b.due(200_000 + PRESENCE_RECHECK_MS), [U.to_string()]);
 }
 
-/// A status the snapshot keeps reporting with an end in the past is asked about less and less often (1, 2, 4 … min, at most
-/// 30), not every minute for the whole session; a real new end starts over.
-#[test]
-fn a_stale_status_is_rechecked_with_back_off() {
-    let mut b = Book::default();
-    let stale = |order: i64| Update { uuid: U.into(), status: Some("OutOfOffice".into()), until: Some(1_000), order: Order::StatusTime(order), ..Default::default() };
-    assert!(b.accept(&stale(1), 10_000));
-    let (mut now, mut asked) = (10_000i64, vec![10_000i64]);
-    // Two hours of rechecks, each answered by the same stale record.
-    while now < 10_000 + 2 * 3_600_000 {
-        if !b.due(now).is_empty() { asked.push(now); assert!(b.accept(&stale(1), now)); }
-        now += 1_000;
-    }
-    let gaps: Vec<i64> = asked.windows(2).map(|w| (w[1] - w[0]) / 60_000).collect();
-    assert_eq!(&gaps[..6], &[1, 2, 4, 8, 16, 30], "{gaps:?}");
-    assert!(gaps.iter().all(|g| *g <= 30));
-    assert!(asked.len() <= 10, "{} rechecks in two hours (was 120)", asked.len());
-    // A new end ahead: checked when it passes, then a minute later again.
-    let later = Update { uuid: U.into(), status: Some("meeting".into()), until: Some(now + 5_000), order: Order::StatusTime(2), ..Default::default() };
-    assert!(b.accept(&later, now));
-    assert_eq!(b.due(now + 5_000), [U.to_string()]);
-    assert!(b.due(now + 5_000 + PRESENCE_RECHECK_MS - 1).is_empty());
-    assert_eq!(b.due(now + 5_000 + PRESENCE_RECHECK_MS), [U.to_string()]);
-}
-
 /// Active / inactive carry only the record's time-to-live as `expiresTime`: never due.
 #[test]
 fn active_and_inactive_never_expire() {

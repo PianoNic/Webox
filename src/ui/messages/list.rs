@@ -133,26 +133,22 @@ impl App {
             // Kept deleted messages a plugin folds: one "N deleted messages" row per run, the run itself only when unfolded.
             let runs = rows::fold_runs(&roots, |id| replies_of.get(id).is_some_and(|r| !r.is_empty()));
             let mut folded_until = 0usize;
-            // The previous row was a chat-app system row (`system: line`): consecutive ones pack without a group gap.
-            let mut after_sys = false;
             for (ri, m) in roots.iter().enumerate() {
                 if !m.date.is_empty() && m.date != day {
                     // A day banner only between two rows of different days, never above the first loaded row.
                     let had_previous = !day.is_empty();
                     day = m.date.clone();
                     prev.clear();
-                    if had_previous { self.day_line(ui, t, &day_label(&day, &today, &yesterday), c.day); after_sys = false; }
+                    if had_previous { self.day_line(ui, t, &day_label(&day, &today, &yesterday), c.day); }
                 }
-                if m.id == new_first { self.day_line(ui, t, tr("New messages"), c.accent); prev.clear(); after_sys = false; } // chat-new-message-newMessageBanner-text
+                if m.id == new_first { self.day_line(ui, t, tr("New messages"), c.accent); prev.clear(); } // chat-new-message-newMessageBanner-text
                 if let Some(&(_, n)) = runs.iter().find(|r| r.0 == ri) {
                     if !self.fold_row(ui, &c, id, &m.id, n) { folded_until = ri + n; }
                     prev.clear();
-                    after_sys = false;
                 }
                 if ri < folded_until { continue; }
                 // A system row ends the group: the next message shows its header again.
-                if !m.notice.is_empty() && self.system_lines() { self.sys_row(ui, t, &c, m, after_sys); after_sys = true; prev.clear(); prev_share = false; continue; }
-                after_sys = false;
+                if !m.notice.is_empty() && self.system_lines() { self.sys_row(ui, t, &c, m); prev.clear(); prev_share = false; continue; }
                 if !m.notice.is_empty() && !m.group.is_empty() { self.group_row(ui, &c, m); prev.clear(); prev_share = false; continue; }
                 if !m.notice.is_empty() { self.notice_row(ui, &c, m); prev.clear(); prev_share = false; continue; }
                 // Grouping: same sender, within a few minutes, and not right after a share.

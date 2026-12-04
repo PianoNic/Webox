@@ -106,6 +106,13 @@ $Scenes = [ordered]@{
     'night_chat_set_plugins'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'plugins' }
     'night_chat_set_search'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general'; WEBOX_SHOT_SETTINGS_SEARCH = 'theme' }
     'night_chat_set_wide'          = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'accessibility'; WEBOX_SHOT_SIZE = '1920x1080' }
+    # My Account and Profiles (the profile form with its preview; with a changed name, the unsaved-changes bar).
+    'night_chat_set_account'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'account' }
+    'night_chat_set_profiles'      = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'profiles' }
+    'night_chat_set_profiles_edit' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'profiles'; WEBOX_SHOT_PROFILE_NAME = 'Alex M.' }
+    'discord_set_account'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'account' }
+    'discord_set_profiles'         = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'profiles' }
+    'discord_set_profiles_edit'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'profiles'; WEBOX_SHOT_PROFILE_NAME = 'Alex M.' }
     # Customize the interface: rows of bare check boxes beside the tabs' icons, in both chat themes.
     'night_chat_set_customize'     = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'customize' }
     'discord_set_customize'        = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'customize' }
@@ -124,8 +131,6 @@ $Scenes = [ordered]@{
     'night_chat_system'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8' }
     'night_chat_system_hover' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8'; WEBOX_SHOT_POINTER = '900,420' }
     'discord_system'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's8' }
-    # Scrolled up to the run of consecutive system rows (they stack without a group gap).
-    'night_chat_system_run'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8'; WEBOX_SHOT_POINTER = '900,300'; WEBOX_SHOT_WHEEL = '40-43:75' }
     # WebCord's call inside the conversation (made-up call, nothing is called): a 1:1 audio call, a group call of three, a video
     # call, and the voice panel over the self panel while another conversation is open.
     'night_chat_call'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2' }
@@ -162,10 +167,6 @@ $Scenes = [ordered]@{
     'night_chat_search_from'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CHAT_SEARCH = 'from: ' }
     'night_chat_search_results' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CHAT_SEARCH = 'the'; WEBOX_SHOT_CHAT_SEARCH_RUN = '1' }
     'discord_search_results'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CHAT_SEARCH = 'what'; WEBOX_SHOT_CHAT_SEARCH_RUN = '1' }
-    # Discord's Quick Switcher (header variant search: switcher) over the dimmed window: the recent conversations without text,
-    # the matching conversations and people with "jo".
-    'night_chat_switcher'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_SEARCH = '1' }
-    'discord_switcher'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_SEARCH = 'jo' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

@@ -18,7 +18,7 @@ pub(crate) fn set(on: bool) { ON.with(|c| c.set(on)) }
 pub(crate) fn on() -> bool { ON.with(|c| c.get()) }
 
 fn bold(px: f32) -> FontId { FontId::new(px, egui::FontFamily::Name("bold".into())) }
-fn mix(a: Color32, b: Color32, k: f32) -> Color32 { a.lerp_to_gamma(b, k.clamp(0.0, 1.0)) }
+pub(super) fn mix(a: Color32, b: Color32, k: f32) -> Color32 { a.lerp_to_gamma(b, k.clamp(0.0, 1.0)) }
 
 /// A category or section header: small bold capitals, letter-spaced.
 pub(crate) fn caps(ui: &mut egui::Ui, t: &Th, text: &str) {
