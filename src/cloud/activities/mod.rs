@@ -160,6 +160,17 @@ pub(super) fn collapse_join_leave(list: Vec<Message>, joins: &HashMap<String, Jo
                     (true, true, _) => crate::trq!("{{0}} people joined this space.", n),
                     (true, false, _) => crate::trq!("{{0}} people left this space.", n),
                 };
+                // As data: the actor of a merged add / remove is the first filler of the first row's sentence.
+                let kind = if g.add { SysKind::Join } else { SysKind::Leave };
+                let count = SysArg::Text(n.to_string());
+                let actor = if g.own { None } else { row.sys.as_ref().and_then(|s| s.args.first().cloned()) };
+                row.sys = match (g.own, g.add, actor) {
+                    (true, true, _) => Some(SysEvent { kind, template: "{{0}} people joined this space.", args: vec![count] }),
+                    (true, false, _) => Some(SysEvent { kind, template: "{{0}} people left this space.", args: vec![count] }),
+                    (false, true, Some(a)) => Some(SysEvent { kind, template: "{{0}} added {{1}} people to this space.", args: vec![a, count] }),
+                    (false, false, Some(a)) => Some(SysEvent { kind, template: "{{0}} removed {{1}} people from this space.", args: vec![a, count] }),
+                    (false, _, None) => None,
+                }.map(Box::new);
                 continue;
             }
         }

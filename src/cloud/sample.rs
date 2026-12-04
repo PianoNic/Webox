@@ -47,6 +47,11 @@ pub fn sample_messages(room: &str) -> Vec<Message> {
         text: t.into(), time: time.into(), mine: e == "you@example.com", date: crate::system::today(), ..Default::default() };
     let me = ("Alex Muster", "you@example.com");
     let notice = |id: &str, text: &str, time: &str| Message { id: format!("{room}-{id}"), notice: text.into(), time: time.into(), date: crate::system::today(), ..Default::default() };
+    // A system row as data too (chat-app layouts word it themselves): kind, English sentence, fillers.
+    let named = |name: &str, email: &str| SysArg::Person(SysPerson { name: name.into(), id: email.into(), email: email.into(), me: email == "you@example.com" });
+    let sys = |id: &str, text: &str, time: &str, kind: SysKind, template: &'static str, args: Vec<SysArg>| {
+        Message { sys: Some(Box::new(SysEvent { kind, template, args })), ..notice(id, text, time) }
+    };
     let img = |key: &str, name: &str, w: u32, h: u32| Attachment { name: name.into(), mime: "image/png".into(), size: 0, key: key.into(), width: w, height: h, giphy: None };
     match room {
         // Everything the message list can show: yesterday/today separators, own and other messages, grouping, a reaction row,
@@ -103,7 +108,7 @@ pub fn sample_messages(room: &str) -> Vec<Message> {
                 reply("11", "Lina Roth", "lina@example.com", "I can do it tomorrow morning.", "09:31", "10"),
                 reply("12", "Alex Muster", me.1, "Great, thank you!", "09:33", "10"),
                 reply("13", "Mara Lind", "mara@example.com", "Perfect, then Lina reviews it.", "09:35", "10"),
-                notice("19", "Mara Lind left the space.", "09:38"), m("20", "Lina Roth", "lina@example.com", "Standup at 10?", "09:40"),
+                sys("19", "Mara Lind left the space.", "09:38", SysKind::Leave, "{{0}} left the space.", vec![named("Mara Lind", "mara@example.com")]), m("20", "Lina Roth", "lina@example.com", "Standup at 10?", "09:40"),
                 reply("21", "Alex Muster", me.1, "Works for me.", "09:41", "20"),
                 reply("22", "Mara Lind", "mara@example.com", "Same here.", "09:42", "20"),
                 m("30", "Mara Lind", "mara@example.com", "Build passed", "09:44"),
@@ -121,7 +126,7 @@ pub fn sample_messages(room: &str) -> Vec<Message> {
             shot.images = vec![img("sample-img-1", "screenshot.png", 800, 510)];
             vec![m("0", "Jonas Weber", "jonas@example.com", "perfect", "15:12"), weekly,
                 m("2", me.0, me.1, "oh", "15:23"), m("3", me.0, me.1, "hahaha", "15:23"),
-                m("4", me.0, me.1, "Coffee? Otherwise I'll go ahead", "15:52"), notice("9", "Jonas Weber was unavailable.", "15:55"), shot,
+                m("4", me.0, me.1, "Coffee? Otherwise I'll go ahead", "15:52"), sys("9", "Jonas Weber was unavailable.", "15:55", SysKind::Call, "{{0}} started a call that lasted {{1}}.", vec![named(me.0, me.1), SysArg::Duration(0)]), shot,
                 m("7", me.0, me.1, "lol", "16:09"), m("8", me.0, me.1, "not quite done yet", "16:09"),
                 // Quotes of shared files as the official client sends them ("Shared a file: <name>"): my picture (a thumbnail of
                 // the loaded original) and a file that isn't loaded here (the summary in the UI's words).
@@ -144,6 +149,26 @@ pub fn sample_messages(room: &str) -> Vec<Message> {
                 m("7", "Timo Steiner", "timo@example.com", "Haha true 🫠 and also 👍🏽 ❤️ 🇨🇭 🥹 1️⃣ 👨‍💻 🙌 😀", "16:01")]
         }
         "s13" | "s14" => vec![], // empty chats (welcome item / closed chat)
+        // System rows of every kind (WebCord's scene `night_chat_system`): the start of the space days ago, a call of mine
+        // yesterday, then today an add, a missed call, a rename, a removal and a join between two messages of the same person
+        // (the system row breaks their group).
+        "s8" => {
+            let day = |mut x: Message, d: String| { x.date = d; x };
+            let (lina, mara, jonas, timo) = (("Lina Roth", "lina@example.com"), ("Mara Lind", "mara@example.com"), ("Jonas Weber", "jonas@example.com"), ("Timo Steiner", "timo@example.com"));
+            vec![
+                day(sys("1", "This starts the \"Status Update\" space, created by Lina Roth.", "22:17", SysKind::Other, "This starts the \"{{0}}\" space, created by {{1}}.",
+                    vec![SysArg::Text("Status Update".into()), named(lina.0, lina.1)]), crate::system::days_ago(4)),
+                day(sys("2", "You had a meeting (16 min)", "19:54", SysKind::Call, "{{0}} started a call that lasted {{1}}.", vec![named(me.0, me.1), SysArg::Duration(16 * 60 + 5)]), crate::system::days_ago(1)),
+                sys("3", "Lina Roth added Jonas Weber to this space.", "08:40", SysKind::Join, "{{0}} added {{1}} to this space.", vec![named(lina.0, lina.1), named(jonas.0, jonas.1)]),
+                sys("4", "You missed a call.", "08:42", SysKind::MissedCall, "You missed a call from {{0}} that lasted {{1}}.", vec![named(jonas.0, jonas.1), SysArg::Duration(3)]),
+                sys("5", "Mara Lind renamed this space to \"Status Update\".", "08:45", SysKind::Rename, "{{0}} renamed this space to \"{{1}}\".", vec![named(mara.0, mara.1), SysArg::Text("Status Update".into())]),
+                sys("6", "Lina Roth removed Timo Steiner from this space.", "08:48", SysKind::Leave, "{{0}} removed {{1}} from this space.", vec![named(lina.0, lina.1), named(timo.0, timo.1)]),
+                m("7", lina.0, lina.1, "Morning!", "08:50"),
+                sys("8", "Eva Sommer joined this space.", "08:51", SysKind::Join, "{{0}} joined this space.", vec![named("Eva Sommer", "eva@example.com")]),
+                m("9", lina.0, lina.1, "Standup in five", "08:52"),
+                m("10", mara.0, mara.1, "Welcome to the space.", "09:00"),
+            ]
+        }
         _ => vec![m("1", "Mara Lind", "mara@example.com", "Welcome to the space.", "09:00")],
     }
 }

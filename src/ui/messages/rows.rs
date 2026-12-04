@@ -118,21 +118,27 @@ impl App {
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, g.size().y + day_pad()), Sense::click());
         record_row(ui.ctx(), &m.id, r);
         self.info_row_select(ui, m, r);
-        let key = Id::new(("group-row-open", &m.id));
-        let mut open = ui.ctx().data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
-        if resp.clicked() { open = !open; }
-        if !resp.hovered() { open = false; } // leaving the row closes the popover
-        ui.ctx().data_mut(|d| d.insert_temp(key, open));
         if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+        let open = self.group_popover(ui, c, m, &resp, pos2(r.center().x - 214.0, r.bottom()));
         let tw = g.size().x + 12.0 + 12.0; // text + 12 pt gap + 12 pt arrow
         let x0 = r.center().x - tw / 2.0;
         let ty = r.top() + day_pad() / 2.0;
         let gh = g.size().y;
         ui.painter().galley(pos2(x0, ty), g, c.accent);
         self.icons.paint(ui, if open { "arrow-up_12" } else { "arrow-down_12" }, Rect::from_center_size(pos2(x0 + tw - 6.0, ty + gh / 2.0), Vec2::splat(12.0)), c.accent);
+    }
+
+    /// The popover of a collapsed join/leave row (`resp`: the row) listing its people, its top left at `at`: a click on the row
+    /// opens or closes it, leaving the row closes it. Whether it is open.
+    pub(super) fn group_popover(&self, ui: &egui::Ui, c: &Mc, m: &Message, resp: &egui::Response, at: egui::Pos2) -> bool {
+        let key = Id::new(("group-row-open", &m.id));
+        let mut open = ui.ctx().data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
+        if resp.clicked() { open = !open; }
+        if !resp.hovered() { open = false; } // leaving the row closes the popover
+        ui.ctx().data_mut(|d| d.insert_temp(key, open));
         if open {
             crate::ui::scroll_route::scroll_passthrough(ui.ctx(), egui::LayerId::new(egui::Order::Foreground, key.with("pop")));
-            egui::Area::new(key.with("pop")).order(egui::Order::Foreground).fixed_pos(pos2(r.center().x - 214.0, r.bottom()))
+            egui::Area::new(key.with("pop")).order(egui::Order::Foreground).fixed_pos(at)
                 .show(ui.ctx(), |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_width(428.0);
@@ -143,11 +149,12 @@ impl App {
                     });
                 });
         }
+        open
     }
 
     /// An info row (notice, join/leave) as a row of the selection: it can be pressed / dragged over like a message and is copied
     /// with its text only (no name, not grouped).
-    fn info_row_select(&self, ui: &egui::Ui, m: &Message, r: Rect) {
+    pub(super) fn info_row_select(&self, ui: &egui::Ui, m: &Message, r: Rect) {
         if super::super::widgets::hover_ok(ui, r) { record_pointer_row(ui.ctx(), &m.id, ui.input(|i| i.pointer.primary_pressed())); }
         let esc = m.notice.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         record_copy(ui.ctx(), CopyRow { id: m.id.clone(), stamp: copy_stamp(&m.date, &m.time), body: esc.into(), ..Default::default() });
@@ -594,14 +601,14 @@ fn cozy_lines(job: &mut egui::text::LayoutJob) {
 /// header line too), 2 pt above and below each message and 17 more before a new group's first one, at least 44 pt for it;
 /// the hover fill runs the whole width with rounded right corners (4); a grouped message shows its time (11 pt) on hover,
 /// right-aligned at 56.
-const COZY_AVATAR: f32 = 40.0;
-const COZY_AVATAR_X: f32 = 16.0;
-const COZY_TEXT_X: f32 = 72.0;
-const COZY_LINE: f32 = 22.0;
-const COZY_PAD: f32 = 2.0;
-const COZY_GROUP_GAP: f32 = 17.0;
+pub(super) const COZY_AVATAR: f32 = 40.0;
+pub(super) const COZY_AVATAR_X: f32 = 16.0;
+pub(super) const COZY_TEXT_X: f32 = 72.0;
+pub(super) const COZY_LINE: f32 = 22.0;
+pub(super) const COZY_PAD: f32 = 2.0;
+pub(super) const COZY_GROUP_GAP: f32 = 17.0;
 const COZY_HEAD_MIN: f32 = 44.0;
-const COZY_RIGHT: f32 = 16.0;
+pub(super) const COZY_RIGHT: f32 = 16.0;
 const COZY_TIME_RIGHT: f32 = 56.0;
 
 pub(super) fn fold_key(space: &str, first: &str) -> Id { Id::new(("msg-fold", space, first)) }
