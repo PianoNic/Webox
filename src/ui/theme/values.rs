@@ -96,6 +96,21 @@ registry! {
     DialogButtonRadius = "dialog.button.radius" => 3.0,
     DialogButtonMin = "dialog.button.width.min" => 96.0,
     DialogInputRadius = "dialog.input.radius" => 3.0,
+    /// Menus and popovers in the `"popups": "flat"` look (theme manifest): the surface's corner radius and inner padding, the
+    /// smallest menu width, the rows' height and corner radius, a tooltip's corner radius, a person's popout width.
+    MenuRadius = "menu.radius" => 4.0,
+    MenuPad = "menu.padding" => 8.0,
+    MenuWidth = "menu.width" => 220.0,
+    MenuItemHeight = "menu.item.height" => 32.0,
+    MenuItemRadius = "menu.item.radius" => 2.0,
+    TooltipRadius = "tooltip.radius" => 4.0,
+    UserPopoutWidth = "user_popout.width" => 300.0,
+    /// Selects (combo boxes) in the flat look: the field's and the list's corner radius, the field's and the rows' height, the
+    /// list's greatest height.
+    SelectRadius = "select.radius" => 4.0,
+    SelectHeight = "select.height" => 40.0,
+    SelectRowHeight = "select.row.height" => 40.0,
+    SelectListMax = "select.list.height.max" => 216.0,
 }
 
 impl L {
@@ -194,6 +209,24 @@ registry! {
     /// The compact @mention popup (`conversation` variant `mentions: compact`): its surface, and the selected or hovered row.
     MentionPopup = "mention_popup.background" => Def::LightDark(0xF2F3F5, 0x2B2D31),
     MentionPopupSelected = "mention_popup.row.background:selected" => Def::LightDark(0xE0E1E5, 0x35373C),
+    /// The `"popups": "flat"` look (theme manifest): the menus' and popovers' surface, row text, the hovered row (the accent with
+    /// white text), a destructive row's hover, the separators; the tooltips' surface.
+    MenuBackground = "menu.background" => Def::LightDark(0xFFFFFF, 0x111214),
+    MenuText = "menu.item.text" => Def::LightDark(0x4E5058, 0xB5BAC1),
+    MenuHover = "menu.item.background:hovered" => Def::Role(r_accent),
+    MenuHoverText = "menu.item.text:hovered" => Def::Rgb(0xFFFFFF),
+    MenuDangerHover = "menu.danger.background:hovered" => Def::Rgb(0xDA373C),
+    MenuSeparator = "menu.separator" => Def::LightDark(0xE1E2E4, 0x2E2F34),
+    MenuBorder = "menu.border" => Def::LightDark(0xE3E5E8, 0x1E1F22),
+    TooltipBackground = "tooltip.background" => Def::LightDark(0xFFFFFF, 0x111214),
+    /// Selects (combo boxes) in the flat look: the filled field (and hovered), its text and chevron; the open list's surface,
+    /// its border and a hovered row.
+    SelectBackground = "select.background" => Def::LightDark(0xE3E5E8, 0x1E1F22),
+    SelectBackgroundHover = "select.background:hovered" => Def::LightDark(0xDADCE0, 0x232428),
+    SelectText = "select.text" => Def::LightDark(0x313338, 0xDBDEE1),
+    SelectList = "select.list.background" => Def::LightDark(0xF2F3F5, 0x2B2D31),
+    SelectListBorder = "select.list.border" => Def::LightDark(0xE3E5E8, 0x1E1F22),
+    SelectRowHover = "select.row.background:hovered" => Def::LightDark(0xE0E1E5, 0x35373C),
     /// Borders and dividers of the composer's popups (mentions, actions).
     ComposerPopupBorder = "composer.popup.border" => Def::LightDark(0xEDEDED, 0x3B3B3B),
     /// The outline of the send button group.

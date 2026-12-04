@@ -447,6 +447,9 @@ impl App {
             v.widgets.active.weak_bg_fill = t.accent; v.widgets.active.bg_fill = t.accent;
             for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] { w.corner_radius = 16.0.into(); }
             ctx.set_visuals(v);
+            // Tooltips (egui's popup frame) in a theme package's flat look (`"popups": "flat"`; ui/menu/flat.rs).
+            if self.themes.active_pkg().is_some_and(|p| p.popups_flat) { ctx.style_mut(|s| crate::ui::menu::flat::tooltip_style(s, &t)); }
+            else { ctx.style_mut(|s| s.spacing.menu_margin = egui::Style::default().spacing.menu_margin); }
             self.applied = Some(t);
         }
         self.theme_sel = Some(sel);

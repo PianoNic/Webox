@@ -20,9 +20,12 @@ pub(crate) struct Look {
     pub mentions_compact: bool,
     /// A theme package with `"scrollbars": "thin"`: thin bars without track or arrows (ui/autoscroll.rs `thin_bar`, `thin_style`).
     pub scroll_thin: bool,
+    /// A theme package with `"popups": "flat"`: flat menus with accent-filled rows, tooltips with an arrow, popovers on the same
+    /// surface, and a person's card as a small popout beside what was clicked (ui/menu/flat.rs, `menu.*`, `tooltip.*`).
+    pub popups_flat: bool,
 }
 
-thread_local! { static LOOK: Cell<Look> = const { Cell::new(Look { flat_list: false, composer_box: false, presence_dots: false, dialog_footer: false, mentions_compact: false, scroll_thin: false }) }; }
+thread_local! { static LOOK: Cell<Look> = const { Cell::new(Look { flat_list: false, composer_box: false, presence_dots: false, dialog_footer: false, mentions_compact: false, scroll_thin: false, popups_flat: false }) }; }
 
 pub(crate) fn get() -> Look { LOOK.with(Cell::get) }
 pub(crate) fn set(l: Look) { LOOK.with(|c| c.set(l)) }

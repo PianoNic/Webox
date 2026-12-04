@@ -126,6 +126,13 @@ impl App {
         let st = self.pst(ctx);
         let Some((email, name, anchor)) = st.contact_card.clone() else { return };
         let p = self.person_for(&name, &email);
+        // A theme's flat look: the person's popout (ui/user_popout.rs) beside the row.
+        if super::menu::flat() {
+            let who = p.clone().unwrap_or(Person { name: name.clone(), email: email.clone(), id: email.clone(), ..Default::default() });
+            let mut s = self.pst(ctx); s.contact_card = None; self.set_pst(ctx, s);
+            Self::contact_card_open_at(ctx, &who, Some(anchor));
+            return;
+        }
         let w = 320.0;
         let screen = ctx.screen_rect();
         let pos = pos2((anchor.center().x - w / 2.0).clamp(8.0, (screen.right() - w - 8.0).max(8.0)), (anchor.bottom() + 6.0).clamp(60.0, (screen.bottom() - 330.0).max(60.0)));

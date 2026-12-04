@@ -326,9 +326,12 @@ impl App {
             let items = eac::search(&q);
             if !items.is_empty() && self.emoji_autocomplete_on() {
                 st.emoji_sel = st.emoji_sel.min(items.len() - 1);
-                let pos = eac::popup_pos(caret_rect.left_top(), ctx.screen_rect());
                 let moved = ctx.input(|i| i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowUp));
-                if let Some(i) = eac::popup(&ctx, &mut self.icons, t, pos, &items, st.emoji_sel, moved) { accept_emoji_at = Some(i); }
+                let hit = if crate::ui::look::get().mentions_compact { // the @mention popup's look, over the whole message box
+                    let pl = mp::place_compact_h(crect, ctx.screen_rect().height(), eac::compact_h(items.len()));
+                    eac::popup_compact(&ctx, &mut self.icons, t, pl, &items, st.emoji_sel, moved, &q)
+                } else { eac::popup(&ctx, &mut self.icons, t, eac::popup_pos(caret_rect.left_top(), ctx.screen_rect()), &items, st.emoji_sel, moved) };
+                if let Some(i) = hit { accept_emoji_at = Some(i); }
                 if let Some(i) = accept_emoji_at.filter(|i| *i < items.len()) {
                     let ch = items[i].ch.clone();
                     let d = self.drafts.entry(id.clone()).or_default();

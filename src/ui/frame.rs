@@ -209,6 +209,7 @@ impl eframe::App for App {
                 });
             });
         }
+        super::menu::flat::tooltip_arrows(ctx, &t); // the tooltips' arrows in a theme's flat look, over everything drawn
 
         // --screenshot: draw ~120 frames, save the picture, quit.
         if self.shot.is_some() {

@@ -134,6 +134,7 @@ Edit profile	Profil bearbeiten
 Emoji	Emojis
 Emoji autocomplete	Emoji-Autovervollständigung
 Emoji graphics	Emoji-Grafiken
+Emoji matching	Passende Emojis
 Enable GPU acceleration for the virtual background	GPU-Beschleunigung für virtuellen Hintergrund aktivieren
 End call for everyone	Anruf für alle beenden
 End for everyone	Für alle beenden
@@ -201,6 +202,7 @@ Meeting link	Meeting-Link
 Meeting link, number, or video address	Meeting-Link, Nummer oder Videoadresse
 Meetings from the browser	Meetings aus dem Browser
 Members	Mitglieder
+Message @{{0}}	Nachricht an @{{0}}
 Message actions	Nachrichtenaktionen
 Message box	Nachrichtenfeld
 Message box toolbar	Symbolleiste des Nachrichtenfelds
