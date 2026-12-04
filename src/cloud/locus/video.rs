@@ -45,6 +45,8 @@ pub struct CallVideo {
     remote: bool,
     /// The info last sent to the UI.
     shown: Option<VideoInfo>,
+    /// The video states Locus last showed (`video_statuses`, for the call log).
+    statuses: String,
 }
 
 impl CallVideo {
@@ -62,6 +64,16 @@ pub fn peer_video(l: &Value, self_id: &str) -> bool {
         let user = p["type"].as_str().is_none_or(|t| t == "USER");
         !me && user && st(p, "state") == "JOINED" && matches!(p["status"]["videoStatus"].as_str(), Some("SENDRECV" | "SENDONLY"))
     })
+}
+
+/// The video states Locus shows, for the call log (enum values only): ours from `self` and from our participant entry,
+/// then the other joined participants', e.g. `self=SENDRECV/SENDRECV others=[RECVONLY]`.
+pub fn video_statuses(l: &Value, self_id: &str) -> String {
+    let v = |p: &Value| p["status"]["videoStatus"].as_str().unwrap_or("-").to_string();
+    let ps = l["participants"].as_array().cloned().unwrap_or_default();
+    let mine = ps.iter().find(|p| !self_id.is_empty() && st(p, "id") == self_id).map_or("-".into(), v);
+    let others: Vec<String> = ps.iter().filter(|p| st(p, "id") != self_id && st(p, "state") == "JOINED").map(v).collect();
+    format!("self={}/{mine} others=[{}]", v(&l["self"]), others.join(" "))
 }
 
 /// Why the camera can't be sent (a toast).
@@ -169,6 +181,8 @@ impl Session {
     /// The locus changed: the far end's camera on or off.
     pub(super) fn video_locus(&mut self, l: &Value) {
         let Some(c) = self.calls.cur.as_mut() else { return };
+        let s = video_statuses(l, &c.self_id);
+        if s != c.video.statuses { dbg_conn(&format!("call: video: locus video status {s}")); c.video.statuses = s; }
         let on = peer_video(l, &c.self_id);
         if on == c.video.remote { return; }
         dbg_conn(&format!("call: video: the far end's camera {}", if on { "on" } else { "off" }));
@@ -217,6 +231,7 @@ mod tests {
         assert!(!peer_video(&l("SENDRECV", "LEFT"), "me"), "left the call");
         assert!(!peer_video(&json!({"participants": [{"id": "me", "state": "JOINED", "status": {"videoStatus": "SENDRECV"}}]}), "me"), "our own camera is not the far end's");
         assert!(!peer_video(&json!({}), "me"));
+        assert_eq!(video_statuses(&l("RECVONLY", "JOINED"), "me"), "self=-/SENDRECV others=[RECVONLY]");
     }
 
     #[test]

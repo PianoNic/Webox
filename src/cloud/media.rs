@@ -788,8 +788,14 @@ m="), 1) } else { sdp };
     pub fn feed_camera_with(&self, key: crate::media::camera::PreviewKey, src: Option<Box<dyn crate::media::camera::Source + Send>>) -> Result<crate::media::camera::send::CamSend, String> {
         let tx = self.tx(Role::Video).ok_or("The video media line is missing.")?;
         let (rt, stop, track) = (self.rt.handle().clone(), self.stop.clone(), tx.track.clone());
+        let mut last_pli: Option<String> = None;
         let sink = Box::new(move |au: Vec<u8>, dur: Duration| {
             if stop.load(Ordering::SeqCst) { return; } // the call is closing: its runtime may be gone
+            // what the server must decode: its answer names the highest level it takes (call log: "answer video lines")
+            if let Some(p) = crate::media::share::h264::profile_level_id(&au).filter(|p| last_pli.as_deref() != Some(p.as_str())) {
+                dbg_conn(&format!("call: camera: sending H264 profile-level-id={p}"));
+                last_pli = Some(p);
+            }
             let _ = rt.block_on(track.write_sample(&Sample { data: bytes::Bytes::from(au), duration: dur, ..Default::default() }));
         });
         Ok(crate::media::camera::send::CamSend::start_with(key, tx.keyframe.clone(), sink, src))

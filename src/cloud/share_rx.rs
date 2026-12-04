@@ -111,6 +111,7 @@ impl Decode {
 fn decode_loop(rx: Receiver<bytes::Bytes>, keyframe: Arc<AtomicBool>, decoded: Arc<AtomicU64>, slot: &'static Slot, what: &str, ssrc: u32) {
     let mut dec = match openh264::decoder::Decoder::new() { Ok(d) => d, Err(e) => { dbg_conn(&format!("call: {what} decoder failed to start: {e}")); return } };
     let (mut rgba, mut size): (Vec<u8>, Option<(usize, usize)>) = (vec![], None);
+    let (mut look, mut looked): ([u8; 12], Option<std::time::Instant>) = ([0; 12], None);
     while let Ok(au) = rx.recv() {
         let mut got = None;
         let mut failed = false;
@@ -133,9 +134,33 @@ fn decode_loop(rx: Receiver<bytes::Bytes>, keyframe: Arc<AtomicBool>, decoded: A
             if decoded.fetch_add(1, Ordering::Relaxed) == 0 { dbg_conn(&format!("call: {what}: first picture decoded ({w}x{h})")); }
             // shows which stream the far end's pictures are (the server may send one before the far end's camera is on)
             if size.replace((w, h)) != Some((w, h)) { dbg_conn(&format!("call: {what}: far end picture {w}x{h} (ssrc {ssrc})")); }
+            // what the picture shows, roughly (mean colour per quadrant), when it changes, at most every 2 s: tells a
+            // server's placeholder from the far end's camera at the same size
+            if looked.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(2)) {
+                let q = quadrant_means(&rgba, w, h);
+                if q != look { dbg_conn(&format!("call: {what}: far end picture content {q:?} (quadrant RGB means / 16)")); look = q; }
+                looked = Some(std::time::Instant::now());
+            }
             slot.publish(w, h, &rgba);
         }
     }
+}
+
+/// The mean colour of each quadrant of an RGBA picture (top left, top right, bottom left, bottom right), each channel / 16;
+/// every 7th pixel of every 7th row is read.
+pub fn quadrant_means(rgba: &[u8], w: usize, h: usize) -> [u8; 12] {
+    let mut sum = [[0u64; 4]; 4];
+    for y in (0..h).step_by(7) {
+        for x in (0..w).step_by(7) {
+            let (q, i) = ((y >= h / 2) as usize * 2 + (x >= w / 2) as usize, (y * w + x) * 4);
+            let Some(p) = rgba.get(i..i + 3) else { continue };
+            for c in 0..3 { sum[q][c] += p[c] as u64; }
+            sum[q][3] += 1;
+        }
+    }
+    let mut out = [0u8; 12];
+    for q in 0..4 { for c in 0..3 { out[q * 3 + c] = (sum[q][c] / sum[q][3].max(1) / 16) as u8; } }
+    out
 }
 
 /// When to send the next PLI: at once when one is wanted and none went out for `KEYFRAME_RETRY`, and again every
