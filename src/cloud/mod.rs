@@ -131,7 +131,38 @@ pub struct Message {
     /// A plugin logs this message's edits: "(bearbeitet)" stands below it even without earlier texts drawn, and a click on
     /// it fires `message.edit_tag_clicked`. Local only.
     pub edit_tag: bool,
+    /// What a system row (`notice`) is about, for layouts that word it themselves (`conversation` variant `system: line`,
+    /// ui/messages/sysrow.rs); `None` for rows that are only text (offline samples without it, local notices).
+    pub sys: Option<Box<SysEvent>>,
 }
+/// A system row as data: what happened (`kind`, for its icon), the English sentence for it (`template`, `{{0}}`... placeholders,
+/// translated where shown) and what fills the placeholders. Chat-app layouts write each person's own name (mine too, Discord
+/// style) in bold and clickable.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SysEvent { pub kind: SysKind, pub template: &'static str, pub args: Vec<SysArg> }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SysKind {
+    /// A call / meeting that was held (or that I started and nobody took).
+    Call,
+    /// A call to me that I did not take.
+    MissedCall,
+    /// Someone joined or was added.
+    Join,
+    /// Someone left or was removed.
+    Leave,
+    /// The space's name changed.
+    Rename,
+    /// Anything else (space created, message deleted, ...).
+    #[default]
+    Other,
+}
+/// One filler of a system row's sentence: a person (bold, opens their profile), a call's length in seconds (worded where
+/// shown: "a few seconds", "16 minutes") or plain text (a count, a title).
+#[derive(Clone, Debug, PartialEq)]
+pub enum SysArg { Person(SysPerson), Duration(u64), Text(String) }
+/// A person named in a system row: shown name, Webex id (or uuid) and e-mail address for the profile, and whether it is me.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SysPerson { pub name: String, pub id: String, pub email: String, pub me: bool }
 /// A piece of plugin-given text: (text, kind), kind one of `extras::plugins::kept::SPAN_*`.
 pub type Span = (String, u8);
 /// A link preview: page title, description, site name and a thumbnail (OpenGraph data).

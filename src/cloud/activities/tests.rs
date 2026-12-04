@@ -169,6 +169,13 @@ fn notices() {
     let t: Vec<(String, &str)> = m.iter().map(|x| (x.notice.clone(), x.time.as_str())).collect();
     assert_eq!(t, [(crate::trq!("{{0}} was unavailable.", "Anna Beispiel"), "16:11"), (crate::trq!("You missed a call.").into_owned(), "16:20"),
         (crate::trq!("You had a call ({{0}})", crate::trq!("{{0}} min", 2)), "16:30")]);
+    // The same rows as data (chat-app system rows): who called, how long, and whether it was a call to me nobody took.
+    use super::super::{SysArg, SysKind};
+    let ev: Vec<_> = m.iter().map(|x| x.sys.as_deref().cloned().expect("call rows carry data")).collect();
+    assert_eq!(ev.iter().map(|e| e.kind).collect::<Vec<_>>(), [SysKind::Call, SysKind::MissedCall, SysKind::Call]);
+    assert_eq!(ev[1].template, "You missed a call from {{0}} that lasted {{1}}.");
+    assert!(matches!(&ev[1].args[..], [SysArg::Person(p), SysArg::Duration(0)] if p.name == "Anna Beispiel" && !p.me));
+    assert!(matches!(&ev[2].args[..], [SysArg::Person(p), SysArg::Duration(125)] if p.me), "my own call names me: {:?}", ev[2].args);
     // A group space: leave / create / add (the add within 5 s of the creation is not announced).
     d.direct = false; d.id = "g".into(); d.title = "Projekt".into();
     s.spaces.insert("g".into(), d);
@@ -176,6 +183,11 @@ fn notices() {
     let t: Vec<&str> = m.iter().map(|x| x.notice.as_str()).collect();
     assert_eq!(t, [crate::trq!("{{0}} left the space.", "Tom Muster"), crate::trq!("This starts the \"{{0}}\" space, created by {{1}}.", "Projekt", "Zoe"),
         crate::trq!("{{0}} added {{1}} to this space.", "Zoe", "Yan")]);
+    let ev: Vec<_> = m.iter().map(|x| x.sys.as_deref().cloned().expect("info rows carry data")).collect();
+    assert_eq!(ev.iter().map(|e| e.kind).collect::<Vec<_>>(), [SysKind::Leave, SysKind::Other, SysKind::Join]);
+    assert!(matches!(&ev[0].args[..], [SysArg::Person(p)] if p.name == "Tom Muster" && p.id == "t"));
+    assert!(matches!(&ev[1].args[..], [SysArg::Text(t), SysArg::Person(p)] if t == "Projekt" && p.name == "Zoe"));
+    assert!(matches!(&ev[2].args[..], [SysArg::Person(a), SysArg::Person(b)] if a.name == "Zoe" && b.name == "Yan" && b.id == "y"));
     assert!(m.iter().all(|x| x.date == "2026-01-01"), "info rows carry their day, so the list puts a date separator above them");
 }
 
@@ -292,6 +304,9 @@ fn join_leave_collapsing() {
     j.insert("d1".into(), jl(true, true, "k", false, "K")); j.insert("d2".into(), jl(true, true, "l", false, "L"));
     let list = vec![row("a1", "2026-01-01"), row("a2", "2026-01-01"), row("a3", "2026-01-01"), row("b1", "2026-01-01"),
         row("s1", "2026-01-01"), row("s2", "2026-01-01"), row("m", "2026-01-01"), row("d1", "2026-01-01"), row("d2", "2026-01-02")];
+    let mut list = list;
+    let ann = super::super::SysArg::Person(super::super::SysPerson { name: "Ann".into(), id: "ann".into(), ..Default::default() });
+    list[0].sys = Some(Box::new(super::super::SysEvent { kind: super::super::SysKind::Join, template: "{{0}} added {{1}} to this space.", args: vec![ann.clone(), ann.clone()] }));
     let out = super::collapse_join_leave(list, &j);
     let ids: Vec<&str> = out.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["a1", "b1", "s1", "m", "d1", "d2"]);
@@ -299,6 +314,10 @@ fn join_leave_collapsing() {
     assert_eq!(out[0].group.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["X", "Y", "Z"]);
     assert!(out[1].group.is_empty(), "another actor starts a new run; alone it stays a plain row");
     assert_eq!(out[2].notice, crate::trq!("{{0}} people left this space.", 2));
+    // As data: the merged add keeps its actor, the merged leave only counts.
+    let ev = |i: usize| out[i].sys.as_deref().cloned().expect("merged rows carry data");
+    assert_eq!((ev(0).template, ev(0).args), ("{{0}} added {{1}} people to this space.", vec![ann, super::super::SysArg::Text("3".into())]));
+    assert_eq!((ev(2).kind, ev(2).template, ev(2).args), (super::super::SysKind::Leave, "{{0}} people left this space.", vec![super::super::SysArg::Text("2".into())]));
     assert!(out[4].group.is_empty() && out[5].group.is_empty(), "different days never merge");
     // personRefresh is sent while the account doesn't set the key.
     assert!(super::activity_flags().starts_with("&personRefresh=true"));

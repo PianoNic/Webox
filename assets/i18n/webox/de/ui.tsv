@@ -539,3 +539,16 @@ Pending	Ausstehend
 Pop out	In eigenem Fenster öffnen
 Voice connected	Sprache verbunden
 When someone is in a call or meeting, it shows here.	Wenn jemand in einem Anruf oder Meeting ist, wird es hier angezeigt.
+
+# System rows in the chat-app look (ui/messages/sysrow.rs, conversation variant system: line)
+{{0}} started a call that lasted {{1}}.	{{0}} hat einen Anruf gestartet, der {{1}} gedauert hat.
+You missed a call from {{0}} that lasted {{1}}.	Sie haben einen Anruf von {{0}} verpasst, der {{1}} gedauert hat.
+a few seconds	ein paar Sekunden
+a minute	eine Minute
+{{0}} minutes	{{0}} Minuten
+an hour	eine Stunde
+{{0}} hours	{{0}} Stunden
+a day	einen Tag
+{{0}} days	{{0}} Tage
+today at {{0}}	heute um {{0}}
+yesterday at {{0}}	gestern um {{0}}

@@ -370,6 +370,20 @@ impl Icons {
         ui.painter().image(id, grow(on_grid(rect, px, ui.ctx().pixels_per_point()), px), Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint);
     }
 
+    /// `paint`, turned by `angle` radians (clockwise) about `rect`'s centre (Discord's tilted missed-call phone).
+    pub fn paint_rotated(&mut self, ui: &egui::Ui, name: &'static str, rect: Rect, tint: Color32, angle: f32) {
+        self.sync();
+        let px = (rect.width() * ui.ctx().pixels_per_point()).round().clamp(1.0, 256.0) as u32;
+        let ctx = ui.ctx();
+        let Some(id) = self.2.get(ctx, (name, px), || raster_named(name, px).map(|img| ctx.load_texture(format!("{name}@{px}"), img, egui::TextureOptions::LINEAR))) else {
+            return self.paint(ui, name, rect, tint);
+        };
+        let mut mesh = egui::Mesh::with_texture(id);
+        mesh.add_rect_with_uv(grow(rect, px), Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), tint);
+        mesh.rotate(egui::emath::Rot2::from_angle(angle), rect.center());
+        ui.painter().add(mesh);
+    }
+
     /// An icon button: `size` is the clickable square, the icon is drawn at `icon` px inside it.
     pub fn button(&mut self, ui: &mut egui::Ui, name: &'static str, size: f32, icon: f32, tint: Color32, hover_bg: Color32) -> egui::Response {
         let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
