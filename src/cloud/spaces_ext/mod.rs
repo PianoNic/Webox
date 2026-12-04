@@ -86,8 +86,8 @@ pub enum SpaceOp {
 
 pub enum SpaceEvent {
     Info(Vec<SpaceInfo>, Vec<TeamInfo>),
-    /// (space, people, moderator ids).
-    People(String, Vec<Person>, Vec<String>),
+    /// (space, people, moderator ids, the people a member list marks: bots and people of another organisation, by id).
+    People(String, Vec<Person>, Vec<String>, Vec<(String, MemberTag)>),
     TeamSpaces(String, Vec<TeamSpace>),
 }
 
@@ -165,6 +165,19 @@ pub fn space_info(c: &Value) -> SpaceInfo {
         }
     }
     SpaceInfo { id: st(c, "id"), notify: Notify::from_tags(&tags), moderators, locked: tags.contains(&"LOCKED") }
+}
+
+/// What sets a space's participant apart in a member list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MemberTag { Bot, External }
+
+/// A participant's tag: a bot (`type` ROBOT, or a bot address), or someone of another organisation than `my_org` (`orgId`;
+/// only when both are known). None for everyone else.
+pub fn member_tag(p: &Value, my_org: Option<&str>) -> Option<MemberTag> {
+    let mail = st(p, "emailAddress").to_ascii_lowercase();
+    if st(p, "type").eq_ignore_ascii_case("ROBOT") || mail.ends_with("@webex.bot") || mail.ends_with("@sparkbot.io") { return Some(MemberTag::Bot) }
+    let org = st(p, "orgId");
+    match my_org { Some(m) if !m.is_empty() && !org.is_empty() && !org.eq_ignore_ascii_case(m) => Some(MemberTag::External), _ => None }
 }
 
 pub fn team_of(c: &Value) -> Option<TeamInfo> {
@@ -326,13 +339,16 @@ impl Session {
         let v = self.http("GET", &self.url("conversation", &format!("/conversations/{id}?activitiesLimit=0&participantsLimit={PEOPLE_LIMIT}")), None)?;
         let raw = v["participants"]["items"].as_array().cloned().unwrap_or_default();
         let mut list = vec![];
+        let mut tags = vec![];
+        let org = self.svc.get(super::header_plus::ORG_KEY).cloned();
         for p in &raw {
             let person = Person { id: st(p, "id"), name: st(p, "displayName"), email: st(p, "emailAddress"), status: String::new() };
             self.remember_uuid(&person.id, p);
+            if let Some(t) = member_tag(p, org.as_deref()) { tags.push((person.id.clone(), t)); }
             list.push(person);
         }
         let info = space_info(&v);
-        let _ = self.out.send(Resp::SpaceEvent(SpaceEvent::People(id.to_string(), list, info.moderators)));
+        let _ = self.out.send(Resp::SpaceEvent(SpaceEvent::People(id.to_string(), list, info.moderators, tags)));
         Ok(())
     }
 

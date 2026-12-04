@@ -59,6 +59,10 @@ impl App {
         } else if let Some(pr) = self.profile_panel_rect(&space, full, banner.bottom()) {
             self.profile_panel(ui, t, &space, person.as_ref(), pr, now);
             Some(pr.left() - super::profile_panel::GAP)
+        } else if let Some(mr) = self.member_list_rect(&space, full, banner.bottom()) {
+            // A group space's member list (`member_list: side`, WebCord and Discord): flat, from the header to the bottom.
+            self.member_list(ui, t, &space, mr, now);
+            Some(mr.left())
         } else { None };
         if let Some(edge) = side {
             let rest = Rect::from_min_max(full.min, pos2(edge, full.bottom()));

@@ -166,6 +166,11 @@ $Scenes = [ordered]@{
     # the matching conversations and people with "jo".
     'night_chat_switcher'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_SEARCH = '1' }
     'discord_switcher'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_SEARCH = 'jo' }
+    # Discord's member list beside a group space (conversation variant member_list: side), made-up members: moderators, online
+    # people with a status message, in a meeting and in a call, a bot and an external guest, people offline; WebCord with 12
+    # members (no search field), Discord with 24 (the search field shows).
+    'night_chat_member_list'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_MEMBER_LIST = '12' }
+    'discord_member_list'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_MEMBER_LIST = '24' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample
