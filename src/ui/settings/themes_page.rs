@@ -18,7 +18,7 @@ pub(crate) const THEME_SOUNDS: &str = "ui_theme_sounds";
 /// `webex` or `discord`.
 pub(crate) const THEME_SETTINGS: &str = "ui_theme_settings";
 /// WebCord's home-icon choices: (value, label).
-const HOME_ICONS: [(&str, &str); 3] = [("chat", "Chat bubble"), ("webex", "Webex logo (monochrome)"), ("discord", "Discord logo (monochrome)")];
+const HOME_ICONS: [(&str, &str); 2] = [("chat", "Chat bubble"), ("webex", "Webex logo (monochrome)")];
 
 enum Do { HomeIcon(&'static str), Import, RemoveImport, Use(Option<String>), Patch(String, bool), MovePatch(usize, bool), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
 
@@ -99,10 +99,7 @@ impl App {
                 }
             }
         }
-        // The Discord logo as WebCord's home icon also needs the Discord files.
-        let logo = self.home_icon() == "discord" && self.themes.active.as_deref() == Some(crate::extras::themes::NIGHT_CHAT)
-            && !self.themes.user_root.join(DISCORD).join(imp::LOGO).is_file();
-        if self.themes.import_looked || self.themes.import.is_some() || (self.themes.active.as_deref() != Some(DISCORD) && !logo) { return; }
+        if self.themes.import_looked || self.themes.import.is_some() || self.themes.active.as_deref() != Some(DISCORD) { return; }
         self.themes.import_looked = true;
         if self.repos.sample || self.shot.is_some() { return; }
         self.start_discord_import(false, now);
@@ -111,14 +108,14 @@ impl App {
     /// WebCord's home-icon choice.
     fn home_icon(&self) -> &str { self.settings[THEME_SETTINGS][crate::extras::themes::NIGHT_CHAT]["home_icon"].as_str().unwrap_or("chat") }
 
-    /// The logo WebCord's home icon draws, when WebCord is in use, a logo is chosen and it is there: the Webex logo from the
-    /// app's files (`assets/cisco`), the Discord logo from the Discord theme's imported files. Otherwise the chat bubble.
+    /// The server bar's home icon: the Discord theme always shows the Discord logo (from its imported files); WebCord shows
+    /// the Webex logo when chosen (the app's files, `assets/cisco`). Otherwise the chat bubble. WebCord is not Discord, so it
+    /// never offers the Discord logo (an older "discord" choice shows the chat bubble).
     fn home_logo(&self) -> Option<Vec<u8>> {
         use crate::extras::themes::{import_discord, DISCORD, NIGHT_CHAT};
-        if self.themes.active.as_deref() != Some(NIGHT_CHAT) { return None; }
-        let svg = match self.home_icon() {
-            "webex" => crate::assets::cisco_assets::get("icons/webex_log_24.svg")?.to_vec(),
-            "discord" => std::fs::read(self.themes.user_root.join(DISCORD).join(import_discord::LOGO)).ok()?,
+        let svg = match self.themes.active.as_deref() {
+            Some(DISCORD) => std::fs::read(self.themes.user_root.join(DISCORD).join(import_discord::LOGO)).ok()?,
+            Some(NIGHT_CHAT) if self.home_icon() == "webex" => crate::assets::cisco_assets::get("icons/webex_log_24.svg")?.to_vec(),
             _ => return None,
         };
         crate::icons::check_svg(&svg).is_ok().then_some(svg)
@@ -286,7 +283,6 @@ impl App {
             Some(Do::HomeIcon(v)) => {
                 if !self.settings[THEME_SETTINGS].is_object() { self.settings[THEME_SETTINGS] = json!({}); }
                 self.settings[THEME_SETTINGS][crate::extras::themes::NIGHT_CHAT]["home_icon"] = json!(v);
-                if v == "discord" { self.themes.import_looked = false; } // fetch the logo if it isn't there
                 self.themes.gen += 1;
                 system::save_settings(&self.cfg, &self.settings);
             }
