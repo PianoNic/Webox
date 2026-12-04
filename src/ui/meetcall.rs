@@ -140,18 +140,18 @@ impl App {
         let mut body = |ui: &mut egui::Ui| {
             let lab = |ui: &mut egui::Ui, s: &str| { ui.label(RichText::new(s).size(13.0).color(t.text2)); };
             lab(ui, tr("Topic"));
-            ui.add(egui::TextEdit::singleline(&mut f.title).hint_text(tr("Topic")).desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::singleline(&mut f.title).margin(menu::footer_dialog::input_margin()).hint_text(tr("Topic")).desired_width(f32::INFINITY));
             ui.add_space(8.0);
             lab(ui, tr("Date and time"));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut f.date).hint_text(tr("From date")).desired_width(110.0)).on_hover_text(tr("From date"));
-                ui.add(egui::TextEdit::singleline(&mut f.start).hint_text(tr("Start time")).desired_width(60.0)).on_hover_text(tr("Start time"));
+                ui.add(egui::TextEdit::singleline(&mut f.date).margin(menu::footer_dialog::input_margin()).hint_text(tr("From date")).desired_width(110.0)).on_hover_text(tr("From date"));
+                ui.add(egui::TextEdit::singleline(&mut f.start).margin(menu::footer_dialog::input_margin()).hint_text(tr("Start time")).desired_width(60.0)).on_hover_text(tr("Start time"));
                 ui.label("-");
-                ui.add(egui::TextEdit::singleline(&mut f.end).hint_text(tr("End time")).desired_width(60.0)).on_hover_text(tr("End time"));
+                ui.add(egui::TextEdit::singleline(&mut f.end).margin(menu::footer_dialog::input_margin()).hint_text(tr("End time")).desired_width(60.0)).on_hover_text(tr("End time"));
             });
             ui.add_space(8.0);
             lab(ui, tr("Invitees"));
-            ui.add(egui::TextEdit::singleline(&mut f.invitees).hint_text(tr("Add by name or email")).desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::singleline(&mut f.invitees).margin(menu::footer_dialog::input_margin()).hint_text(tr("Add by name or email")).desired_width(f32::INFINITY));
             // Suggestions for the last typed name.
             let last = f.invitees.rsplit([',', ';']).next().unwrap_or("").trim().to_lowercase();
             if last.len() >= 2 && !last.contains('@') {
@@ -164,7 +164,7 @@ impl App {
             }
             ui.add_space(8.0);
             lab(ui, tr("Description"));
-            ui.add(egui::TextEdit::multiline(&mut f.agenda).hint_text(tr("Add a meeting agenda")).desired_rows(3).desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::multiline(&mut f.agenda).margin(menu::footer_dialog::input_margin()).hint_text(tr("Add a meeting agenda")).desired_rows(3).desired_width(f32::INFINITY));
             if !f.err.is_empty() { ui.add_space(6.0); ui.label(RichText::new(&f.err).size(13.0).color(t.badge)); }
             if busy { ui.add_space(6.0); ui.label(RichText::new(tr("Loading...")).size(13.0).color(t.text2)); }
         };

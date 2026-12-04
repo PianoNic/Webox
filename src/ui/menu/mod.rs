@@ -322,5 +322,6 @@ mod scroll_tests;
 mod combo_tests;
 
 mod dialog;
+pub(crate) mod footer_dialog;
 #[allow(unused_imports)]
 pub(crate) use dialog::*;

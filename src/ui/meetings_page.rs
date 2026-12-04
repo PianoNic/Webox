@@ -68,7 +68,7 @@ impl App {
         if join { st.join_dialog = Some(String::new()); }
         ui.add_space(6.0);
 
-        ui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+        ui.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
         let rows = self.meeting_rows();
         let nowms = crate::i18n::now_ms();
         let mut menu_req: Option<(String, Rect)> = None;
@@ -204,7 +204,7 @@ impl App {
         let mut st = self.pst(ctx);
         // "Join a meeting".
         if let Some(mut input) = st.join_dialog.clone() {
-            let mut body = |ui: &mut egui::Ui| { ui.add(egui::TextEdit::singleline(&mut input).hint_text(tr("Meeting link, number, or video address")).desired_width(f32::INFINITY)); };
+            let mut body = |ui: &mut egui::Ui| { ui.add(egui::TextEdit::singleline(&mut input).margin(menu::footer_dialog::input_margin()).hint_text(tr("Meeting link, number, or video address")).desired_width(f32::INFINITY)); };
             let r = menu::webex_dialog(ctx, t, "join-meeting", tr("Join a meeting"), tr("Enter a meeting link, meeting number, or video address - or search for a name to join someone's Personal Room."),
                 Some(&mut body), &[menu::Button::secondary("cancel", tr("Cancel")), menu::Button::primary("join", tr("Join"))]);
             match r.as_deref() {

@@ -68,7 +68,7 @@ impl App {
             } else {
                 let mut gui = ui.new_child(egui::UiBuilder::new().max_rect(grid));
                 gui.set_clip_rect(grid);
-                gui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+                gui.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
                 let mut sa = crate::ui::widgets::vscroll().id_salt(("gif-tabbed-scroll", st.query.is_empty())).auto_shrink([false; 2]);
                 if st.sel.is_none() && st.scroll_to_sel { sa = sa.vertical_scroll_offset(0.0); st.scroll_to_sel = false; }
                 let out = sa.show_viewport(&mut gui, |ui, vp| {

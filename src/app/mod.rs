@@ -438,6 +438,9 @@ impl App {
             self.applied = Some(t);
         }
         self.theme_sel = Some(sel);
+        // The scroll bars of the theme package (`"scrollbars": "thin"`), egui's floating bars otherwise.
+        let scroll = if self.themes.active_pkg().is_some_and(|p| p.scroll_thin) { crate::ui::autoscroll::thin_style() } else { egui::style::ScrollStyle::default() };
+        if ctx.style().spacing.scroll != scroll { ctx.style_mut(|s| s.spacing.scroll = scroll); }
         t
     }
 }

@@ -22,7 +22,7 @@ impl App {
         let (plus, _) = self.list_header(ui, t, tr("Teams"), Some(tr("Create team")), None);
         if plus { st.new_team = Some((String::new(), String::new())); st.team_open = None; ctx.data_mut(|d| d.remove::<(Vec<Person>, String)>(new_team_people())); }
         ui.add_space(8.0);
-        ui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+        ui.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
         let mut menu_req: Option<(String, Rect)> = None;
         let (archived, active): (Vec<Team>, Vec<Team>) = self.teams.clone().into_iter().partition(|tm| self.team_archived(&tm.id));
         crate::ui::widgets::vscroll().auto_shrink([false; 2]).show(ui, |ui| {

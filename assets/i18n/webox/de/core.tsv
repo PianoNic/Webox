@@ -375,6 +375,8 @@ not a TrueType or OpenType font	keine TrueType- oder OpenType-Schrift
 an image address must be a fixed https:// URL without credentials or placeholders	eine Bildadresse muss eine feste https://-URL ohne Zugangsdaten oder Platzhalter sein
 not a PNG, JPEG, GIF or WebP picture	kein PNG-, JPEG-, GIF- oder WebP-Bild
 expected a file name or an https:// URL	Dateiname oder https://-URL erwartet
+expected "webex" or "footer"	"webex" oder "footer" erwartet
+expected "webex" or "thin"	"webex" oder "thin" erwartet
 The theme archive is damaged: {{0}}	Das Designarchiv ist beschädigt: {{0}}
 The theme archive has more than {{0}} files	Das Designarchiv enthält mehr als {{0}} Dateien
 The theme archive has an unsafe file name: {{0}}	Das Designarchiv enthält einen unsicheren Dateinamen: {{0}}

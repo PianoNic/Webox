@@ -87,6 +87,10 @@ pub struct Package {
     pub density: Option<crate::ui::theme::density::Density>,
     /// `presence: "dots"`: presence as plain coloured dots with a cut-out (`presence.*` colours) instead of the badges.
     pub presence_dots: bool,
+    /// `dialog: "footer"`: dialogs in the footer look (`dialog.*` values; ui/menu/dialog.rs) instead of Webex's.
+    pub dialog_footer: bool,
+    /// `scrollbars: "thin"`: thin scroll bars without track or arrows (`scroll.thumb`) instead of Webex's.
+    pub scroll_thin: bool,
     /// `"kind": "patch"`: a theme patch (colours and values only), applied over the base theme in the person's patch order.
     pub patch: bool,
 }
@@ -217,7 +221,7 @@ fn manifest(l: &mut L) -> Option<Package> {
         Err(e) => { l.err(MANIFEST, &crate::trq!("line {{0}} column {{1}}", e.line(), e.column()), e.to_string()); return None }
     };
     let Some(o) = v.as_object() else { l.err(MANIFEST, "", crate::trq!("expected an object")); return None };
-    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "sounds", "extends", "density", "presence", "kind", "userAssets"]);
+    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "sounds", "extends", "density", "presence", "dialog", "scrollbars", "kind", "userAssets"]);
     match o.get("schema").and_then(J::as_str) {
         Some(SCHEMA) => {}
         s => l.err(MANIFEST, "schema", crate::trq!("expected \"{{0}}\", found {{1}}", SCHEMA, s.unwrap_or("nothing"))),
@@ -384,6 +388,16 @@ fn manifest(l: &mut L) -> Option<Package> {
         Some(Some("dots")) => true,
         _ => { l.err(MANIFEST, "presence", crate::trq!("expected \"badges\" or \"dots\"")); false }
     };
+    let dialog_footer = match o.get("dialog").map(|v| v.as_str()) {
+        None | Some(Some("webex")) => false,
+        Some(Some("footer")) => true,
+        _ => { l.err(MANIFEST, "dialog", crate::trq!("expected \"webex\" or \"footer\"")); false }
+    };
+    let scroll_thin = match o.get("scrollbars").map(|v| v.as_str()) {
+        None | Some(Some("webex")) => false,
+        Some(Some("thin")) => true,
+        _ => { l.err(MANIFEST, "scrollbars", crate::trq!("expected \"webex\" or \"thin\"")); false }
+    };
     let patch = match o.get("kind").map(|v| v.as_str()) {
         None | Some(Some("theme")) => false,
         Some(Some("patch")) => true,
@@ -391,10 +405,10 @@ fn manifest(l: &mut L) -> Option<Package> {
     };
     if patch {
         // A patch changes colours and values over whatever theme is in use; the rest belongs to a theme.
-        for k in ["layout", "fonts", "icons", "sounds", "extends", "density", "presence", "userAssets"] {
+        for k in ["layout", "fonts", "icons", "sounds", "extends", "density", "presence", "dialog", "scrollbars", "userAssets"] {
             if o.contains_key(k) { l.err(MANIFEST, k, crate::trq!("a theme patch has only tokens, roles and values")) }
         }
     }
     let user_assets = l.user_on.then(|| UserAssets { dir: l.user.clone().unwrap_or_default(), found: l.found, wanted: l.wanted });
-    Some(Package { id, name, version, description: s("description"), authors, layout, user_assets, dark, light, fonts, images, icons, sounds, base, density, presence_dots, patch })
+    Some(Package { id, name, version, description: s("description"), authors, layout, user_assets, dark, light, fonts, images, icons, sounds, base, density, presence_dots, dialog_footer, scroll_thin, patch })
 }

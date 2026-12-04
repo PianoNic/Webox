@@ -241,6 +241,7 @@ fn night_chat_is_a_builtin_package() {
     assert!(all.iter().all(|(p, f)| p.is_some() && f.is_empty()), "built-in packages have no findings: {:?}", all.iter().map(|b| &b.1).collect::<Vec<_>>());
     let p = all.into_iter().find_map(|b| b.0.filter(|p| p.id == NIGHT_CHAT)).unwrap();
     assert_eq!((p.base, p.density, p.presence_dots), (Some(crate::ThemeId::Dark), Some(crate::ui::theme::density::Density::Compact), true));
+    assert!(p.dialog_footer, "WebCord's dialogs use the footer look");
     let m = crate::ui::layout::main::Main::new(crate::ui::layout::load(p.layout.as_deref().unwrap()).unwrap().1);
     assert!(m.chooses(Component::SpaceList, "style", "flat") && m.chooses(Component::Conversation, "composer", "box"));
     assert!(m.chooses(Component::Conversation, "header", "pills"));
@@ -260,12 +261,12 @@ fn night_chat_is_a_builtin_package() {
 #[test]
 fn new_manifest_keys_are_checked() {
     let d = tmp("keys");
-    write_dir(&d, &manifest("dev.example.keys", json!({ "extends": "MomentumNope", "density": "tight", "presence": "rings",
+    write_dir(&d, &manifest("dev.example.keys", json!({ "extends": "MomentumNope", "density": "tight", "presence": "rings", "dialog": "modal", "scrollbars": "fat",
         "dark": { "roles": { "win": "#121214 @ 50%", "nope": "#000000", "card": "#97979F @ 120%" } } })));
     let (p, f) = package::load(&Source::Dir(d));
     assert!(p.is_none());
     let paths: Vec<&str> = f.iter().filter(|f| f.error).map(|f| f.path.as_str()).collect();
-    for want in ["extends", "density", "presence", "dark.roles.nope", "dark.roles.card"] { assert!(paths.contains(&want), "{want} in {paths:?}"); }
+    for want in ["extends", "density", "presence", "dialog", "scrollbars", "dark.roles.nope", "dark.roles.card"] { assert!(paths.contains(&want), "{want} in {paths:?}"); }
     assert_eq!(package::colour("#97979F @ 20%"), Some(crate::alpha(crate::hex(0x97979F), 0.2)));
     assert_eq!(package::colour("#97979F80 @ 20%"), None, "a colour with its own alpha takes no opacity");
 }
@@ -434,4 +435,26 @@ fn theme_sounds_are_checked_and_a_bad_one_keeps_webox_s() {
     let d = tmp("sounds-patch");
     write_dir(&d, &manifest("dev.example.p", json!({ "kind": "patch", "sounds": {} })));
     assert!(package::load(&Source::Dir(d)).1.iter().any(|x| x.error && x.path == "sounds"));
+}
+
+#[test]
+fn both_chat_themes_draw_dialogs_in_the_footer_look_with_their_own_colours() {
+    use crate::ui::theme::values::{set, Value};
+    let all: Vec<_> = builtin().into_iter().filter_map(|b| b.0).collect();
+    let pkg = |id: &str| all.iter().find(|p| p.id == id).unwrap();
+    let colour = |p: &package::Package, name: &str| p.dark.values.iter().find(|v| v.0 == name).map(|v| v.1);
+    for id in [NIGHT_CHAT, DISCORD] {
+        let p = pkg(id);
+        assert!(p.dialog_footer && p.scroll_thin, "{id}");
+        for name in ["dialog.background", "dialog.footer.background", "dialog.backdrop", "dialog.input.background", "dialog.button.primary.background", "dialog.button.danger.background", "scroll.thumb", "mention_popup.background"] {
+            let v = colour(p, name).unwrap_or_else(|| panic!("{id}: {name}"));
+            assert!(set(name, v), "{id}: {name} is a known colour value");
+        }
+    }
+    // Discord's modal palette; WebCord keeps its own greys.
+    assert_eq!(colour(pkg(DISCORD), "dialog.background"), Some(Value::Color(crate::hex(0x313338))));
+    assert_eq!(colour(pkg(DISCORD), "dialog.footer.background"), Some(Value::Color(crate::hex(0x2B2D31))));
+    assert_eq!(colour(pkg(DISCORD), "dialog.button.danger.background"), Some(Value::Color(crate::hex(0xDA373C))));
+    assert_ne!(colour(pkg(NIGHT_CHAT), "dialog.background"), colour(pkg(DISCORD), "dialog.background"));
+    crate::ui::theme::values::reset();
 }
