@@ -41,11 +41,11 @@ impl App {
         let editing = matches!(self.compose, Compose::Edit { .. }) && !space.closed && !space.announcement;
         let composer_h = if space.closed || space.announcement { super::closed::CLOSED_BAR_H } else if editing { self.composer_idle_height() } else { self.composer_height(ui.ctx()) }; // grows with text rows / chips
         if space.closed && self.conv_tab == ConvTab::Profile { self.conv_tab = ConvTab::Messages; }
-        // A layout's profile panel beside a 1:1 conversation (`profile_panel: side`, WebCord): full height below the header;
+        // A layout's profile panel beside a 1:1 conversation (`profile_panel: side`, WebCord): a card floating below the header;
         // the rest of the conversation narrows to its left, in a child whose box and clip end at the panel.
         if let Some(pr) = self.profile_panel_rect(&space, full, banner.bottom()) {
             self.profile_panel(ui, t, &space, person.as_ref(), pr, now);
-            let rest = Rect::from_min_max(full.min, pos2(pr.left(), full.bottom()));
+            let rest = Rect::from_min_max(full.min, pos2(pr.left() - super::profile_panel::GAP, full.bottom()));
             let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rest).layout(*ui.layout()));
             c.set_clip_rect(rest.intersect(ui.clip_rect()));
             self.conversation_rest(&mut c, t, &space, person.as_ref(), &id, banner, pin_rect, composer_h, editing, now);

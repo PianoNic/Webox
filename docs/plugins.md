@@ -1451,10 +1451,12 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   address, at the caret), `compact` (exactly over the message box, colours `mention_popup.*`: a small header per section,
   40 pt rows with a 24 pt avatar and its presence dot, the name at the left and the e-mail address muted at the right, the
   selected row a rounded fill; the all-mention comes after the people of the space, behind a thin line, and reads
-  `@everyone` with "Notify everyone in this space"; typing `@every` or `@all` finds it, and it is sent as Webex's @all). `profile_panel`: `none`, `side` (in a 1:1 conversation that is not closed, a
-  340 pt panel at the right, full height below the header, while `ui.profile_panel` is on; `panel.toggle` with `profile`
+  `@everyone` with "Notify everyone in this space"; typing `@every` or `@all` finds it, and it is sent as Webex's @all).
+  `profile_panel`: `none`, `side` (in a 1:1 conversation that is not closed, a 340 pt card floating at the right (corner
+  radius 8, a 1 pt border and a soft shadow, 8 pt from the window's edge, the header, the bottom and the messages), while
+  `ui.profile_panel` is on; `panel.toggle` with `profile`
   opens and closes it, and it stays open across conversations and restarts. The messages and composer narrow beside it; a
-  conversation narrower than 740 pt does not show it. From the top: a 120 pt banner (the person's cover, else a colour from
+  conversation narrower than 756 pt does not show it. From the top: a 120 pt banner (the person's cover, else a colour from
   their picture's average colour), round "More" (Show full profile, Copy email) and "Call" buttons on it, the 80 pt picture
   overlapping the banner with its presence dot, the name, e-mail and status line, a card with the directory details Webex
   gives (job title, department, member since; each left out when Webex has none) and a full-width "Show full profile"

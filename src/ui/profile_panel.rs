@@ -1,5 +1,6 @@
 //! The profile panel beside a 1:1 conversation (`conversation` variant `profile_panel: side`, WebCord): opened and closed
-//! with `panel.toggle` `profile` (the header's person button), kept open across conversations and restarts.
+//! with `panel.toggle` `profile` (the header's person button), kept open across conversations and restarts. It floats: a
+//! rounded card with a 1 pt border and a soft shadow, 8 pt from the window's edge, the header, the bottom and the messages.
 //!
 //! From the top: a banner (the person's cover, else a colour from their picture), round "Call" and "…" buttons on it, the
 //! large picture overlapping the banner with its presence dot, the name, e-mail and status line, a card with the directory
@@ -16,6 +17,9 @@ const AVATAR: f32 = 80.0;
 /// The ring of the panel's colour around the picture.
 const RING: f32 = 6.0;
 const PAD: f32 = 16.0;
+/// The card's corner radius, and its distance to the window's edge, the header, the bottom and the messages.
+const RADIUS: f32 = 8.0;
+pub(crate) const GAP: f32 = 8.0;
 /// The messages keep at least this much beside the panel; a narrower conversation does not show it.
 const MIN_REST: f32 = 400.0;
 const MENU: &str = "profile-panel-more";
@@ -43,8 +47,9 @@ impl App {
     /// conversation is a 1:1 that is not closed, the panel is open and the conversation is wide enough. None otherwise.
     pub(crate) fn profile_panel_rect(&self, space: &Space, full: Rect, top: f32) -> Option<Rect> {
         let side = self.layout.variant(crate::ui::layout::Component::Conversation, "profile_panel") == "side";
-        if !side || !space.direct || space.closed || !self.profile_panel_open() || full.width() < W + MIN_REST { return None }
-        Some(Rect::from_min_max(pos2(full.right() - W, top), full.max))
+        if !side || !space.direct || space.closed || !self.profile_panel_open() || full.width() < W + 2.0 * GAP + MIN_REST { return None }
+        // A floating card: GAP from the right edge, the header and the bottom (the caller leaves GAP to its left too).
+        Some(Rect::from_min_max(pos2(full.right() - GAP - W, top + GAP), pos2(full.right() - GAP, full.bottom() - GAP)))
     }
 
     /// The banner colour for a person without a cover: from their picture, else the initials' background.
@@ -68,21 +73,25 @@ impl App {
     /// Draws the panel in `r` for the 1:1 conversation `space` with `person`.
     pub(crate) fn profile_panel(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, r: Rect, now: f64) {
         let ctx = ui.ctx().clone();
-        let p = ui.painter_at(r);
         let bg = t.c(C::ProfilePanel);
-        p.rect_filled(r, 0.0, bg);
-        p.vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0_f32, t.sep));
+        // The card: rounded on all corners, a soft shadow and a 1 pt border, set off from the conversation behind it.
+        ui.painter().add(egui::Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_black_alpha(if t.light { 24 } else { 70 }) }.as_shape(r, RADIUS));
+        ui.painter().rect_filled(r, RADIUS, bg);
+        let p = ui.painter_at(r);
+        let border = |p: &egui::Painter| { p.rect_stroke(r, RADIUS, Stroke::new(1.0_f32, t.sep), egui::StrokeKind::Inside); };
         let _ = ui.interact(r, ui.id().with("profile-panel"), Sense::click()); // clicks on the panel stay in it
         let Some(person) = person else {
             p.text(pos2(r.center().x, r.top() + 40.0), egui::Align2::CENTER_CENTER, tr("No profile information available"), F::Body.font(), t.text2);
+            border(&p);
             return;
         };
         let person = self.live_person(person);
         // The banner: the cover cropped to fill, else the picture's colour.
+        let top = egui::CornerRadius { nw: RADIUS as u8, ne: RADIUS as u8, sw: 0, se: 0 };
         let banner = Rect::from_min_size(r.min, Vec2::new(r.width(), BANNER));
         match self.cover_for(&ctx, &person.id, &person.email) {
-            Some((tex, size)) => { egui::Image::from_texture(egui::load::SizedTexture::new(tex, banner.size())).uv(fill_uv(size, banner)).paint_at(ui, banner); }
-            None => { let c = self.banner_color(&ctx, t, &person); p.rect_filled(banner, 0.0, c); }
+            Some((tex, size)) => { egui::Image::from_texture(egui::load::SizedTexture::new(tex, banner.size())).uv(fill_uv(size, banner)).corner_radius(top).paint_at(ui, banner); }
+            None => { let c = self.banner_color(&ctx, t, &person); p.rect_filled(banner, top, c); }
         }
         // Round buttons at the banner's top right, right to left: "…" (the person's menu), then the call.
         let me = person.id == self.me.id || (!person.email.is_empty() && person.email.eq_ignore_ascii_case(&self.me.email));
@@ -155,6 +164,7 @@ impl App {
         p.text(button.center(), egui::Align2::CENTER_CENTER, tr("Show full profile"), F::Body.semibold(), t.text1);
         if bresp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
         if bresp.clicked() { Self::contact_card_open(&ctx, &person); }
+        border(&p);
     }
 }
 
