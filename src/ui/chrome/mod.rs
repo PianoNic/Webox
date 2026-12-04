@@ -216,9 +216,21 @@ fn header_chip_fill(ui: &egui::Ui, t: &Th, resp: &egui::Response, rect: Rect, fo
 pub(crate) fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 
 impl App {
-    /// The profile picture for a person known by id and/or email (the keys the cloud thread files them under).
+    /// The profile picture for a person known by id and/or email (the keys the cloud thread files them under). Without one,
+    /// the active theme's default avatar for the person (`avatarFallback`, e.g. Discord's), else `None` (initials).
     pub(crate) fn photo_for(&mut self, ctx: &egui::Context, id: &str, email: &str) -> Option<egui::TextureId> {
-        [id, email].into_iter().filter(|k| !k.is_empty()).find_map(|k| self.photo(ctx, k))
+        [id, email].into_iter().filter(|k| !k.is_empty()).find_map(|k| self.photo(ctx, k)).or_else(|| self.default_avatar(ctx, id, email))
+    }
+
+    /// The active theme's default avatar for a person without a picture, picked by their person id (looked up by email when
+    /// only that is known; the email itself when the person is unknown).
+    pub(crate) fn default_avatar(&mut self, ctx: &egui::Context, id: &str, email: &str) -> Option<egui::TextureId> {
+        let pkg = self.themes.active_pkg()?;
+        let set = pkg.avatar_fallback.as_ref()?;
+        let key = if !id.is_empty() { id.to_string() } else if email.is_empty() { return None } else {
+            [&self.me].into_iter().chain(&self.people).find(|p| p.email.eq_ignore_ascii_case(email) && !p.id.is_empty()).map_or_else(|| email.to_string(), |p| p.id.clone())
+        };
+        self.photos.fallback.get(ctx, set, &key)
     }
 
     /// The other person of a direct space: from the people list by name, else from the space's participants.
@@ -261,7 +273,7 @@ impl App {
             // right / below the centre; avatar centre 28 pt from the window's left edge.
             let ar = hl.avatar;
             let mut ac = ui.new_child(egui::UiBuilder::new().max_rect(ar));
-            let photo = [self.me.email.clone(), self.me.id.clone()].iter().find_map(|k| self.photo(ctx, k));
+            let photo = { let (id, email) = (self.me.id.clone(), self.me.email.clone()); self.photo_for(ctx, &id, &email) };
             // The badge's 1.2 pt ring is cut out of the photo (the header shows through), the dot drawn on the device-pixel grid.
             super::widgets::avatar_photo_with(&mut ac, &mut self.icons, t, &me, 32.0, false, None, Some(&st), photo, super::widgets::BadgeGeom::HEADER);
             // "Set a status": a pill button (hover #1C1C1C / pressed #121212 = appHeader-buttonStatus, dark theme): 28 high,
@@ -303,7 +315,7 @@ impl App {
                 ui.painter().rect_stroke(sr, 14.0, Stroke::new(1.0_f32, t.at(tok!("appHeader-searchBar-outline-active"))), egui::StrokeKind::Inside);
                 self.icons.paint(ui, "search-regular", Rect::from_center_size(sr.left_center() + Vec2::new(24.0, 0.0), Vec2::splat(16.0)), t.at(tok!("globalHeader-textfield-searchIcon")));
                 // The shortcut hint only while the field has its full width (a zoomed UI below the minimum window shrinks it).
-                let hint = if sr.width() >= header_layout::SEARCH_W { ui.painter().text(sr.right_center() - Vec2::new(11.0, 0.0), egui::Align2::RIGHT_CENTER, crate::shortcuts::native_hint(&tr("Ctrl+F")), F::Body.font(), t.text2).width() + 19.0 } else { 12.0 };
+                let hint = if sr.width() >= header_layout::SEARCH_W { ui.painter().text(sr.right_center() - Vec2::new(11.0, 0.0), egui::Align2::RIGHT_CENTER, crate::shortcuts::native_hint(tr("Ctrl+F")), F::Body.font(), t.text2).width() + 19.0 } else { 12.0 };
                 // The pill is a button; a click / Ctrl+F puts the search field in its place (ui/global_search.rs).
                 fit_text(ui.painter(), sr.left() + 40.0, cy, tr("Search, meet, and call"), F::BodyLarge.font(), t.text2, sr.width() - 40.0 - hint);
                 let sresp = ui.interact(sr, egui::Id::new("search-pill"), Sense::click());

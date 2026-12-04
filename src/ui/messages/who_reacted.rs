@@ -72,18 +72,20 @@ impl App {
         let ctx = ui.ctx().clone();
         let sq = cur_seq(&ctx);
         let step = l.size * (1.0 - OVERLAP);
-        let parts: &[Person] = self.selected.as_deref().and_then(|id| self.spaces.iter().find(|s| s.id == id)).map_or(&[], |s| &s.participants);
         let mut ax = x + GAP;
         let mut hovered = None;
         for (k, &i) in l.av.shown().iter().enumerate() {
             let u = &r.users[i as usize];
             let rect = Rect::from_min_size(pos2(ax, cy - l.size / 2.0), Vec2::splat(l.size));
-            let p = known(&self.me, &self.people, parts, u);
-            let email = p.map(|p| p.email.as_str()).filter(|e| !e.is_empty()).unwrap_or(&u.email);
-            let name = p.map(|p| p.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(&u.name);
-            let ph = [u.id.as_str(), email].into_iter().filter(|k| !k.is_empty()).find_map(|k| self.photos.texture(&ctx, k));
+            let (email, name) = {
+                let parts: &[Person] = self.selected.as_deref().and_then(|id| self.spaces.iter().find(|s| s.id == id)).map_or(&[], |s| &s.participants);
+                let p = known(&self.me, &self.people, parts, u);
+                (p.map(|p| p.email.as_str()).filter(|e| !e.is_empty()).unwrap_or(&u.email).to_string(),
+                 p.map(|p| p.name.as_str()).filter(|n| !n.is_empty()).unwrap_or(&u.name).to_string())
+            };
+            let ph = self.photo_for(&ctx, &u.id, &email);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-            avatar_photo(&mut child, &mut self.icons, t, name, l.size, false, None, None, ph);
+            avatar_photo(&mut child, &mut self.icons, t, &name, l.size, false, None, None, ph);
             // A ring in the card colour keeps overlapping avatars apart.
             if k > 0 { ui.painter().circle_stroke(rect.center(), l.size / 2.0 + 0.5, Stroke::new(1.5_f32, t.card)); }
             let resp = ui.interact(rect, Id::new(("react-av", &m.id, &r.name, ri, k, sq)), Sense::hover());

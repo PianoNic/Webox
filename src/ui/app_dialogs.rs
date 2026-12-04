@@ -164,7 +164,7 @@ impl App {
     /// implemented, so there is no Save button.
     fn edit_profile_dialog(&mut self, ctx: &egui::Context, t: &Th) {
         if !menu::menu_is_open(ctx, EDIT_PROFILE) { return; }
-        let photo = [self.me.email.clone(), self.me.id.clone()].iter().find_map(|k| self.photo(ctx, k));
+        let photo = { let (id, email) = (self.me.id.clone(), self.me.email.clone()); self.photo_for(ctx, &id, &email) };
         let (name, email) = (self.me.name.clone(), self.me.email.clone());
         let icons = &mut self.icons;
         let mut body = |ui: &mut egui::Ui| {

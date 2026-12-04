@@ -97,7 +97,7 @@ impl App {
         let side = if avatar.center().y > ctx.screen_rect().center().y { Side::Above } else { Side::Below };
         let dnd_on = self.me.status == "DoNotDisturb";
         let cs = self.custom_status(ctx);
-        let photo = [self.me.email.clone(), self.me.id.clone()].iter().find_map(|k| self.photo(ctx, k));
+        let photo = { let (id, email) = (self.me.id.clone(), self.me.email.clone()); self.photo_for(ctx, &id, &email) };
         // The avatar menu: header card (cover, big avatar, name, e-mail), "Availability" / <presence> with chevron, "Status"
         // (opens the status dialog), "Edit profile", separator, "Settings", "Help" with chevron, separator, "Sign out",
         // "Exit %1" (%1 = this app's name). No icons. Menu width 318. Availability holds the presence entries, Help the

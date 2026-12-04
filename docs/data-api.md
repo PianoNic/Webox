@@ -1023,8 +1023,9 @@ accent is the theme's own indigo (not the reference's brand colour).
 | `role.text2` | `#96979E` | |
 | `role.accent` | `#6E7BF2` | the theme's own indigo |
 | `presence.online` | `#45A366` | |
-| `presence.idle` | `#FFC04E` | away / inactive, crescent cut |
+| `presence.idle` | `#FFC04E` | away / quiet hours / out of office, crescent cut |
 | `presence.dnd` | `#DA3E44` | bar cut |
+| `presence.offline` | `#84858D` | inactive / offline, hollow centre |
 | `presence.call` | `#45A366` with a headset glyph | call / meeting / presenting |
 | `list.row.hover` / `selected` | `#FFFFFF0F` / `#FFFFFF1A` | |
 | `divider` | `#FFFFFF14` | |

@@ -14,6 +14,14 @@
   "dialog": "footer",
   "scrollbars": "thin",
   "userAssets": true,
+  "avatarFallback": [
+    "user:avatars/0.png",
+    "user:avatars/1.png",
+    "user:avatars/2.png",
+    "user:avatars/3.png",
+    "user:avatars/4.png",
+    "user:avatars/5.png"
+  ],
   "tokens": {
     "mainList-indicator": "#5865F2",
     "button-hyperlink-text": "#4D96EE",
