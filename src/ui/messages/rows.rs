@@ -343,7 +343,7 @@ impl App {
                 (mk(&who, &name_font), mk(&header_time(&m.date, &m.time, &today_s, &yest_s), &meta_font), m.edited.then(|| mk(tr("Edited"), &meta_font)))
             });
             let p = ui.painter().clone();
-            if in_thread && indent > 0.0 || in_thread && head && indent > 0.0 {
+            if in_thread && indent > 0.0 {
                 p.rect_filled(Rect::from_min_max(pos2(origin.x + GRID_X + REPLY_LEFT, row.top() + 4.0), pos2(origin.x + GRID_X + REPLY_LEFT + REPLY_BAR, row.bottom())), 0.0, c.bar);
             }
             // Multi-selection (checked) wins over hovered.

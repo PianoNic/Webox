@@ -4,11 +4,9 @@ use crate::*;
 pub(crate) fn initials(name: &str, space: bool) -> String {
     let mut it = name.split_whitespace().filter_map(|w| w.chars().find(|c| c.is_alphanumeric()));
     let first = it.next();
-    let s: String = if space { first.into_iter().collect() } else { first.into_iter().chain(it.last()).collect() };
+    let s: String = if space { first.into_iter().collect() } else { first.into_iter().chain(it.next_back()).collect() };
     if s.is_empty() { "#".into() } else { s.to_uppercase() }
 }
-
-/// Round avatar with initials and, for people, the presence badge.
 
 /// A round photo (texture from `App::photo(..)`) filling the circle, with an antialiased edge (`fill_convex_aa`).
 fn circle_photo(p: &egui::Painter, c: egui::Pos2, radius: f32, tex: egui::TextureId) {
@@ -46,12 +44,12 @@ pub(crate) fn fill_convex_aa(p: &egui::Painter, pts: &[egui::Pos2], tex: egui::T
     // Per perimeter point: `rings` points from the centre outwards (the last one half a pixel inside the edge), then the
     // transparent one half a pixel outside it.
     let stride = rings + 1;
-    for i in 0..n {
+    for (i, &vi) in v.iter().enumerate() {
         let nv = edge_n((i + n - 1) % n) + edge_n(i);
         let nv = if nv.length_sq() > 1e-6 { nv.normalized() * (2.0 / nv.length()).min(2.0) } else { edge_n(i) }; // miter, capped
-        let inner = v[i] - nv * half;
+        let inner = vi - nv * half;
         for k in 1..=rings { vert(&mut m, c + (inner - c) * (k as f32 / rings as f32), false); }
-        vert(&mut m, v[i] + nv * half, true);
+        vert(&mut m, vi + nv * half, true);
     }
     let idx = |i: usize, k: u32| 1 + i as u32 * stride + k; // k = 0..rings-1 fill rings, k = rings: outer
     for i in 0..n {
