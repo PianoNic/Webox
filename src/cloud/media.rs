@@ -662,6 +662,11 @@ impl Media {
             };
             if role == Role::Audio { head = sdp::session_lines(&sdp); }
             let s = sdp::line_section(&sdp, Some(&mid.to_string()), role.media().1);
+            // live tests: the video lines offered DTLS passive (the server becomes the DTLS client), to compare (test builds only)
+            #[cfg(test)]
+            let s = if role != Role::Audio && std::env::var("WEBOX_TEST_VIDEO_SETUP").as_deref() == Ok("passive") {
+                s.into_iter().map(|l| if l.starts_with("a=setup:") { "a=setup:passive".to_string() } else { l }).collect()
+            } else { s };
             sections.push(if role == Role::SlidesAudio { directed(&s, "inactive") } else { s });
         }
         Ok(sdp::compose(&head, &sections))
