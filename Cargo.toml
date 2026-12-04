@@ -22,6 +22,8 @@ eframe = "0.31"
 serde_json = "1"
 # webrtc-rs log lines (DTLS handshakes) into the call log (cloud/webrtc_log.rs); already in the tree through webrtc
 log = "0.4"
+# a media line's DTLS certificate made by us, so a restarted line keeps its fingerprint (cloud/media.rs); already in the tree through webrtc
+rcgen = { version = "0.13", default-features = false }
 ureq = { version = "2", features = ["json"] }
 # Plugin repositories (src/extras/plugin_repo/): URL joins for index-relative binaries, semver version compare. Both already in the tree (ureq, cargo metadata).
 url = "2"

@@ -451,6 +451,8 @@ struct Active {
     keep_alive: Option<KeepAlive>, keep_alive_at: Option<Instant>,
     /// The last per-connection report in the call log (`Session::media_report_tick`).
     report_at: Option<Instant>,
+    /// Lines restarted after a DTLS stall in this call (`Session::media_report_tick`).
+    line_restarts: u32,
 }
 
 impl Active {
@@ -459,7 +461,7 @@ impl Active {
             media: None, roap_seq: 0, roap_done: false, roap_applied: 0, media_warned: false, view: None, seq: 0, read_at: None, stale: false, stats_at: None,
             locus: Value::Null, joined_at: None, media_up_at: None, offer_at: None, share: None,
             remote_share: None, remote_since: None, rx_warned: false, mute_info: None, space: None, roster_sent: None,
-            video: Default::default(), gone_since: None, fresh_at: None, media_down_at: None, was_up: false, recovery: Recovery::default(), reconnecting: false, roap_error: String::new(), keep_alive: None, keep_alive_at: None, report_at: None }
+            video: Default::default(), gone_since: None, fresh_at: None, media_down_at: None, was_up: false, recovery: Recovery::default(), reconnecting: false, roap_error: String::new(), keep_alive: None, keep_alive_at: None, report_at: None, line_restarts: 0 }
     }
 }
 
@@ -487,6 +489,8 @@ pub const RTP_TIMEOUT: Duration = Duration::from_secs(8);
 pub const MEDIA_RECONNECT_MAX: u32 = 5;
 /// How often the media connections are described in the call log during a call.
 pub const MEDIA_REPORT: Duration = Duration::from_secs(10);
+/// Lines restarted after a DTLS stall in one call before the whole media is rebuilt instead.
+pub const LINE_RESTARTS_MAX: u32 = 4;
 /// The same in the first 20 s of a media leg (where the server decides to keep or release it).
 pub const MEDIA_REPORT_EARLY: Duration = Duration::from_secs(2);
 pub const MEDIA_RECONNECT_AFTER: Duration = Duration::from_secs(10);

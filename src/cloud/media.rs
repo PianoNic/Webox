@@ -91,7 +91,17 @@ pub struct Media {
     slides_audio: SlidesAudio,
     /// When the connections were made.
     t0: Instant,
+    /// What a line's new connection needs (`restart_line`).
+    sh: Shared,
+    turn: Option<Turn>,
+    net: Net,
+    /// The microphone's track: the send loop writes into whichever connection's track is here (`restart_line` swaps it).
+    mic: Arc<std::sync::Mutex<Option<Arc<TrackLocalStaticSample>>>>,
 }
+
+/// What a line's new connection keeps from the old one, so the description the server has stays valid: the ICE
+/// credentials and the DTLS certificate (the fingerprint).
+struct Reuse { ufrag: String, pwd: String, cert: webrtc::peer_connection::certificate::RTCCertificate }
 
 /// The m-lines of the offer, in the official client's order.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,6 +167,8 @@ struct Line {
     dtls: Arc<super::ice_socket::DtlsCount>,
     /// When ICE last became connected (None while it isn't): `stalled_line`.
     ice_up: Arc<std::sync::Mutex<Option<Instant>>>,
+    /// Its DTLS certificate (a restart keeps it: `restart_stalled`).
+    cert: webrtc::peer_connection::certificate::RTCCertificate,
 }
 
 /// A line whose ICE is connected this long without its DTLS handshake done is stalled (`Media::stalled_line`). Lines that
@@ -509,33 +521,32 @@ impl Media {
     fn with_slides_audio(io: Arc<Io>, turn: Option<Turn>, net: Net, slides_audio: SlidesAudio) -> Result<Media, String> {
         use super::media_stats::{SHARE, VIDEO};
         super::webrtc_log::install();
-        let rt =tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("webox-media").build().map_err(|e| e.to_string())?;
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("webox-media").build().map_err(|e| e.to_string())?;
         let n = || Arc::new(AtomicU64::new(0));
         let sh = Shared { io: io.clone(), stop: Arc::new(AtomicBool::new(false)), rx_packets: n(), live: Arc::new(super::media_stats::Live::default()) };
         let (rx_video, rx_main, decoded_share, decoded_main) = (n(), n(), n(), n());
+        let video_rx = |role: Role| match role {
+            Role::Video => Some(VideoRx { slot: &super::video_rx::MAIN, what: "video", rx: rx_main.clone(), decoded: decoded_main.clone(), live: sh.live.clone(), kind: VIDEO }),
+            Role::Slides => Some(VideoRx { slot: &super::share_rx::SHARE, what: "share", rx: rx_video.clone(), decoded: decoded_share.clone(), live: sh.live.clone(), kind: SHARE }),
+            _ => None,
+        };
         let mut lines = vec![];
         for role in LAYOUT {
-            let video = match role {
-                Role::Audio => None,
-                Role::SlidesAudio if slides_audio != SlidesAudio::Connected => continue,
-                Role::SlidesAudio => None,
-                Role::Video => Some(VideoRx { slot: &super::video_rx::MAIN, what: "video", rx: rx_main.clone(), decoded: decoded_main.clone(), live: sh.live.clone(), kind: VIDEO }),
-                Role::Slides => Some(VideoRx { slot: &super::share_rx::SHARE, what: "share", rx: rx_video.clone(), decoded: decoded_share.clone(), live: sh.live.clone(), kind: SHARE }),
-            };
-            match rt.block_on(Self::connect(role, video, sh.clone(), turn.clone(), net)) {
+            if role == Role::SlidesAudio && slides_audio != SlidesAudio::Connected { continue; }
+            match rt.block_on(Self::connect(role, video_rx(role), sh.clone(), turn.clone(), net, None)) {
                 Ok(l) => lines.push(l),
                 Err(e) if role == Role::Audio => return Err(e),
                 Err(e) => dbg_conn(&format!("call: {}: no connection ({e}), the line is refused", role.name())),
             }
         }
-        let me = Media { rt, lines, muted: Arc::new(AtomicBool::new(false)), rx_packets: sh.rx_packets, tx_frames: n(), stop: sh.stop, v6: matches!(net, Net::Route(Some(IpAddr::V6(_)))),
-            rx_video, rx_main, decoded_share, decoded_main, live: sh.live, slides_audio, t0: Instant::now() };
+        let me = Media { rt, lines, muted: Arc::new(AtomicBool::new(false)), rx_packets: sh.rx_packets.clone(), tx_frames: n(), stop: sh.stop.clone(), v6: matches!(net, Net::Route(Some(IpAddr::V6(_)))),
+            rx_video, rx_main, decoded_share, decoded_main, live: sh.live.clone(), slides_audio, t0: Instant::now(), sh, turn, net, mic: Default::default() };
         me.start_sender(io)?;
         Ok(me)
     }
 
     /// The connection of one line, with its transceiver (the audio line's comes with the microphone, `start_sender`).
-    async fn connect(role: Role, video: Option<VideoRx>, sh: Shared, turn: Option<Turn>, net: Net) -> Result<Line, String> {
+    async fn connect(role: Role, video: Option<VideoRx>, sh: Shared, turn: Option<Turn>, net: Net, reuse: Option<Reuse>) -> Result<Line, String> {
         let mut m = MediaEngine::default();
         if video.is_some() {
             m.register_codec(RTCRtpCodecParameters { capability: h264_cap(), payload_type: SLIDES_PT, ..Default::default() }, RTPCodecType::Video).map_err(|e| e.to_string())?;
@@ -544,9 +555,19 @@ impl Media {
         }
         let registry = register_default_interceptors(Registry::new(), &mut m).map_err(|e| e.to_string())?;
         let dtls = Arc::new(super::ice_socket::DtlsCount::new(role.name()));
-        let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(settings(net, dtls.clone())?).build();
+        let mut se = settings(net, dtls.clone())?;
+        // the certificate is made here (webrtc-rs would make an equal one but not hand it out): a restarted line keeps it
+        let cert = match reuse {
+            Some(r) => { se.set_ice_credentials(r.ufrag, r.pwd); r.cert }
+            None => {
+                let kp = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(|e| e.to_string())?;
+                webrtc::peer_connection::certificate::RTCCertificate::from_key_pair(kp).map_err(|e| e.to_string())?
+            }
+        };
+        let certificates = vec![cert.clone()];
+        let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(se).build();
         let ice_servers = turn.filter(|t| !t.url.is_empty()).map(|t| vec![RTCIceServer { urls: vec![t.url], username: t.username, credential: t.password, ..Default::default() }]).unwrap_or_default();
-        let pc = Arc::new(api.new_peer_connection(RTCConfiguration { ice_servers, ..Default::default() }).await.map_err(|e| e.to_string())?);
+        let pc = Arc::new(api.new_peer_connection(RTCConfiguration { ice_servers, certificates, ..Default::default() }).await.map_err(|e| e.to_string())?);
         let (state, keyframe) = (Arc::new(AtomicU8::new(0)), Arc::new(AtomicBool::new(false)));
         let (s2, k2, t0, name) = (state.clone(), keyframe.clone(), Instant::now(), role.name());
         // Disconnected is a gap in the checks that may recover; ICE reports Failed when it doesn't
@@ -605,7 +626,7 @@ impl Media {
             }
             _ => None,
         };
-        Ok(Line { role, pc, state, answered: AtomicBool::new(false), tx, remote: Default::default(), rtcp_in, dtls, ice_up })
+        Ok(Line { role, pc, state, answered: AtomicBool::new(false), tx, remote: Default::default(), rtcp_in, dtls, ice_up, cert })
     }
 
     fn line(&self, role: Role) -> Option<&Line> { self.lines.iter().find(|l| l.role == role) }
@@ -613,16 +634,9 @@ impl Media {
 
     /// Adds the microphone track and the 20 ms Opus send loop (runs from the start; packets flow once DTLS is up).
     fn start_sender(&self, io: Arc<Io>) -> Result<(), String> {
-        let (pc, rc) = self.line(Role::Audio).map(|l| (l.pc.clone(), l.rtcp_in.clone())).ok_or("no audio connection")?;
-        let (muted, tx, stop, live) = (self.muted.clone(), self.tx_frames.clone(), self.stop.clone(), self.live.clone());
+        self.mic_track()?;
+        let (muted, tx, stop, mic) = (self.muted.clone(), self.tx_frames.clone(), self.stop.clone(), self.mic.clone());
         self.rt.block_on(async move {
-            let track = Arc::new(TrackLocalStaticSample::new(opus_cap(), "audio".to_owned(), "webox".to_owned()));
-            let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
-            // RTCP: the far end's receiver reports feed the call statistics
-            tokio::spawn(async move {
-                let own = sender.get_parameters().await.encodings.first().map(|e| e.ssrc);
-                while let Ok((pkts, _)) = sender.read_rtcp().await { rc.fetch_add(1, Ordering::Relaxed); live.rr(super::media_stats::AUDIO, own, &pkts, super::media_stats::AUDIO_CLOCK); }
-            });
             let mut enc = ropus::Encoder::builder(audio::RATE, ropus::Channels::Mono, ropus::Application::Voip).build().map_err(|e| format!("{e:?}"))?;
             tokio::spawn(async move {
                 let mut tick = tokio::time::interval(Duration::from_millis(20));
@@ -632,6 +646,7 @@ impl Media {
                     tick.tick().await;
                     let frame = if muted.load(Ordering::Relaxed) { let _ = io.take_frame(); [0i16; FRAME] } else { io.take_frame().unwrap_or([0i16; FRAME]) };
                     let Ok(n) = enc.encode(&frame, &mut out) else { continue };
+                    let Some(track) = mic.lock().ok().and_then(|t| t.clone()) else { continue };
                     if track.write_sample(&Sample { data: bytes::Bytes::copy_from_slice(&out[..n]), duration: Duration::from_millis(20), ..Default::default() }).await.is_ok() {
                         tx.fetch_add(1, Ordering::Relaxed);
                     }
@@ -639,6 +654,56 @@ impl Media {
             });
             Ok(())
         })
+    }
+
+    /// A microphone track on the audio connection, the one the send loop writes into from now on.
+    fn mic_track(&self) -> Result<(), String> {
+        let (pc, rc) = self.line(Role::Audio).map(|l| (l.pc.clone(), l.rtcp_in.clone())).ok_or("no audio connection")?;
+        let live = self.live.clone();
+        let track = self.rt.block_on(async move {
+            let track = Arc::new(TrackLocalStaticSample::new(opus_cap(), "audio".to_owned(), "webox".to_owned()));
+            let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
+            // RTCP: the far end's receiver reports feed the call statistics
+            tokio::spawn(async move {
+                let own = sender.get_parameters().await.encodings.first().map(|e| e.ssrc);
+                while let Ok((pkts, _)) = sender.read_rtcp().await { rc.fetch_add(1, Ordering::Relaxed); live.rr(super::media_stats::AUDIO, own, &pkts, super::media_stats::AUDIO_CLOCK); }
+            });
+            Ok::<_, String>(track)
+        })?;
+        if let Ok(mut m) = self.mic.lock() { *m = Some(track); }
+        Ok(())
+    }
+
+    /// The stalled line (`stalled_line`) gets a new connection with the old one's ICE credentials and DTLS certificate,
+    /// and the far end's last description of it again: nothing changes for the server (no ROAP message), the line's ICE
+    /// and DTLS start over from a new socket. Video lines lose their camera / share feed (the caller starts it again).
+    /// Returns the line's name.
+    pub fn restart_stalled(&mut self) -> Result<&'static str, String> {
+        let i = self.lines.iter().position(|l| l.state() != MediaState::Connected && l.ice_up.lock().ok().and_then(|t| *t).is_some_and(|t| t.elapsed() >= DTLS_STALL))
+            .ok_or("no stalled line")?;
+        let (role, pc) = (self.lines[i].role, self.lines[i].pc.clone());
+        let remote = self.lines[i].remote.lock().map(|r| r.clone()).unwrap_or_default();
+        if remote.is_empty() { return Err("the line has no answer".into()); }
+        let (local, cert) = (self.rt.block_on(pc.local_description()).map(|d| d.sdp).unwrap_or_default(), self.lines[i].cert.clone());
+        let get = |k: &str| local.lines().find_map(|l| l.trim().strip_prefix(k)).map(str::to_string);
+        let (Some(ufrag), Some(pwd)) = (get("a=ice-ufrag:"), get("a=ice-pwd:")) else { return Err("the line's ICE credentials are unknown".into()) };
+        let _ = self.rt.block_on(async move { tokio::time::timeout(Duration::from_secs(2), pc.close()).await });
+        let video = match role {
+            Role::Video => Some(VideoRx { slot: &super::video_rx::MAIN, what: "video", rx: self.rx_main.clone(), decoded: self.decoded_main.clone(), live: self.live.clone(), kind: super::media_stats::VIDEO }),
+            Role::Slides => Some(VideoRx { slot: &super::share_rx::SHARE, what: "share", rx: self.rx_video.clone(), decoded: self.decoded_share.clone(), live: self.live.clone(), kind: super::media_stats::SHARE }),
+            _ => None,
+        };
+        let line = self.rt.block_on(Self::connect(role, video, self.sh.clone(), self.turn.clone(), self.net, Some(Reuse { ufrag, pwd, cert })))?;
+        self.lines[i] = line;
+        if role == Role::Audio { self.mic_track()?; }
+        let l = &self.lines[i];
+        self.local_offer(l)?;
+        let desc = RTCSessionDescription::answer(remote.clone()).map_err(|e| e.to_string())?;
+        l.state.fetch_max(1, Ordering::SeqCst);
+        self.rt.block_on(l.pc.set_remote_description(desc)).map_err(|e| with_line(e.to_string(), &remote))?;
+        l.answered.store(true, Ordering::SeqCst);
+        if let Ok(mut r) = l.remote.lock() { *r = remote; }
+        Ok(role.name())
     }
 
     /// The call's first OFFER, in the official client's layout (`LAYOUT`, labelled with `a=content`), composed from the
@@ -1172,7 +1237,7 @@ mod tests {
     /// be fed into the refused one.
     #[test]
     fn failed_video_lines_leave_the_audio_call_alone() {
-        let a = Media::new(Arc::new(Io::default()), None, Net::Loopback).unwrap();
+        let mut a = Media::new(Arc::new(Io::default()), None, Net::Loopback).unwrap();
         let b = Media::new(Arc::new(Io::default()), None, Net::Loopback).unwrap();
         let answer = b.answer(a.offer().unwrap()).unwrap();
         let (session, mut sections) = { let (h, s) = sdp::sections(&answer); (h.join("\r\n"), s.iter().map(|x| x.iter().map(|l| l.to_string()).collect::<Vec<_>>()).collect::<Vec<_>>()) };
@@ -1190,9 +1255,42 @@ mod tests {
         *a.line(Role::Slides).unwrap().ice_up.lock().unwrap() = Instant::now().checked_sub(DTLS_STALL);
         assert_eq!(a.stalled_line(), Some("video/slides"));
         *a.line(Role::Slides).unwrap().ice_up.lock().unwrap() = None;
+        assert!(a.restart_stalled().is_err(), "nothing stalled: nothing restarted");
         // the connection gives up: no share into it any more, the call goes on
         a.line(Role::Slides).unwrap().state.store(3, Ordering::SeqCst);
         assert!(!a.share_negotiated() && a.state() == MediaState::Connected);
+        a.close();
+        b.close();
+    }
+
+    /// A stalled line starts over with a new connection that keeps its ICE credentials and DTLS certificate (the
+    /// description the server has stays valid, no ROAP message), from a new socket; the other lines and the audio are
+    /// untouched.
+    #[test]
+    fn a_stalled_line_restarts_with_the_same_credentials() {
+        let (io1, io2) = (Arc::new(Io::default()), Arc::new(Io::default()));
+        let mut a = Media::new(io1.clone(), None, Net::Loopback).unwrap();
+        let b = Media::new(io2.clone(), None, Net::Loopback).unwrap();
+        a.apply_answer(b.answer(a.offer().unwrap()).unwrap()).unwrap();
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < Duration::from_secs(30) && !(line_up(&a, Role::Slides) && b.rx_packets.load(Ordering::Relaxed) > 40) { std::thread::sleep(Duration::from_millis(20)); }
+        let local = |m: &Media| { let pc = m.line(Role::Slides).unwrap().pc.clone(); m.rt.block_on(pc.local_description()).unwrap().sdp };
+        let get = |s: &str, k: &str| s.lines().find_map(|l| l.strip_prefix(k)).map(str::to_string);
+        let before = local(&a);
+        let port = |s: &str| get(s, "a=candidate:").and_then(|c| c.split_whitespace().nth(5).map(str::to_string));
+        // as if its DTLS had hung: ICE up long ago, the connection not connected
+        let l = a.line(Role::Slides).unwrap();
+        l.state.store(1, Ordering::SeqCst);
+        *l.ice_up.lock().unwrap() = Instant::now().checked_sub(DTLS_STALL);
+        assert_eq!(a.restart_stalled().unwrap(), "video/slides");
+        let after = local(&a);
+        for k in ["a=ice-ufrag:", "a=ice-pwd:", "a=fingerprint:"] { assert_eq!(get(&after, k), get(&before, k), "{k} kept"); }
+        assert_ne!(port(&after), port(&before), "a new socket");
+        assert!(a.line(Role::Slides).unwrap().answered.load(Ordering::SeqCst) && a.tx(Role::Slides).is_some());
+        let rx = b.rx_packets.load(Ordering::Relaxed);
+        let t1 = std::time::Instant::now();
+        while t1.elapsed() < Duration::from_secs(10) && b.rx_packets.load(Ordering::Relaxed) < rx + 40 { std::thread::sleep(Duration::from_millis(20)); }
+        assert!(b.rx_packets.load(Ordering::Relaxed) >= rx + 40 && a.state() == MediaState::Connected, "audio goes on");
         a.close();
         b.close();
     }
