@@ -37,8 +37,9 @@ const MAX_EVENT: usize = 64;
 /// Most items a `repeat` draws.
 pub(crate) const REPEAT_MAX: usize = 64;
 /// The values `space_list` hands the view in its `row` slot, as `row.<field>` (docs/plugins.md, "Views"). `direct`: a 1:1
-/// conversation; `channel`: a group space listed under its team (the list shows a team).
-pub(crate) const ROW_FIELDS: [&str; 12] = ["id", "title", "sub", "sub_color", "selected", "unread", "hovered", "pressed", "draft", "menu", "direct", "channel"];
+/// conversation; `channel`: a group space listed under its team (the list shows a team); `pinned`: a favourite in the list of
+/// conversations (no team shown).
+pub(crate) const ROW_FIELDS: [&str; 13] = ["id", "title", "sub", "sub_color", "selected", "unread", "hovered", "pressed", "draft", "menu", "direct", "channel", "pinned"];
 /// The values `space_list` hands the view in its `top` slot, as `list.<field>`: `team`, the name of the team the list
 /// shows ("" for the list of conversations); `page`, the page it is shown on (as in `nav.page`).
 pub(crate) const LIST_FIELDS: [&str; 2] = ["team", "page"];

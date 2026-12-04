@@ -244,7 +244,12 @@ impl App {
                 ui.add_space(dm.recommended_gap);
             }
             if self.skeleton_rows(ui, t) { return; }
-            let list = self.visible_idx();
+            let mut list = self.visible_idx();
+            // Discord's DM list (`home: no_teams`, at home): favourites are its pinned DMs, on top (newest first among them as
+            // among the others), no section header.
+            if flat && self.team_sel.is_none() && self.layout.variant(Cp::SpaceList, "home") == "no_teams" {
+                super::chrome::server_bar::pinned_first(&mut list, |i| self.spaces[i].favorite);
+            }
             if flat {
                 if super::new_message::is_open(ui.ctx()) { self.new_message_row(ui, t); }
                 for &i in &list { self.space_row_at(ui, t, i) }

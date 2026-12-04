@@ -65,7 +65,7 @@ impl Act {
         match self {
             Act::Tab(_) => "nav.page", Act::Back => "nav.back", Act::Forward => "nav.forward", Act::Prev => "nav.prev_space",
             Act::Next => "nav.next_space", Act::Search => "search.open", Act::Prefs => "settings.open", Act::Shortcuts => "shortcuts.toggle",
-            Act::CreateSpace => "space.new", Act::Contact => "contacts.open", Act::Quit => "app.quit", Act::ZoomIn => "app.zoom_in",
+            Act::CreateSpace => "space.new", Act::NewMessage => "message.new", Act::Contact => "contacts.open", Act::Quit => "app.quit", Act::ZoomIn => "app.zoom_in",
             Act::ZoomOut => "app.zoom_out", Act::List(_) => "list.tab", Act::Filter(_) => "list.filter", Act::Favorite => "space.favorite_toggle",
             Act::ToggleRail => "ui.rail_wide", Act::AddPeople => "space.add_people", Act::LeaveSpace => "space.leave", Act::Reload => "space.reload",
             Act::CopyInfo => "space.copy_info", Act::Composer(_) => "composer.command", Act::SpaceOpen(_) => "space.open",
@@ -90,7 +90,7 @@ impl Act {
             "settings.open" => match s("page") {
                 None => Act::Prefs,
                 Some(p) => Act::SettingsAt(crate::ui::settings::nav::NAV.iter().map(|n| n.0).find(|x| format!("{x:?}").eq_ignore_ascii_case(p))?),
-            }, "shortcuts.toggle" => Act::Shortcuts, "space.new" => Act::CreateSpace,
+            }, "shortcuts.toggle" => Act::Shortcuts, "space.new" => Act::CreateSpace, "message.new" => Act::NewMessage,
             "contacts.open" => Act::Contact, "app.zoom_in" => Act::ZoomIn, "app.zoom_out" => Act::ZoomOut,
             "list.tab" => Act::List(match s("tab")? { "all" => ListTab::All, "direct" => ListTab::Direct, "spaces" => ListTab::Spaces, "public" => ListTab::Public, _ => return None }),
             "space.favorite_toggle" => Act::Favorite, "ui.rail_wide" => Act::ToggleRail, "space.add_people" => Act::AddPeople,
@@ -133,10 +133,10 @@ pub(crate) fn call_control(a: &Act) -> Option<crate::ui::call::CallActions> {
 /// navigation and the window's own state). Anything else, such as leaving a space, stays with the built-in UI and its
 /// confirmations.
 pub(crate) fn theme_tier(id: &str) -> Option<(&'static str, Option<&'static str>)> {
-    const FREE: [&str; 25] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
+    const FREE: [&str; 26] = ["nav.page", "nav.back", "nav.forward", "nav.prev_space", "nav.next_space", "search.open", "settings.open",
         "shortcuts.toggle", "space.new", "contacts.open", "space.open", "list.tab", "ui.rail_wide", "panel.toggle", "space.copy_info",
         "menu.status", "menu.space", "profile.open", "space.open_direct", "conv.tab", "space.pins", "space.find", "menu.space_settings",
-        "composer.tool", "call.popout"];
+        "composer.tool", "call.popout", "message.new"];
     const WRITE: [(&str, &str); 8] = [("space.favorite", "write.spaces"), ("space.favorite_toggle", "write.spaces"), ("call.hang_up", "write.calls"),
         ("call.mute", "write.calls"), ("call.video", "write.calls"), ("call.join", "write.calls"), ("call.start_in", "write.calls"), ("call.share", "write.calls")];
     FREE.iter().find(|x| **x == id).map(|x| (*x, None)).or_else(|| WRITE.iter().find(|x| x.0 == id).map(|x| (x.0, Some(x.1))))
@@ -361,7 +361,7 @@ mod tests {
             (Act::ConvTab(ConvTab::Content), json!({"tab": "content"})), (Act::SpacePins("s1".into()), json!({"space": "s1"})),
             (Act::SpaceFind("s1".into()), json!({"space": "s1"})), (Act::SpaceSettingsMenu("s1".into()), json!({"space": "s1"})),
             (Act::CallIn { space: "s1".into(), video: true }, json!({"space": "s1", "video": true})), (Act::ComposerTool("gif"), json!({"tool": "gif"})),
-            (Act::CallShare, json!({})), (Act::CallPopout, json!({})),
+            (Act::CallShare, json!({})), (Act::CallPopout, json!({})), (Act::NewMessage, json!({})),
         ];
         for (a, args) in cases { assert_eq!(Act::parse(a.id(), &args).as_ref(), Some(&a), "{}", a.id()); }
     }
