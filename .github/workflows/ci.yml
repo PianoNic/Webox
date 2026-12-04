@@ -87,16 +87,16 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      # The base first, then the pull request in the same target folder: only the app crate compiles twice.
+      # The base first, then the pull request in the same target folder: only the workspace crates compile twice. Cargo hashes
+      # a workspace crate by its path inside the workspace, which is the same in both checkouts, and checks the base's source
+      # files for changes: without the clean the pull request's build is the base's, reported "Fresh".
       - name: Build the base and the pull request
         run: |
           git worktree add ../base "origin/${{ github.base_ref }}"
           (cd ../base && cargo build --locked -p webox -p collabhost_pride_theme --target-dir "$GITHUB_WORKSPACE/target")
           mkdir -p ../bin-base ../bin-head
           cp target/debug/webox target/debug/libcollabhost_pride_theme.so ../bin-base/
-          # Both checkouts give the workspace crates the same artifact hash, and the pull request's files are older than the
-          # base's fresh build, so cargo would call the base binary up to date and the comparison would be base against base.
-          git ls-files -z '*.rs' '*.json' '*.toml' '*.tsv' | xargs -0 touch
+          cargo clean -p webox -p collabhost_pride_theme -p collabhost-plugin-api -p webox-assets
           cargo build --locked -p webox -p collabhost_pride_theme
           cp target/debug/webox target/debug/libcollabhost_pride_theme.so ../bin-head/
 
