@@ -3,7 +3,7 @@
 //!
 //! Metrics: a switch 40 × 24 (radius 12) with an 18 px knob that carries a check (on) or a cross (off), label 16 left and the
 //! switch on the right; radio options as cards (padding 10, radius 4, 8 apart, ring 18 / 2 px, dot 10); slider track 8
-//! (radius 4) with a 10 × 24 grabber (radius 3); buttons 32 / 28 high, radius 4; section headers 12 px bold capitals with
+//! (radius 4) with a 10 × 24 grabber (radius 3); a bare check box 20 (radius 4, border 2, check 14); buttons 32 / 28 high, radius 4; section headers 12 px bold capitals with
 //! 0.24 letter spacing, sections 20 + divider + 20 apart. Colours are the `settings.*` values (ui/theme/values.rs), which
 //! default to the theme's roles.
 use crate::*;
@@ -60,8 +60,35 @@ pub(crate) fn switch(ui: &egui::Ui, ic: Option<&mut icons::Icons>, t: &Th, r: Re
     if let Some(ic) = ic { ic.paint(ui, icon, Rect::from_center_size(knob, Vec2::splat(size)), alpha(track, fade)); }
 }
 
-/// A switch row: label on the left (wrapping), the switch on the right. True when toggled.
+/// A check box in `r`: a 20 px square with radius 4 centred in it, empty with a 2 px border or filled with a white check.
+/// Everything stays inside `r` (the focus ring needs `r` to be 24 or more).
+pub(crate) fn checkbox(ui: &egui::Ui, ic: &mut icons::Icons, t: &Th, r: Rect, on: bool, hovered: bool, focused: bool, enabled: bool) {
+    let b = Rect::from_center_size(r.center(), Vec2::splat(20.0_f32.min(r.width()).min(r.height())));
+    let fade = if enabled { 1.0 } else { 0.5 };
+    let p = ui.painter();
+    if on {
+        let fill = t.c(C::SettingsCheckbox);
+        p.rect_filled(b, 4.0, alpha(if enabled && hovered { mix(fill, Color32::WHITE, 0.08) } else { fill }, fade));
+        ic.paint(ui, "check-bold", Rect::from_center_size(b.center(), Vec2::splat(14.0_f32.min(b.width()))), alpha(Color32::WHITE, fade));
+    } else {
+        let border = if enabled && hovered { t.c(C::SettingsCheckboxBorderHover) } else { t.c(C::SettingsCheckboxBorder) };
+        p.rect_stroke(b, 4.0, Stroke::new(2.0_f32, alpha(border, fade)), egui::StrokeKind::Inside);
+    }
+    if focused { p.rect_stroke(b.expand(2.0).intersect(r), 6.0, Stroke::new(2.0_f32, t.focus), egui::StrokeKind::Inside); }
+}
+
+/// A switch row: label on the left (wrapping), the switch on the right. True when toggled. Without a label (a row that draws
+/// its own icon and text next to it) a check box instead, in a 24 px square at most as wide as the space it gets.
 pub(crate) fn check(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th, label: &str, v: &mut bool, enabled: bool, child: bool) -> bool {
+    if label.is_empty() {
+        let s = 24.0_f32.min(ui.available_width().max(1.0));
+        let (r, resp) = ui.allocate_exact_size(Vec2::splat(s), if enabled { Sense::click() } else { Sense::hover() });
+        let changed = enabled && resp.clicked();
+        if changed { *v = !*v; }
+        checkbox(ui, ic, t, r, *v, resp.hovered(), resp.has_focus(), enabled);
+        if enabled && resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+        return changed;
+    }
     let indent = if child { 24.0 } else { 0.0 };
     let width = ui.available_width();
     let col = if enabled { t.text1 } else { alpha(t.text1, 0.5) };
@@ -173,4 +200,64 @@ pub(crate) fn text_field(ui: &mut egui::Ui, t: &Th, text: &mut String, hint: &st
     let resp = c.add(egui::TextEdit::singleline(text).frame(false).margin(Vec2::ZERO).hint_text(RichText::new(hint).color(t.text2).size(14.0)).font(FontId::proportional(14.0)).desired_width(r.width() - 20.0));
     if resp.has_focus() { ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0_f32, t.accent), egui::StrokeKind::Inside); }
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+
+    /// Draws a bare check box (no label) as Customize the interface does, in a 24 × 24 child at `at`, and returns the
+    /// rectangles of everything painted in the last frame.
+    fn paint(on: bool, enabled: bool, pointer: egui::Pos2, at: egui::Pos2) -> Vec<Rect> {
+        let ctx = egui::Context::default();
+        let t = Th::of(ThemeId::Dark);
+        let mut ic = icons::Icons::default();
+        let mut out = vec![];
+        for i in 0..3 {
+            let input = egui::RawInput { time: Some(i as f64 * 0.2), screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(800.0, 600.0))),
+                events: vec![egui::Event::PointerMoved(pointer)], ..Default::default() };
+            let o = ctx.run(input, |ctx| {
+                super::set(true);
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+                    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(at, Vec2::splat(24.0))));
+                    let mut v = on;
+                    super::super::kit::check(&mut c, &mut ic, &t, "", &mut v, enabled, false);
+                });
+                super::set(false);
+            });
+            out = o.shapes.iter().map(|c| c.shape.visual_bounding_rect()).filter(|r| r.is_positive()).collect();
+        }
+        out
+    }
+
+    #[test]
+    fn a_bare_check_box_in_the_pill_look_draws_inside_its_rect() {
+        let at = pos2(200.0, 104.0);
+        let cell = Rect::from_min_size(at, Vec2::splat(24.0));
+        for on in [true, false] { for enabled in [true, false] { for pointer in [at + Vec2::splat(12.0), pos2(700.0, 500.0)] {
+            let shapes = paint(on, enabled, pointer, at);
+            assert!(!shapes.is_empty(), "on {on}, enabled {enabled}: something is drawn");
+            for r in shapes {
+                assert!(cell.expand(0.5).contains_rect(r), "on {on}, enabled {enabled}, pointer {pointer:?}: {r:?} leaves the box's cell {cell:?}");
+                assert!(r.width() <= 24.5 && r.height() <= 24.5, "no 40 × 24 switch: {r:?}");
+            }
+        } } }
+    }
+
+    #[test]
+    fn a_checked_box_is_filled_with_the_check_box_colour_and_an_empty_one_is_only_outlined() {
+        let t = Th::of(ThemeId::Dark);
+        let fills = |on: bool| {
+            let ctx = egui::Context::default();
+            let mut ic = icons::Icons::default();
+            let o = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(400.0, 300.0))), ..Default::default() }, |ctx| {
+                super::set(true);
+                egui::CentralPanel::default().show(ctx, |ui| { let mut v = on; super::super::kit::check(ui, &mut ic, &t, "", &mut v, true, false); });
+                super::set(false);
+            });
+            o.shapes.iter().filter_map(|c| match &c.shape { egui::Shape::Rect(r) if r.fill != Color32::TRANSPARENT => Some((r.rect.size(), r.fill)), _ => None }).collect::<Vec<_>>()
+        };
+        assert!(fills(true).contains(&(Vec2::splat(20.0), t.c(C::SettingsCheckbox))), "{:?}", fills(true));
+        assert!(fills(false).iter().all(|(s, _)| *s != Vec2::splat(20.0)), "{:?}", fills(false));
+    }
 }

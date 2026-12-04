@@ -49,6 +49,7 @@
     "spinner.cursor": "#5865F2",
     "spinner.track": "#4D505B",
     "dialog.button.primary.background": "#5865F2",
+    "settings.checkbox.checked": "#5865F2",
     "dialog.button.primary.text": "#FFFFFF",
     "dialog.button.primary.background:hovered": "#4752C4",
     "dialog.button.danger.background": "#DA373C",
