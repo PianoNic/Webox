@@ -20,7 +20,7 @@
               "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "no_teams", "self_panel": "span" },
               "slots": { "top": "list_top", "footer_top": "voice_panel", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation",
-            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line", "reactions": "pills", "pickers": "tabs", "call": "inline", "mentions": "compact", "profile_panel": "side", "system": "line" },
+            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line", "reactions": "pills", "pickers": "tabs", "call": "inline", "mentions": "compact", "profile_panel": "side", "system": "line", "search": "side" },
             "slots": { "header": "chat_header", "composer_tools": "composer_tools" } } } } ] },
         "contacts": { "split": "row", "id": "contacts-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
@@ -120,8 +120,6 @@
                 "action": "conv.tab", "args": { "tab": "content" }, "tooltip": "{t('Content')}" },
               { "stack": [{ "icon": "apps-regular", "size": 20, "color": "{chat.tab == 'apps' ? 'text1' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32,
                 "action": "conv.tab", "args": { "tab": "apps" }, "tooltip": "{t('Apps')}" },
-              { "stack": [{ "icon": "search-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32,
-                "action": "space.find", "args": { "space": "{chat.id}" }, "tooltip": "{t('Search in space')}" },
               { "stack": [{ "icon": "settings-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32,
                 "action": "menu.space_settings", "args": { "space": "{chat.id}" }, "tooltip": "{t('Space settings')}" } ],
             "gap": 8 } ],

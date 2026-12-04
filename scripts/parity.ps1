@@ -154,6 +154,12 @@ $Scenes = [ordered]@{
     'discord_self_panel'        = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2' }
     'night_chat_audio_in'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_MENU = 'audio-in-dev' }
     'discord_audio_out'         = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_MENU = 'audio-out' }
+    # Discord's message search (conversation variant search: side): the header's box in use with its popover (search options
+    # and two made-up recent searches; people for "from:"), and the results panel beside the chat.
+    'night_chat_search_popover' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CHAT_SEARCH = '1' }
+    'night_chat_search_from'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CHAT_SEARCH = 'from: ' }
+    'night_chat_search_results' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CHAT_SEARCH = 'the'; WEBOX_SHOT_CHAT_SEARCH_RUN = '1' }
+    'discord_search_results'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CHAT_SEARCH = 'what'; WEBOX_SHOT_CHAT_SEARCH_RUN = '1' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

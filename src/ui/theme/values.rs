@@ -280,6 +280,14 @@ registry! {
     ProfilePanelBannerButtonHover = "profile_panel.banner_button.background:hovered" => Def::Alpha(0x000000, 0.65),
     ProfilePanelButton = "profile_panel.button.background" => Def::Role(r_pill),
     ProfilePanelButtonHover = "profile_panel.button.background:hovered" => Def::Role(r_selected),
+    /// The message search of `conversation` variant `search: side`: the box in the chat header, its filter chips, the
+    /// results panel, the result cards (and under the pointer) and the marked match in a result.
+    SearchBox = "search_box.background" => Def::Role(r_search),
+    SearchBoxChip = "search_box.chip.background" => Def::Alpha(0x5865F2, 0.30),
+    SearchPanel = "search_panel.background" => Def::Role(r_card),
+    SearchPanelCard = "search_panel.card.background" => Def::Role(r_conv),
+    SearchPanelCardHover = "search_panel.card.background:hovered" => Def::Role(r_pill),
+    SearchPanelMatch = "search_panel.match.background" => Def::Alpha(0xF0B232, 0.30),
     /// The settings layer (`settings_page` variant `frame: overlay`): the sidebar region and the content region.
     SettingsSidebar = "settings.sidebar.background" => Def::Role(r_card),
     SettingsContent = "settings.content.background" => Def::Role(r_conv),

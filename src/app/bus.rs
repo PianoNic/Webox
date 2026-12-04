@@ -159,6 +159,12 @@ impl App {
             if origin == Origin::Plugin { self.plugin_log.push(format!("ui.dispatch {} refused: {}", a.id(), if why.is_empty() { "nothing to act on" } else { why })); }
             return r;
         }
+        // Ctrl+F with Discord's search (`search: side`): the open chat's search box (a theme's "Find or start a conversation"
+        // keeps the search popup).
+        if origin == Origin::Shortcut && matches!(a, Act::Search) && self.chat_search_side() && self.tab == Tab::Messaging && self.selected.is_some() {
+            crate::ui::chat_search::focus(ctx);
+            return Ok(());
+        }
         self.run(a, ctx);
         Ok(())
     }

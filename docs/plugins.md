@@ -1481,7 +1481,17 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   `arrow-right-bold`, `arrow-left-bold` (without a theme's own: Momentum's `arrow-tail-down-bold` turned), `edit-filled`, `info-circle-regular` so a theme can draw its own; the sentence in
   the muted text colour with each person's own name in bold in the primary text colour (a click opens their profile), the
   time at the end in a smaller font ("today at 19:54"); the row has the hover fill and ends a group of messages).
-- Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below), `profile_panel`. Values:
+  `search`: `menu` (the header's search field with its result menu; the full search's results replace the space list),
+  `side` (a 240 pt search box at the right end of the chat header, a little wider while it has the focus, "Search <chat
+  name>", the magnifier at its right and a clear button once something is typed; Ctrl+F and "Search in space" put the cursor
+  in it. While it has the focus a popover under it offers the filters Webex's search can apply (`from:` a person, `in:` a
+  space, `has: file`, `before:` a date) and the recent searches; a chosen filter shows as a chip in the box. Enter opens
+  a 420 pt results panel at the right of the conversation (in place of the profile panel; the messages narrow beside it):
+  the number of results, then the results grouped by chat, each a card like a message row (picture, name, time, the text
+  with the match marked, attachments as chips) with "Jump" on hover; a click opens the message in its chat, and "Load more"
+  asks for the next results. Without an `in:` filter the open chat is searched. Esc or the clear button closes it; the
+  space list is never replaced. Colours `search_box.*`, `search_panel.*`).
+- Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below), `profile_panel`, `search_panel`. Values:
   `conversation.width.min`, `icon_button.size`, `icon_button.icon`, `icon_button.gap`.
 
 #### `chat_header@1` (part of `conversation`, at least 420 × 60 pt)
