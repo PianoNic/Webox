@@ -241,6 +241,8 @@ impl eframe::App for App {
             if self.frames == 1 { if let Ok(v) = std::env::var("WEBOX_SHOT_THEME") { self.settings["theme"] = json!(v); } }
             // WEBOX_SHOT_PROFILE_PANEL=1 opens the profile panel beside a 1:1 conversation (layouts that have one; not saved).
             if self.frames == 1 && std::env::var("WEBOX_SHOT_PROFILE_PANEL").is_ok_and(|v| v == "1") { self.settings["profile_panel"] = json!(true); }
+            // WEBOX_SHOT_VOICE=muted|deafened: the microphone muted, or deafened (not saved).
+            if self.frames == 1 { if let Ok(v) = std::env::var("WEBOX_SHOT_VOICE") { if v == "deafened" { self.toggle_deafen() } else { self.toggle_mic_mute() } } }
             // WEBOX_SHOT_MENU=gear|status|filters|more|row opens that menu (row needs the first list row's dots; opens for s1).
             if self.frames == 40 {
                 if let Ok(m) = std::env::var("WEBOX_SHOT_MENU") {

@@ -38,12 +38,14 @@
   },
   "dark": {
     "values": {
-      "menu.background": "#0E0E10",
+      "menu.background": "#212126",
       "menu.border": "#97979F1F",
-      "menu.item.text": "#B5B6BC",
-      "menu.item.background:hovered": "#6E7BF2",
+      "menu.padding": 6,
+      "menu.item.text": "#D7D8DC",
+      "menu.item.background:hovered": "#FFFFFF12",
+      "menu.item.background:pressed": "#FFFFFF1C",
       "menu.item.text:hovered": "#FFFFFF",
-      "menu.danger.background:hovered": "#DA3E44",
+      "menu.danger.background:hovered": "#DA3E4426",
       "menu.separator": "#97979F29",
       "tooltip.background": "#0E0E10",
       "select.background": "#121214",

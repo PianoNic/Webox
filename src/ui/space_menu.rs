@@ -69,7 +69,9 @@ impl App {
         v.push(Item::new("section", tr("Move to section")).icon("webex-teams-regular").disabled().entry());
         v.push(Item::new("section-new", tr("Create a section")).icon("plus-regular").disabled().entry());
         v.push(Entry::Sep);
-        v.push(Item::new("hide", tr("Hide")).icon("hide-regular").entry());
+        // Hiding takes the conversation out of your own list only (a theme's flat look says so under the label).
+        let hide = Item::new("hide", tr("Hide")).icon("hide-regular");
+        v.push(if menu::flat() { hide.sub(tr("Only visible to you")) } else { hide }.entry());
         v.push(Item::new("leave", tr("Leave")).icon("exit-room-regular").danger().entry());
         v
     }

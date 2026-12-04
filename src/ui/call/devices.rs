@@ -13,13 +13,15 @@ impl App {
     /// call at once, and is written to disk by the caller when the drag ends.
     pub(crate) fn set_choice_live(&mut self, c: Choice) {
         c.store(&mut self.settings);
-        if self.call.cur.as_ref().is_some_and(|x| x.ended_at.is_none()) { if let Some(cl) = &self.client { cl.req(Req::Call(CallReq::Devices(c.clone()))); } }
+        let v = self.voice().volume(c.volume); // silent while deafened
+        if self.call.cur.as_ref().is_some_and(|x| x.ended_at.is_none()) { if let Some(cl) = &self.client { cl.req(Req::Call(CallReq::Volume(v))); } }
         self.call.choice = Some(c);
     }
     pub(crate) fn save_choice(&mut self, c: Choice) {
         c.store(&mut self.settings);
         system::save_settings(&self.cfg, &self.settings);
-        if self.call.cur.as_ref().is_some_and(|x| x.ended_at.is_none()) { if let Some(cl) = &self.client { cl.req(Req::Call(CallReq::Devices(c.clone()))); } }
+        let call_c = Choice { volume: self.voice().volume(c.volume), ..c.clone() }; // silent while deafened
+        if self.call.cur.as_ref().is_some_and(|x| x.ended_at.is_none()) { if let Some(cl) = &self.client { cl.req(Req::Call(CallReq::Devices(call_c))); } }
         self.call.choice = Some(c);
         self.call.mic_test = None; // reopen on the new device
         self.call.mic_opening = None;

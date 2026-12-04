@@ -171,12 +171,11 @@ impl App {
     pub(crate) fn start_call_with(&mut self, email: &str, name: &str, now: f64, video: bool) {
         if self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none()) { self.toast(tr("A call is already in progress."), now); return; }
         if let Err(e) = cloud::locus::call_allowed(email, std::env::var(cloud::locus::GUARD_ENV).ok().as_deref()) { self.toast(e, now); return; }
-        let choice = self.choice();
         if self.client.is_none() { self.toast(tr("Not connected"), now); return; }
+        let choice = self.call_choice(); // joined muted / deafened when so
         self.prime_video(video);
         let Some(c) = &self.client else { return };
         c.req(Req::Call(CallReq::Dial(email.trim().to_string(), choice)));
-        self.call.muted = false;
         self.call.space = None;
         self.call.cur = Some(Shown { state: CallState::Dialing, name: name.to_string(), email: email.trim().to_string(), since: now, confirmed: false, ended_at: None });
     }
@@ -190,7 +189,7 @@ impl App {
     /// The card says "Connecting..." and the ring stops on the click itself, not when the cloud thread's answer reports back
     /// (opening the audio devices and joining take a moment).
     fn answer_call(&mut self) {
-        let choice = self.choice();
+        let choice = self.call_choice();
         let video = self.answer_with_video();
         self.prime_video(video);
         let Some(c) = &self.client else { return };
@@ -311,7 +310,7 @@ impl App {
             let r = match w.as_str() { _ if blocked => "Blocked", "declined" => "Declined", "missed" => "Missed", "unanswered" => "No Response", "elsewhere" => "Answered elsewhere", _ => "Ended" };
             self.call.history.insert(0, (name.clone(), ev.incoming, r));
             self.call.history.truncate(30);
-            self.call.muted = false;
+            self.voice_after_call();
             self.call.sharing = false; self.call.share_pending = false;
             self.on_remote_share(None);
             self.call.mute = Default::default();
@@ -602,10 +601,7 @@ impl App {
 
     /// Applies what the user pressed on the call surface.
     pub(crate) fn apply_call_actions(&mut self, a: CallActions) {
-        if a.mute {
-            self.call.muted = !self.call.muted;
-            if let Some(c) = &self.client { c.req(Req::Call(CallReq::Mute(self.call.muted))); }
-        }
+        if a.mute { self.toggle_mic_mute(); }
         if a.video { self.toggle_video(); }
         if a.answer { self.answer_call(); }
         if a.hang { self.hang_up(); }
@@ -657,6 +653,7 @@ pub(crate) struct CallActions { pub hang: bool, pub answer: bool, pub mute: bool
 
 mod devices;
 pub(crate) mod video;
+pub(crate) mod voice; // microphone mute and deafen, one state for the self panel and the call windows
 
 #[cfg(test)]
 mod tests {

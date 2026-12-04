@@ -164,6 +164,13 @@ impl App {
             if a != "remind" { menu::menu_close(ctx, &kr); }
             if a != "react" { menu::menu_close(ctx, &kx); }
             match a.as_str() {
+                // A theme's flat look: the quick reactions react at once; "Add reaction" opens the emoji picker beside the menu.
+                q if q.starts_with("quick:") => self.toggle_reaction(&m.id, &reaction_name(&q["quick:".len()..])),
+                "react" if menu::flat() => {
+                    let at = menu::menu_item_rect(ctx, k, "react").unwrap_or(anchor);
+                    menu::menu_close(ctx, &kx);
+                    self.open_reaction_picker(ctx, &m.id, at);
+                }
                 // The submenus keep the main menu open.
                 "react" => { menu::menu_open(ctx, k); menu::menu_close(ctx, &kr); menu::menu_open(ctx, &kx); }
                 "remind" => { menu::menu_open(ctx, k); menu::menu_close(ctx, &kx); menu::menu_open(ctx, &kr); }
