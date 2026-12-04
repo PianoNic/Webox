@@ -8,9 +8,14 @@
 //!   by a signature of their shapes; written as one-colour SVGs.
 //! - Sounds: the scripts' module map names them (`"./message1.mp3":"31742"`), and that module gives the file
 //!   (`31742(e,t,n){... n.p+"3ed2….mp3"}`).
+//! - Default avatars: the six pictures Discord shows for people without one, from the documented CDN endpoint
+//!   `https://cdn.discordapp.com/embed/avatars/{0..5}.png` ("Default User Avatar", CDN Endpoints in
+//!   <https://docs.discord.com/developers/reference>; Discord serves them as PNG only, 256 x 256). The theme picks one per
+//!   person (`avatarFallback` in the manifest, docs/theming-engine.md).
 //!
-//! Hashed file names are never relied on. Every request goes to `https://discord.com/`, with timeouts and size caps, and the
-//! files are only read as text or decoded; nothing from them runs. Files are written only when everything needed was found.
+//! Hashed file names are never relied on. Every request goes to `https://discord.com/` (or to exactly those six avatar URLs),
+//! with timeouts and size caps, and the files are only read as text or decoded; nothing from them runs. Files are written
+//! only when everything needed was found.
 //!
 //! When it runs ([`plan`]): on every start and whenever the theme is chosen, while it is the active theme. Missing or
 //! incomplete files: right away. Otherwise at most once a day a GET of `/app` compares the bundle names with the ones of the
@@ -66,6 +71,15 @@ pub const FAMILY: &str = "gg sans";
 pub const SOUNDS: &[&str] = &["message1", "call_ringing", "call_calling", "user_join", "user_leave", "disconnect", "mute", "unmute", "reconnect"];
 pub fn sound_file(name: &str) -> String { format!("sounds/{name}.mp3") }
 
+/// Discord's CDN, for the default avatars only.
+pub const AVATAR_CDN: &str = "https://cdn.discordapp.com";
+/// How many default avatars Discord has (blurple, grey, green, yellow, red, pink).
+pub const AVATARS: usize = 6;
+/// Default avatar `i` on Discord's CDN.
+pub fn avatar_url(i: usize) -> String { format!("{AVATAR_CDN}/embed/avatars/{i}.png") }
+/// The file default avatar `i` is saved as (the theme's manifest names it).
+pub fn avatar_file(i: usize) -> String { format!("avatars/{i}.png") }
+
 /// Caps: the page, a style file, a script, a font, a sound, everything together, and the number of files read.
 const PAGE_MAX: usize = 4 << 20;
 const CSS_MAX: usize = 4 << 20;
@@ -73,6 +87,7 @@ const JS_MAX: usize = 48 << 20;
 const WOFF2_MAX: usize = 4 << 20;
 const TTF_MAX: usize = 8 << 20;
 const SOUND_MAX: usize = 2 << 20;
+const AVATAR_MAX: usize = 256 << 10;
 const TOTAL_MAX: usize = 160 << 20;
 const FILES_MAX: usize = 1500;
 /// The record of the last import, next to the files.
@@ -92,9 +107,17 @@ pub fn resolve(u: &str) -> Option<String> {
     asset_path(p).then(|| format!("{ORIGIN}{p}"))
 }
 
-/// Whether `url` is a plain https URL on Discord's origin.
+/// Whether `url` is a plain https URL on Discord's origin, or one of the default avatars on its CDN (exactly).
 pub fn allowed(url: &str) -> bool {
     url.strip_prefix(ORIGIN).is_some_and(|p| p.starts_with('/') && !p.contains(['\\', '@', ' ', '#']) && !p.contains("//"))
+        || (0..AVATARS).any(|i| url == avatar_url(i))
+}
+
+/// Whether `b` is a usable default avatar: a PNG that decodes to a square picture of 32 to 1024 pixels.
+pub fn avatar_ok(b: &[u8]) -> bool {
+    if !b.starts_with(b"\x89PNG\r\n\x1a\n") { return false }
+    let Ok(r) = image::ImageReader::with_format(std::io::Cursor::new(b), image::ImageFormat::Png).into_dimensions() else { return false };
+    r.0 == r.1 && (32..=1024).contains(&r.0) && image::load_from_memory_with_format(b, image::ImageFormat::Png).is_ok()
 }
 
 fn tag_attrs<'a>(html: &'a str, tag: &str, attr: &str) -> Vec<&'a str> {
@@ -313,17 +336,20 @@ pub fn sound_url(js: &str, name: &str) -> Option<String> {
 pub trait Fetch: Sync { fn get(&self, url: &str, max: usize, cancel: &AtomicBool) -> Result<Vec<u8>, String>; }
 
 /// Over the network: Webox's trust store and proxy, no cookies (ureq keeps none), no redirects, https only, timeouts.
-pub struct Net(ureq::Agent);
+/// One agent for discord.com, one for the avatars on its CDN (each with the proxy for its host).
+pub struct Net(ureq::Agent, ureq::Agent);
 impl Net {
     pub fn new() -> Net {
-        Net(crate::cloud::tls::agent_for(ORIGIN).timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(30))
-            .timeout_write(Duration::from_secs(15)).redirects(0).https_only(true).user_agent(concat!("Webox/", env!("CARGO_PKG_VERSION"))).build())
+        let agent = |origin: &str| crate::cloud::tls::agent_for(origin).timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(30))
+            .timeout_write(Duration::from_secs(15)).redirects(0).https_only(true).user_agent(concat!("Webox/", env!("CARGO_PKG_VERSION"))).build();
+        Net(agent(ORIGIN), agent(AVATAR_CDN))
     }
 }
 impl Fetch for Net {
     fn get(&self, url: &str, max: usize, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
-        if !allowed(url) { return Err("only https://discord.com/ is allowed".into()) }
-        let r = self.0.get(url).call().map_err(|e| match e { ureq::Error::Status(c, _) => format!("HTTP {c}"), e => e.to_string() })?;
+        if !allowed(url) { return Err("only https://discord.com/ and Discord's default avatars are allowed".into()) }
+        let agent = if url.starts_with(ORIGIN) { &self.0 } else { &self.1 };
+        let r = agent.get(url).call().map_err(|e| match e { ureq::Error::Status(c, _) => format!("HTTP {c}"), e => e.to_string() })?;
         if r.status() != 200 { return Err(format!("HTTP {}", r.status())) }
         if r.header("content-length").and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n > max) { return Err(format!("larger than {} MB", (max >> 20).max(1))) }
         let (mut body, mut buf) = (vec![], vec![0u8; 64 << 10]);
@@ -341,9 +367,9 @@ impl Fetch for Net {
 
 // ---- the import ----
 
-/// What an import wrote, and what it could not find (export or sound names).
+/// What an import wrote, and what it could not find (export or sound names, avatar files).
 #[derive(Debug, PartialEq)]
-pub struct Outcome { pub fonts: usize, pub icons: usize, pub sounds: usize, pub missing: Vec<String> }
+pub struct Outcome { pub fonts: usize, pub icons: usize, pub sounds: usize, pub avatars: usize, pub missing: Vec<String> }
 
 /// Why an import stopped. `Changed`: Discord's client no longer looks the way the importer expects.
 #[derive(Debug, PartialEq)]
@@ -425,6 +451,18 @@ pub fn run(f: &dyn Fetch, dir: &Path, html: Option<String>, cancel: &AtomicBool)
         files.push((sound_file(name), b));
         sounds += 1;
     }
+    // The default avatars: one that cannot be fetched or is not a square PNG is left out (the theme then shows initials).
+    let mut avatars = 0;
+    for i in 0..AVATARS {
+        check()?;
+        let url = avatar_url(i);
+        match f.get(&url, AVATAR_MAX, cancel) {
+            Ok(b) if avatar_ok(&b) => { budget.take(b.len())?; files.push((avatar_file(i), b)); avatars += 1 }
+            Ok(_) => missing.push(avatar_file(i)),
+            Err(e) if e == "cancelled" => return Err(Fail::Cancelled),
+            Err(_) => missing.push(avatar_file(i)),
+        }
+    }
     let icons_n = icon_svgs.iter().filter(|s| s.is_some()).count();
     files.extend(ICONS.iter().zip(icon_svgs).filter_map(|(ic, s)| Some((ic.file.to_string(), s?.into_bytes()))));
 
@@ -433,7 +471,8 @@ pub fn run(f: &dyn Fetch, dir: &Path, html: Option<String>, cancel: &AtomicBool)
     // What is not found any more must not stay behind from an earlier import.
     for ic in ICONS.iter().filter(|ic| missing.contains(&ic.export.to_string())) { let _ = std::fs::remove_file(dir.join(ic.file)); }
     for s in SOUNDS.iter().filter(|s| missing.contains(&format!("{s}.mp3"))) { let _ = std::fs::remove_file(dir.join(sound_file(s))); }
-    Ok(Outcome { fonts: FONTS.len(), icons: icons_n, sounds, missing })
+    for a in (0..AVATARS).map(avatar_file).filter(|a| missing.contains(a)) { let _ = std::fs::remove_file(dir.join(a)); }
+    Ok(Outcome { fonts: FONTS.len(), icons: icons_n, sounds, avatars, missing })
 }
 
 fn find_faces(f: &dyn Fetch, css: &[String], cancel: &AtomicBool, budget: &Budget) -> Result<Vec<(u16, String)>, Fail> {
@@ -469,14 +508,14 @@ fn write(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), Fail> {
 
 /// Every file an import writes, relative to the folder.
 pub fn all_files() -> Vec<String> {
-    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().map(|i| i.file.to_string())).chain(SOUNDS.iter().map(|s| sound_file(s))).collect()
+    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().map(|i| i.file.to_string())).chain(SOUNDS.iter().map(|s| sound_file(s))).chain((0..AVATARS).map(avatar_file)).collect()
 }
 
 /// Removes the imported files and the record (and the folders the import made, when empty). Returns how many were removed.
 pub fn remove(dir: &Path) -> usize {
     let n = all_files().iter().filter(|f| std::fs::remove_file(dir.join(f)).is_ok()).count();
     let _ = std::fs::remove_file(dir.join(STAMP));
-    for sub in ["fonts", "icons", "sounds"] { let _ = std::fs::remove_dir(dir.join(sub)); }
+    for sub in ["fonts", "icons", "sounds", "avatars"] { let _ = std::fs::remove_dir(dir.join(sub)); }
     n
 }
 
@@ -497,8 +536,12 @@ impl Stamp {
     }
 }
 
-/// Whether the fonts and icons the theme needs are all there (sounds Discord may stop shipping do not count).
-pub fn complete(dir: &Path) -> bool { FONTS.iter().map(|f| f.1).chain(ICONS.iter().map(|i| i.file)).all(|f| dir.join(f).is_file()) && Stamp::read(dir).is_some() }
+/// Whether the fonts, icons and default avatars the theme needs are all there (sounds Discord may stop shipping do not
+/// count). An import from before the avatars existed is incomplete, so it runs again once.
+pub fn complete(dir: &Path) -> bool {
+    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().map(|i| i.file.to_string())).chain((0..AVATARS).map(avatar_file)).all(|f| dir.join(f).is_file())
+        && Stamp::read(dir).is_some()
+}
 
 /// What to do now.
 #[derive(Clone, Copy, Debug, PartialEq)]
