@@ -149,7 +149,8 @@ impl App {
                 let (link, title) = (h.link.clone(), h.title.clone());
                 self.hosted_end(h);
                 self.toast(why, now);
-                if !self.youtube_play(&link, &title) { open_web(&link); }
+                // (a screenshot run never opens another player or the browser)
+                if self.shot.is_none() && !self.youtube_play(&link, &title) { open_web(&link); }
             }
         }
     }
@@ -178,7 +179,7 @@ impl App {
         // another video was started (or the player was closed): this one ends
         if !h.files.is_empty() && !playing { return Step::Close; }
         if playing {
-            if let Some(e) = ACTIVE.with(|s| s.borrow().as_ref().and_then(|x| x.player.info().error)) { return Step::Fallback(cannot(&e)); }
+            if let Some(e) = ACTIVE.with(|s| s.borrow().as_ref().and_then(|x| x.player.info().error)).filter(|_| h.id != SHOT) { return Step::Fallback(cannot(&e)); }
             let clicked = ACTIVE.with(|s| s.borrow_mut().as_mut().and_then(|x| x.ext.as_mut()).and_then(|e| e.clicked.take()));
             match clicked {
                 Some((id, at)) if id == "quality" => { ctx.data_mut(|d| d.insert_temp(Id::new(QUALITY_MENU), at)); menu::menu_toggle(ctx, QUALITY_MENU); }
