@@ -13,6 +13,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
     let gen = SESSION_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     if let Ok(mut t) = LIVE_TOKEN.write() { *t = token.clone(); }
     if let Ok(mut r) = REFRESH_SRC.write() { *r = kms_src.clone(); }
+    super::crypto::forget_key_misses();
     std::thread::spawn(move || {
         let (kms_tx, kms_rx) = channel::<String>();
         let agent = super::tls::agent().timeout(Duration::from_secs(30)).build();
@@ -71,6 +72,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
             let job = match jobs.next(Duration::from_secs(1)) {
                 Ok(j) => j,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    super::http_meter::tick(); // the request summary, every 5 min with the debug log on
                     s.presence_recheck(); // a call / meeting / DND whose end passed without an update
                     s.chat_watch(&mut watch, gen); // only with an empty queue: a delivered activity may still wait in it
                     continue
