@@ -96,7 +96,10 @@ const SPECS: [Spec; 13] = [
         variants: &[("header", &["banner", "bar", "pills"]), ("messages", &["flat", "cozy"]), ("composer", &["bar", "box"]), ("receipts", &["row", "none"]), ("send", &["buttons", "enter"]), ("replies", &["quote", "line"]),
             ("reactions", &["chips", "pills"]), ("pickers", &["separate", "tabs"]),
             // Where a running call of this conversation shows: its own window, or a stage above the messages (`surfaces.call_inline`).
-            ("call", &["window", "inline"])],
+            ("call", &["window", "inline"]),
+            // The composer's @mention popup: Webex's list (70 pt rows, name over e-mail), or compact rows over the whole
+            // message box, with the all-mention shown as "@everyone" (ui/mention_popup.rs).
+            ("mentions", &["list", "compact"])],
         parts: &["chat_header", "space_tabs", "message_list", "composer"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
         slots: &[], variants: &[("style", &["tree", "groups"])], parts: &["row", "header", "search"] },

@@ -348,10 +348,12 @@ impl App {
             if !cands.is_empty() {
                 st.ment_sel = st.ment_sel.min(cands.len() - 1);
                 let (np, ns) = (cands.iter().filter(|c| c.section == 0).count(), cands.iter().filter(|c| c.section == 1).count());
-                let pl = mp::place(mr, caret_rect, ctx.screen_rect().height(), np, ns, false, st.ment_dir);
+                let compact = crate::ui::look::get().mentions_compact; // over the whole message box (`mentions: compact`)
+                let pl = if compact { mp::place_compact(crect, ctx.screen_rect().height(), &cands) } else { mp::place(mr, caret_rect, ctx.screen_rect().height(), np, ns, false, st.ment_dir) };
                 if st.ment_dir.is_none() { st.ment_dir = Some(pl.opens_below); } // lock the direction
                 let moved = ctx.input(|i| i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowUp));
-                if let Some(i) = mp::popup(self, &ctx, t, pl, &cands, st.ment_sel, moved) { accept_ment_at = Some(i); }
+                let hit = if compact { mp::popup_compact(self, &ctx, t, pl, &cands, st.ment_sel, moved) } else { mp::popup(self, &ctx, t, pl, &cands, st.ment_sel, moved) };
+                if let Some(i) = hit { accept_ment_at = Some(i); }
                 if let Some(i) = accept_ment_at.filter(|i| *i < cands.len()) {
                     let cd = &cands[i];
                     let m = Mention { id: cd.id.clone(), name: cd.name.clone(), all: cd.all };

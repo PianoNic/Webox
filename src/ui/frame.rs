@@ -119,7 +119,12 @@ impl eframe::App for App {
         if self.frames == 1 && self.shot.is_some() { if let Ok(v) = std::env::var("WEBOX_SHOT_DENSITY") { self.settings["density"] = json!(v); }
             if let Ok(v) = std::env::var("WEBOX_SHOT_COMPACT_VIEW") { self.settings["compact_view"] = json!(v == "1"); }
             // WEBOX_SHOT_NIGHT=1 renders the built-in Night Chat theme package (screenshot runs only, not saved).
-            if std::env::var_os("WEBOX_SHOT_NIGHT").is_some() { if !self.themes.started { self.start_themes(ctx); } self.use_theme(Some(crate::extras::themes::NIGHT_CHAT.into()), 0.0); } }
+            // WEBOX_SHOT_NIGHT=discord renders the built-in Discord theme instead (without its downloaded font, icons and sounds).
+            if let Some(v) = std::env::var_os("WEBOX_SHOT_NIGHT") {
+                if !self.themes.started { self.start_themes(ctx); }
+                let id = if v == "discord" { crate::extras::themes::DISCORD } else { crate::extras::themes::NIGHT_CHAT };
+                self.use_theme(Some(id.into()), 0.0);
+            } }
         // A theme package may bring its density (Night Chat: compact); otherwise the person's choice. The packages start first,
         // so the very first frame already has the stored theme's density.
         if !self.themes.started { self.start_themes(ctx); }
@@ -216,6 +221,16 @@ impl eframe::App for App {
             // WEBOX_SHOT_OPEN=<space id> opens that (sample) space, e.g. s2 = a direct chat.
             if self.frames == 30 { if let Ok(id) = std::env::var("WEBOX_SHOT_OPEN") { self.open_space(id); } }
             // WEBOX_SHOT_DRAFT=<space id> gives that (sample) space an unsent draft (the list row's draft icon; not saved).
+            // WEBOX_SHOT_DIALOG=leave|rename opens the open space's "Leave this space?" confirmation or its rename dialog.
+            if self.frames == 40 {
+                if let (Ok(d), Some(id)) = (std::env::var("WEBOX_SHOT_DIALOG"), self.selected.clone()) {
+                    match d.as_str() {
+                        "leave" => self.confirm_leave = Some(id),
+                        "rename" => self.rename_input = self.spaces.iter().find(|s| s.id == id).map(|s| s.title.clone()),
+                        _ => {}
+                    }
+                }
+            }
             if self.frames == 2 { if let Ok(id) = std::env::var("WEBOX_SHOT_DRAFT") { self.drafts.insert(id, "Draft".into()); } }
             // WEBOX_SHOT_LAYOUT=<file> renders a layout file (webox-ui-layout/1) instead of the built-in one; a file that does not
             // load prints its findings and leaves the built-in layout.

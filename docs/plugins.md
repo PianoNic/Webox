@@ -199,6 +199,8 @@ the behaviour suite loads every folder in `themes/` and fails on any finding.
 | `density` | `standard` or `compact`: the theme's density, over the person's choice. |
 | `kind` | `theme` (default) or `patch` (see **Theme patches** below). |
 | `presence` | `badges` (default) or `dots`: presence as plain coloured dots with a cut-out ring (`presence.online`, `presence.idle`, `presence.dnd`). |
+| `dialog` | `webex` (default) or `footer`: every dialog (confirmations, text input, plugin dialogs, ...) with a strong backdrop (a click on it closes the dialog), a borderless card, a large left-aligned title, a plain close X, and a footer strip with text-style secondary buttons and square filled primary buttons. Colours and sizes are the `dialog.*` values and `font.dialog_*` (`src/ui/theme/values.rs`). |
+| `scrollbars` | `webex` (default) or `thin`: scroll bars without track or arrows; the message list's thumb is `scroll.thumb` (8 pt, always shown while it scrolls), other areas take a muted thumb of the text colour. Side lists with the thin bar (`scroll.thin.handle`) keep it. |
 | `fonts` | `body`, `semibold` and `bold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. `body` is the UI font, `semibold` the weight of titles, names and selected labels, `bold` the weight of bold markup and headings in messages (without it, the semibold font). Remote fonts are refused. WOFF and WOFF2 files are not read: convert them to TTF first. |
 | `images` | name → a bundled PNG, JPEG, GIF or WebP file (4 MB each at most), or a fixed `https://` URL. Webox fetches a URL once, without cookies and without adding anything to it, and caches it; the theme's card lists the hosts. `preview` is shown on the theme's card. |
 | `userAssets` | `true`: `fonts`, `icons` and `sounds` may also name files the person has on their own computer, as `"user:<path>"` (see [User assets](#user-assets)). |
@@ -1444,7 +1446,11 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   conversation: a stage between the header and the messages, arranged by `surfaces.call_inline`, with "pop out" (`call.popout`)
   and full-screen buttons and a drag handle at its bottom edge (double-click: the default height); the call window opens
   only when popped out, and closing it brings the call back; while another conversation is open the stage is not shown;
-  the incoming-call toast stays as it is).
+  the incoming-call toast stays as it is). `mentions`: `list` (the @mention popup with 70 pt rows, name over e-mail
+  address, at the caret), `compact` (exactly over the message box, colours `mention_popup.*`: a small header per section,
+  40 pt rows with a 24 pt avatar and its presence dot, the name at the left and the e-mail address muted at the right, the
+  selected row a rounded fill; the all-mention comes after the people of the space, behind a thin line, and reads
+  `@everyone` with "Notify everyone in this space"; typing `@every` or `@all` finds it, and it is sent as Webex's @all).
 - Parts: `chat_header`, `space_tabs`, `message_list`, `composer` (the sections below). Values: `conversation.width.min`,
   `icon_button.size`, `icon_button.icon`, `icon_button.gap`.
 

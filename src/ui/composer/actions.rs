@@ -44,7 +44,7 @@ impl App {
     pub(super) fn mention_cands(&self, space: &Space, q: &str) -> Vec<mp::Cand> {
         let mut people = space.participants.clone();
         if space.direct { if let Some(p) = self.direct_person(space) { people.push(p); } }
-        mp::candidates(q, !space.direct, &people, &self.people, &self.me)
+        mp::candidates(q, !space.direct, &people, &self.people, &self.me, crate::ui::look::get().mentions_compact)
     }
 
     /// Mentions: with sample data the message is stored with its `<spark-mention>` HTML; signed in they are sent via `Req::Post`.
@@ -53,7 +53,7 @@ impl App {
         // Signed in: the mentions go to the data layer (`Req::Post`), which sends them as <spark-mention>.
         if self.client.is_some() {
             let refs = ms.iter().map(|m| crate::richtext::MentionRef { id: m.id.clone(), name: m.name.clone(), all: m.all }).collect();
-            self.send_text_with(text, refs, now);
+            self.send_text_with(ct::sendable(text, ms), refs, now);
             return;
         }
         if !matches!(self.compose, Compose::New | Compose::Reply { .. }) { self.send_text(text, now); return; }

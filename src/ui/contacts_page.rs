@@ -28,7 +28,7 @@ impl App {
         let mut people: Vec<Person> = self.people.iter().filter(|p| ql.is_empty() || p.name.to_lowercase().contains(&ql) || p.email.to_lowercase().contains(&ql)).cloned().collect();
         people.sort_by_cached_key(|p| p.name.to_lowercase()); // per frame: one lowercase copy per person, not per comparison
         let (fav, other): (Vec<Person>, Vec<Person>) = people.into_iter().partition(|p| self.is_favorite_person(p).is_some_and(|f| f.1));
-        ui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+        ui.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
         let mut menu_req: Option<(String, Rect)> = None;
         let mut chat: Option<Person> = None;
         let empty = fav.is_empty() && other.is_empty();

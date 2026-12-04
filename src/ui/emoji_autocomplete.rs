@@ -137,7 +137,7 @@ pub(crate) fn popup(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, pos: 
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
         c.set_clip_rect(inner);
         c.spacing_mut().item_spacing = Vec2::ZERO;
-        c.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+        c.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
         let overflow = items.len() as f32 * ROW_H > inner.height();
         crate::ui::widgets::vscroll().id_salt("eac-list").max_height(inner.height()).auto_shrink([false, false])
             .scroll_bar_visibility(if overflow { egui::scroll_area::ScrollBarVisibility::AlwaysVisible } else { egui::scroll_area::ScrollBarVisibility::AlwaysHidden })

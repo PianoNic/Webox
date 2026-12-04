@@ -186,7 +186,7 @@ impl App {
                 }
                 st.scroll_to_sel = false;
             }
-            gui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+            gui.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
             let out = sa.show_viewport(&mut gui, |ui, vp| {
                 let (area, _) = ui.allocate_exact_size(Vec2::new(grid.width() - 12.0, total), Sense::hover());
                 if flat.is_empty() && !q.is_empty() {

@@ -185,6 +185,7 @@ pub(crate) const BAR_STEP: f32 = 48.0;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn arrow_bar(ui: &mut Ui, id: Id, track: Rect, off: f32, max: f32, view_h: f32, dark: bool, round_top: bool) -> Option<f32> {
     if max < 0.5 { return None; }
+    if crate::ui::look::get().scroll_thin { return thin_bar(ui, id, track, off, max, view_h); }
     let (up, down) = (Rect::from_min_size(track.min, Vec2::new(track.width(), BAR_ARROW)), Rect::from_min_max(Pos2::new(track.left(), track.bottom() - BAR_ARROW), track.max));
     let inner = Rect::from_min_max(Pos2::new(track.left(), up.bottom()), Pos2::new(track.right(), down.top()));
     let len = (inner.height() * view_h / (view_h + max)).clamp(BAR_MIN_THUMB.min(inner.height()), inner.height());
@@ -221,6 +222,54 @@ pub(crate) fn arrow_bar(ui: &mut Ui, id: Id, track: Rect, off: f32, max: f32, vi
     chev(down, -1.0, d_resp.hovered());
     if to.is_some() { ui.ctx().request_repaint(); }
     to
+}
+
+/// The bar of a theme with `"scrollbars": "thin"` in place of [`arrow_bar`]: no track and no arrows, an 8 pt thumb with round
+/// ends 4 pt in from the right edge (`scroll.thumb`, `scroll.thumb:hovered`), always shown while the content scrolls. Dragging
+/// the thumb and clicking beside it work as on the arrow bar.
+pub(crate) fn thin_bar(ui: &mut Ui, id: Id, track: Rect, off: f32, max: f32, view_h: f32) -> Option<f32> {
+    let (len, thumb) = thin_thumb(track, off, max, view_h);
+    let inner = track.shrink2(Vec2::new(0.0, THIN_INSET));
+    let mut to = None;
+    let t_resp = ui.interact(track, id.with("sb-track"), egui::Sense::click());
+    let th_resp = ui.interact(thumb.expand2(Vec2::new(4.0, 0.0)), id.with("sb-thumb"), egui::Sense::drag());
+    if th_resp.dragged() {
+        to = Some((off + th_resp.drag_delta().y * max / (inner.height() - len).max(1.0)).clamp(0.0, max));
+    } else if t_resp.clicked() && !th_resp.hovered() {
+        if let Some(p) = t_resp.interact_pointer_pos() { to = Some((off + if p.y < thumb.top() { -view_h } else { view_h } * 0.9).clamp(0.0, max)); }
+    }
+    let t = crate::ui::theme::values::C::ScrollThumb;
+    let c = if th_resp.hovered() || th_resp.dragged() { crate::ui::theme::values::C::ScrollThumbHover.fixed() } else { t.fixed() };
+    ui.painter().rect_filled(thumb, THIN_W / 2.0, c);
+    if to.is_some() { ui.ctx().request_repaint(); }
+    to
+}
+
+const THIN_W: f32 = 8.0;
+const THIN_INSET: f32 = 4.0;
+
+/// The thin bar's thumb in `track`: (its length, its rectangle).
+pub(crate) fn thin_thumb(track: Rect, off: f32, max: f32, view_h: f32) -> (f32, Rect) {
+    let inner = track.shrink2(Vec2::new(0.0, THIN_INSET));
+    let len = (inner.height() * view_h / (view_h + max)).clamp(BAR_MIN_THUMB.min(inner.height()), inner.height());
+    let ty = inner.top() + (inner.height() - len) * (off / max.max(0.5)).clamp(0.0, 1.0);
+    (len, Rect::from_min_size(Pos2::new(track.right() - THIN_INSET - THIN_W, ty), Vec2::new(THIN_W, len)))
+}
+
+/// The global scroll style of a theme with `"scrollbars": "thin"` (panels, dialogs, pages): an 8 pt bar over the content's edge,
+/// no track, a muted thumb (the text colour at low opacity), a little stronger while the area is hovered or the bar used.
+pub(crate) fn thin_style() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        floating: true, bar_width: THIN_W, floating_width: THIN_W, floating_allocated_width: 0.0, handle_min_length: 40.0,
+        bar_inner_margin: 2.0, bar_outer_margin: 2.0, foreground_color: true,
+        dormant_background_opacity: 0.0, active_background_opacity: 0.0, interact_background_opacity: 0.0,
+        dormant_handle_opacity: 0.16, active_handle_opacity: 0.24, interact_handle_opacity: 0.36,
+    }
+}
+
+/// A scroll area's own bar style, or [`thin_style`] in a theme with `"scrollbars": "thin"`.
+pub(crate) fn themed_scroll(own: egui::style::ScrollStyle) -> egui::style::ScrollStyle {
+    if crate::ui::look::get().scroll_thin { thin_style() } else { own }
 }
 
 /// Key (under the area's id) of an offset set through the arrow bar, applied on the next frame.
