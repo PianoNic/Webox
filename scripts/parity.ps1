@@ -144,6 +144,8 @@ $Scenes = [ordered]@{
     # right-click menu, and the tooltip of the self panel's settings button.
     'night_chat_user_popout'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CARD = '1' }
     'discord_user_popout'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CARD = '1' }
+    # Your own popout from the self panel (Sign out and Quit with their own icons).
+    'discord_self_popout'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_MENU = 'status' }
     'night_chat_ctx_menu'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CTX = '4' }
     'discord_ctx_menu'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_CTX = '4' }
     'night_chat_tooltip'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '342,683' }

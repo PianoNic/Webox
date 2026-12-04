@@ -4,7 +4,8 @@
 //! From the top: a banner (the cover, else `profile_card.banner`), the 80 pt picture overlapping it with its presence dot, a
 //! status bubble next to it (the custom status, or "Set a status message"; it opens the status editor), the name, the
 //! e-mail and the custom status; then the entries in rounded cards (`profile_card.group.*`) with separators: Edit profile,
-//! the availability (its dot and name, ">" opens the presence submenu), Status; Settings, Help; Sign out (or Sign in), Exit.
+//! the availability (its dot and name, ">" opens the presence submenu), Status; Settings, Help; Sign out (a door with an arrow
+//! out; Sign in: the arrow going in), Exit (a power symbol, so quitting does not look like signing out).
 use crate::*;
 use crate::ui::theme::values::C;
 use super::menu::{self, Side};
@@ -43,8 +44,8 @@ impl App {
             ],
             vec![
                 if self.client.is_some() { Row { id: "signout", icon: Some("sign-out-regular"), dot: None, label: tr("Sign out").to_string(), sub: false } }
-                else { Row { id: "signin", icon: Some("sign-out-regular"), dot: None, label: tr("Sign in").to_string(), sub: false } },
-                Row { id: "exit", icon: Some("exit-room-regular"), dot: None, label: crate::tr!("ApplicationMenuController", "Exit %1").replace("%1", crate::i18n::APP_NAME), sub: false },
+                else { Row { id: "signin", icon: Some("sign-in-regular"), dot: None, label: tr("Sign in").to_string(), sub: false } },
+                Row { id: "exit", icon: Some("power-regular"), dot: None, label: crate::tr!("ApplicationMenuController", "Exit %1").replace("%1", crate::i18n::APP_NAME), sub: false },
             ],
         ];
         // Height: banner, the picture's part below it, name, e-mail, status, then the cards.
