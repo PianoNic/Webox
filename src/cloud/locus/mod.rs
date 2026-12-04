@@ -513,7 +513,7 @@ pub enum Route { Same, Changed, Offline }
 
 /// Why a reconnect starts (the call log).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Trigger { IceFailed, DownTooLong, NetworkChanged, NetworkRestored, AttemptFailed }
+pub enum Trigger { IceFailed, DownTooLong, NetworkChanged, NetworkRestored, AttemptFailed, DtlsStalled }
 
 impl Trigger {
     pub fn text(self) -> &'static str {
@@ -523,6 +523,7 @@ impl Trigger {
             Trigger::NetworkChanged => "local network address changed",
             Trigger::NetworkRestored => "network restored",
             Trigger::AttemptFailed => "the last attempt failed",
+            Trigger::DtlsStalled => "a line's DTLS handshake stalled",
         }
     }
 }

@@ -10,13 +10,34 @@ use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 use webrtc::ice::udp_mux::{UDPMuxDefault, UDPMuxParams};
 use webrtc::ice::udp_network::UDPNetwork;
 use webrtc::util::{Conn, Error};
 
 type Fut<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send + 'a>>;
 
-pub struct IceSocket { sock: tokio::net::UdpSocket, errs: Errs }
+pub struct IceSocket { sock: tokio::net::UdpSocket, errs: Errs, dtls: Arc<DtlsCount> }
+
+/// DTLS records (first byte 20..=63, RFC 7983) sent to / received from each remote port of one connection's socket: shows a
+/// handshake that stalls, and which of the server's ports it went to.
+#[derive(Debug, Default)]
+pub struct DtlsCount(std::sync::Mutex<Vec<(u16, u32, u32)>>);
+
+impl DtlsCount {
+    fn add(&self, b: &[u8], port: u16, out: bool) {
+        if !b.first().is_some_and(|x| (20..=63).contains(x)) { return; }
+        let Ok(mut v) = self.0.lock() else { return };
+        let e = match v.iter_mut().position(|e| e.0 == port) { Some(i) => &mut v[i], None => { if v.len() >= 8 { return; } v.push((port, 0, 0)); v.last_mut().unwrap() } };
+        if out { e.1 += 1 } else { e.2 += 1 }
+    }
+    /// e.g. `:5004 out 3 in 2`, every remote port, in order of first use.
+    pub fn text(&self) -> String {
+        let v = self.0.lock().map(|v| v.clone()).unwrap_or_default();
+        if v.is_empty() { return "none".into(); }
+        v.iter().map(|(p, o, i)| format!(":{p} out {o} in {i}")).collect::<Vec<_>>().join(", ")
+    }
+}
 
 /// The read errors in a row and when one was last logged (at most once a second).
 #[derive(Default)]
@@ -33,10 +54,11 @@ pub fn err_pause(row: u32, for_: std::time::Duration) -> Option<std::time::Durat
 }
 
 /// A UDP mux on `ip` (an ephemeral port; the unspecified address = every interface). Needs a running tokio runtime.
-pub fn mux(ip: IpAddr) -> std::io::Result<UDPNetwork> {
+/// `dtls` counts the DTLS records that pass.
+pub fn mux(ip: IpAddr, dtls: Arc<DtlsCount>) -> std::io::Result<UDPNetwork> {
     let s = std::net::UdpSocket::bind(SocketAddr::new(ip, 0))?;
     s.set_nonblocking(true)?;
-    let conn = IceSocket { sock: tokio::net::UdpSocket::from_std(s)?, errs: Errs::default() };
+    let conn = IceSocket { sock: tokio::net::UdpSocket::from_std(s)?, errs: Errs::default(), dtls };
     Ok(UDPNetwork::Muxed(UDPMuxDefault::new(UDPMuxParams::new(conn))))
 }
 
@@ -73,16 +95,16 @@ impl Conn for IceSocket {
         Box::pin(async move { Ok(self.sock.connect(addr).await?) })
     }
     fn recv<'a, 'c, 'b>(&'a self, buf: &'c mut [u8]) -> Fut<'b, usize> where 'a: 'b, 'c: 'b, Self: 'b {
-        Box::pin(async move { loop { match self.sock.recv(buf).await { Err(e) if transient(&e) => self.skip(&e).await, Ok(n) => { self.ok(); return Ok(n) } Err(e) => return Err(e.into()) } } })
+        Box::pin(async move { loop { match self.sock.recv(buf).await { Err(e) if transient(&e) => self.skip(&e).await, Ok(n) => { self.ok(); if let Ok(a) = self.sock.peer_addr() { self.dtls.add(&buf[..n], a.port(), false); } return Ok(n) } Err(e) => return Err(e.into()) } } })
     }
     fn recv_from<'a, 'c, 'b>(&'a self, buf: &'c mut [u8]) -> Fut<'b, (usize, SocketAddr)> where 'a: 'b, 'c: 'b, Self: 'b {
-        Box::pin(async move { loop { match self.sock.recv_from(buf).await { Err(e) if transient(&e) => self.skip(&e).await, Ok((n, a)) => { self.ok(); return Ok((n, a)) } Err(e) => return Err(e.into()) } } })
+        Box::pin(async move { loop { match self.sock.recv_from(buf).await { Err(e) if transient(&e) => self.skip(&e).await, Ok((n, a)) => { self.ok(); self.dtls.add(&buf[..n], a.port(), false); return Ok((n, a)) } Err(e) => return Err(e.into()) } } })
     }
     fn send<'a, 'c, 'b>(&'a self, buf: &'c [u8]) -> Fut<'b, usize> where 'a: 'b, 'c: 'b, Self: 'b {
-        Box::pin(async move { Ok(self.sock.send(buf).await?) })
+        Box::pin(async move { if let Ok(a) = self.sock.peer_addr() { self.dtls.add(buf, a.port(), true); } Ok(self.sock.send(buf).await?) })
     }
     fn send_to<'a, 'c, 'b>(&'a self, buf: &'c [u8], target: SocketAddr) -> Fut<'b, usize> where 'a: 'b, 'c: 'b, Self: 'b {
-        Box::pin(async move { Ok(self.sock.send_to(buf, target).await?) })
+        Box::pin(async move { self.dtls.add(buf, target.port(), true); Ok(self.sock.send_to(buf, target).await?) })
     }
     fn local_addr(&self) -> Result<SocketAddr, Error> { Ok(self.sock.local_addr()?) }
     fn remote_addr(&self) -> Option<SocketAddr> { self.sock.peer_addr().ok() }
@@ -93,6 +115,17 @@ impl Conn for IceSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dtls_records_are_counted_per_port() {
+        let d = DtlsCount::default();
+        d.add(&[22, 254, 253], 5004, true);
+        d.add(&[22, 254, 253], 5004, true);
+        d.add(&[22, 254, 253], 9000, false);
+        d.add(&[0, 1], 5004, false); // STUN
+        d.add(&[0x80, 111], 5004, false); // RTP
+        assert_eq!(d.text(), ":5004 out 2 in 0, :9000 out 0 in 1");
+    }
+
     #[test]
     fn read_errors_back_off_hard_after_30_s() {
         use std::time::Duration as D;

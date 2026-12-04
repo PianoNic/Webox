@@ -470,6 +470,15 @@ impl Session {
     /// Every `MEDIA_REPORT` while joined: one call-log line per media connection (`Media::report`), so a dropped call shows
     /// which line had no checks or no media.
     pub(super) fn media_report_tick(&mut self) {
+        // a line whose DTLS stalls: the server would release the call about 10 s after ICE connected, so the media is
+        // rebuilt well before that (a new connection per line, the official media reconnect)
+        let stalled = self.calls.cur.as_ref().filter(|c| c.answered && c.roap_done && c.recovery.attempts < MEDIA_RECONNECT_MAX)
+            .and_then(|c| c.media.as_ref()).and_then(|m| m.stalled_line());
+        if let Some(name) = stalled {
+            if let Some(m) = self.calls.cur.as_ref().and_then(|c| c.media.as_ref()) { for l in m.report() { dbg_conn(&l); } }
+            dbg_conn(&format!("call: {name}: DTLS not done {} s after ICE connected, rebuilding the media", crate::cloud::media::DTLS_STALL.as_secs()));
+            return self.media_rebuild(Trigger::DtlsStalled);
+        }
         let Some(c) = self.calls.cur.as_mut().filter(|c| c.answered) else { return };
         let every = if c.media.as_ref().is_some_and(|m| m.age() < Duration::from_secs(20)) { MEDIA_REPORT_EARLY } else { MEDIA_REPORT };
         if c.report_at.is_some_and(|t| t.elapsed() < every) { return; }

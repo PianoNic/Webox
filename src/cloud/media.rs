@@ -153,7 +153,15 @@ struct Line {
     remote: std::sync::Mutex<String>,
     /// RTCP packets that reached this connection's receivers and senders (the call log's report).
     rtcp_in: Arc<AtomicU64>,
+    /// DTLS records through this connection's socket, per server port (the call log's report).
+    dtls: Arc<super::ice_socket::DtlsCount>,
+    /// When ICE last became connected (None while it isn't): `stalled_line`.
+    ice_up: Arc<std::sync::Mutex<Option<Instant>>>,
 }
+
+/// A line whose ICE is connected this long without its DTLS handshake done is stalled (`Media::stalled_line`). Lines that
+/// work finish within about 0.5 s; the server releases the call about 10 s after ICE connects when one doesn't.
+pub const DTLS_STALL: Duration = Duration::from_secs(3);
 
 /// A video track we send (camera on `video/main`, share on `video/slides`) and the far end's key frame requests for it
 /// (RTCP PLI / FIR).
@@ -276,7 +284,7 @@ pub fn route_probe(to: std::net::SocketAddr) -> Option<IpAddr> {
 }
 
 /// Needs the tokio runtime (the ICE socket is registered with it).
-fn settings(net: Net) -> Result<SettingEngine, String> {
+fn settings(net: Net, dtls: Arc<super::ice_socket::DtlsCount>) -> Result<SettingEngine, String> {
     let mut s = SettingEngine::default();
     // a short network gap only disconnects (and recovers); Failed, the media gone for good, after a minute without checks
     s.set_ice_timeouts(Some(Duration::from_secs(5)), Some(Duration::from_secs(60)), Some(Duration::from_secs(1)));
@@ -297,7 +305,7 @@ fn settings(net: Net) -> Result<SettingEngine, String> {
     let ip = keep.unwrap_or(IpAddr::from([0, 0, 0, 0]));
     s.set_network_types(vec![if ip.is_ipv4() { NetworkType::Udp4 } else { NetworkType::Udp6 }]);
     if let Some(ip) = keep { s.set_ip_filter(Box::new(move |a| a == ip)); }
-    s.set_udp_network(super::ice_socket::mux(ip).map_err(|e| format!("ICE socket: {e}"))?);
+    s.set_udp_network(super::ice_socket::mux(ip, dtls).map_err(|e| format!("ICE socket: {e}"))?);
     Ok(s)
 }
 
@@ -534,7 +542,8 @@ impl Media {
             m.register_codec(RTCRtpCodecParameters { capability: opus_cap(), payload_type: AUDIO_PT, ..Default::default() }, RTPCodecType::Audio).map_err(|e| e.to_string())?;
         }
         let registry = register_default_interceptors(Registry::new(), &mut m).map_err(|e| e.to_string())?;
-        let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(settings(net)?).build();
+        let dtls = Arc::new(super::ice_socket::DtlsCount::default());
+        let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(settings(net, dtls.clone())?).build();
         let ice_servers = turn.filter(|t| !t.url.is_empty()).map(|t| vec![RTCIceServer { urls: vec![t.url], username: t.username, credential: t.password, ..Default::default() }]).unwrap_or_default();
         let pc = Arc::new(api.new_peer_connection(RTCConfiguration { ice_servers, ..Default::default() }).await.map_err(|e| e.to_string())?);
         let (state, keyframe) = (Arc::new(AtomicU8::new(0)), Arc::new(AtomicBool::new(false)));
@@ -552,7 +561,13 @@ impl Media {
                 RTCPeerConnectionState::New => 0, _ => 1 }, Ordering::SeqCst);
             Box::pin(async {})
         }));
-        pc.on_ice_connection_state_change(Box::new(move |s| { log_state(t0, &format!("{name} ice"), s); Box::pin(async {}) }));
+        let ice_up: Arc<std::sync::Mutex<Option<Instant>>> = Arc::default();
+        let iu = ice_up.clone();
+        pc.on_ice_connection_state_change(Box::new(move |s| {
+            log_state(t0, &format!("{name} ice"), s);
+            if let Ok(mut t) = iu.lock() { *t = (s == webrtc::ice_transport::ice_connection_state::RTCIceConnectionState::Connected).then(Instant::now).or(t.filter(|_| s == webrtc::ice_transport::ice_connection_state::RTCIceConnectionState::Completed)); }
+            Box::pin(async {})
+        }));
         pc.sctp().transport().on_state_change(Box::new(move |s| { log_state(t0, &format!("{name} dtls"), s); Box::pin(async {}) }));
         // the pair ICE sends on (types and ports only: no addresses in the call log)
         pc.sctp().transport().ice_transport().on_selected_candidate_pair_change(Box::new(move |p| {
@@ -589,7 +604,7 @@ impl Media {
             }
             _ => None,
         };
-        Ok(Line { role, pc, state, answered: AtomicBool::new(false), tx, remote: Default::default(), rtcp_in })
+        Ok(Line { role, pc, state, answered: AtomicBool::new(false), tx, remote: Default::default(), rtcp_in, dtls, ice_up })
     }
 
     fn line(&self, role: Role) -> Option<&Line> { self.lines.iter().find(|l| l.role == role) }
@@ -690,7 +705,12 @@ impl Media {
     /// One line's remote description (its section of an ANSWER or a server OFFER), made fit for webrtc-rs, into its connection.
     fn take_remote(&self, l: &Line, session: &[&str], sec: &[&str], offer: bool) -> Result<(), String> {
         let mid = self.rt.block_on(l.pc.local_description()).map(|d| sdp_compat::first_mid(&d.sdp)).filter(|m| !m.is_empty()).unwrap_or_else(|| "0".into());
-        let (sdp, fixes) = sdp_compat::webrtc_compat(&sdp::one_line(session, sec), &mid);
+        let one = sdp::one_line(session, sec);
+        #[cfg(test)]
+        let one = if std::env::var("WEBOX_TEST_ALL_CANDIDATES").as_deref() == Ok("1") { one } else { sdp::best_candidate_only(&one) };
+        #[cfg(not(test))]
+        let one = sdp::best_candidate_only(&one);
+        let (sdp, fixes) = sdp_compat::webrtc_compat(&one, &mid);
         if !fixes.is_empty() { dbg_conn(&format!("call: {}: remote sdp adapted for webrtc-rs: {}", l.role.name(), fixes.join(", "))); }
         // webrtc-rs ignores the candidates of an inactive line, so it would never connect and the server would wait for it.
         // Nothing is sent on a line without a camera / share, whatever its direction. A later description changes it.
@@ -867,9 +887,15 @@ m="), 1) } else { sdp };
                     _ => {}
                 }
             }
-            format!("call: {} at {} ms: {:?} ice {ice} dtls {dtls} dir={dir} {pair}; rtp out {sent} in {}; rtcp in {}",
-                l.role.name(), self.t0.elapsed().as_millis(), l.state(), rx(l.role), l.rtcp_in.load(Ordering::Relaxed))
+            format!("call: {} at {} ms: {:?} ice {ice} dtls {dtls} ({}) dir={dir} {pair}; rtp out {sent} in {}; rtcp in {}",
+                l.role.name(), self.t0.elapsed().as_millis(), l.state(), l.dtls.text(), rx(l.role), l.rtcp_in.load(Ordering::Relaxed))
         }).collect()
+    }
+
+    /// A line whose ICE has been connected for `DTLS_STALL` while its DTLS handshake isn't done (its name). The server
+    /// would release the call; the media is rebuilt instead (`Session::media_report_tick`).
+    pub fn stalled_line(&self) -> Option<&'static str> {
+        self.lines.iter().find(|l| l.state() != MediaState::Connected && l.ice_up.lock().ok().and_then(|t| *t).is_some_and(|t| t.elapsed() >= DTLS_STALL)).map(|l| l.role.name())
     }
 
     /// How long ago this media leg was made (the call log's report schedule).
@@ -1153,6 +1179,11 @@ mod tests {
         assert_eq!(a.state(), MediaState::Connected, "the call's state is the audio's");
         assert!(b.rx_packets.load(Ordering::Relaxed) >= 40, "audio flows");
         assert!(!line_up(&a, Role::Video) && !line_up(&a, Role::Slides));
+        assert_eq!(a.stalled_line(), None, "no line has ICE up without DTLS");
+        // a line whose ICE connected long ago while its DTLS isn't done is stalled (the media gets rebuilt)
+        *a.line(Role::Slides).unwrap().ice_up.lock().unwrap() = Instant::now().checked_sub(DTLS_STALL);
+        assert_eq!(a.stalled_line(), Some("video/slides"));
+        *a.line(Role::Slides).unwrap().ice_up.lock().unwrap() = None;
         // the connection gives up: no share into it any more, the call goes on
         a.line(Role::Slides).unwrap().state.store(3, Ordering::SeqCst);
         assert!(!a.share_negotiated() && a.state() == MediaState::Connected);

@@ -115,6 +115,17 @@ pub fn sections(sdp: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     (session, out)
 }
 
+/// The description with only its highest-priority UDP candidate (ties: the first). The Webex media server gives each
+/// line two ports (5004, 9000) by address and by name; webrtc-rs checks them all, and a line whose DTLS goes to another of
+/// the server's ports than the one the server took for it never completes its handshake (the call is released after
+/// about 10 s). With one candidate the line's 5-tuple is the same for ICE, DTLS and media.
+pub fn best_candidate_only(sdp: &str) -> String {
+    let prio = |l: &str| l.strip_prefix("a=candidate:").and_then(|c| { let f: Vec<&str> = c.split_whitespace().collect(); f.get(2).filter(|t| t.eq_ignore_ascii_case("udp")).and(f.get(3)?.parse::<u32>().ok()) });
+    let best = sdp.lines().map(str::trim).filter_map(|l| prio(l).map(|p| (p, l))).fold(None::<(u32, &str)>, |a, (p, l)| if a.is_none_or(|(q, _)| p > q) { Some((p, l)) } else { a });
+    let Some((_, keep)) = best else { return sdp.to_string() };
+    sdp.lines().map(str::trim).filter(|l| !l.starts_with("a=candidate:") || *l == keep).map(|l| format!("{l}\r\n")).collect()
+}
+
 /// The section's port is 0: refused, no transport.
 pub fn is_refused(section: &[&str]) -> bool { section[0].split_whitespace().nth(1) == Some("0") }
 
@@ -157,6 +168,14 @@ pub fn compose(session: &[String], sections: &[Vec<String>]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_candidate_per_line() {
+        let s = "m=audio 5004 X 111\r\na=candidate:2 1 UDP 2130706175 192.0.2.10 9000 typ host\r\na=candidate:1 1 UDP 2130706431 192.0.2.10 5004 typ host\r\n\
+            a=candidate:1r1 1 UDP 2130706430 192.0.2.11 5004 typ host\r\na=rtcp-mux\r\n";
+        assert_eq!(best_candidate_only(s), "m=audio 5004 X 111\r\na=candidate:1 1 UDP 2130706431 192.0.2.10 5004 typ host\r\na=rtcp-mux\r\n");
+        assert_eq!(best_candidate_only("m=audio 0 X 111\r\n"), "m=audio 0 X 111\r\n", "no candidate: unchanged");
+    }
 
     /// Every line of a composed description stands for itself, and one m-line of it alone is a whole description again.
     #[test]
