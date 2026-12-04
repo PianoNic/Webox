@@ -59,7 +59,7 @@ impl GcmStream {
             if self.partial.len() == 16 { self.ghash.update(&[*ghash::Block::from_slice(&self.partial)]); self.partial.clear(); }
         }
         let whole = rest.len() / 16 * 16;
-        let blocks: Vec<ghash::Block> = rest[..whole].chunks_exact(16).map(|c| *ghash::Block::from_slice(c)).collect();
+        let blocks: Vec<ghash::Block> = rest[..whole].as_chunks::<16>().0.iter().map(|c| *ghash::Block::from_slice(c)).collect();
         self.ghash.update(&blocks);
         self.partial.extend_from_slice(&rest[whole..]);
         let start = out.len();

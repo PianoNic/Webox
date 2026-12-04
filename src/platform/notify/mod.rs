@@ -98,6 +98,9 @@ enum Out { Open(Option<String>), Button(Toast, &'static str), #[cfg(any(target_o
 
 struct TrayMenu { pos: (i32, i32), opened: f64, focused: bool, hwnd: Option<isize>, placed: Option<(i32, i32, i32, i32)> }
 
+/// A toast for the data API: (id, kind, shown at in Unix ms, space, title, body).
+pub(crate) type ToastView = (u64, &'static str, Option<i64>, Option<String>, String, String);
+
 #[derive(Default)]
 pub(crate) struct Hub {
     t0: Option<Instant>, toasts: Vec<Toast>, next: u64, last: f64, out: Vec<Out>,
@@ -140,7 +143,7 @@ impl Hub {
     /// Changes whenever a toast comes or goes (the data API's change check).
     pub(crate) fn generation(&self) -> u64 { (self.next << 8) | self.toasts.len() as u64 }
     /// The toasts on screen for the data API: (id, kind, shown at in Unix ms, space, title, body).
-    pub(crate) fn data_view(&self, now_ms: i64) -> Vec<(u64, &'static str, Option<i64>, Option<String>, String, String)> {
+    pub(crate) fn data_view(&self, now_ms: i64) -> Vec<ToastView> {
         let clock = self.t0.map(|t| t.elapsed().as_secs_f64());
         self.toasts.iter().filter(|t| !t.dismissed).map(|t| {
             let kind = match t.kind {

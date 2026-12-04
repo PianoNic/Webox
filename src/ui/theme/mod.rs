@@ -53,7 +53,7 @@ impl ThemeId {
         crate::ui::widgets::tr(self.english()).to_string()
     }
     pub(crate) fn is_dark(self) -> bool {
-        match self { ThemeId::HighContrast => hc::window_is_dark(), _ => self.idx() % 2 == 0 }
+        match self { ThemeId::HighContrast => hc::window_is_dark(), _ => self.idx().is_multiple_of(2) }
     }
     /// The dark theme of the same colour family (used by "Always use dark theme" for calls).
     pub(crate) fn dark_variant(self) -> ThemeId { if self == ThemeId::HighContrast { self } else { ThemeId::EVERY[self.idx() & !1] } }

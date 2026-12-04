@@ -148,7 +148,7 @@ impl Session {
 
     fn open_media(&mut self, c: &audio::Choice) -> Result<(Media, String), String> {
         let engine = self.calls.engine.get_or_insert_with(audio::Engine::new);
-        let info = engine.open(&c.input, &c.output).map_err(|e| { dbg_conn(&format!("call: audio devices failed: {}", scrub(&e))); e })?;
+        let info = engine.open(&c.input, &c.output).inspect_err(|e| { dbg_conn(&format!("call: audio devices failed: {}", scrub(e))); })?;
         engine.io.set_volume(c.volume);
         c.apply_smart(&engine.io);
         engine.io.set_call(true); // echo cancellation and gain control on the call microphone
@@ -167,9 +167,9 @@ impl Session {
         let ip = route_ip(target);
         self.calls.route = (target, target.and_then(route_probe));
         dbg_conn(&format!("call: route interface {}", ip.map_or("unknown (all interfaces)", |i| if i.is_ipv4() { "found (IPv4)" } else { "found (IPv6)" })));
-        let m = Media::new(io, None, Net::Route(ip)).map_err(|e| { dbg_conn(&format!("call: media setup failed: {}", scrub(&e))); e })?;
+        let m = Media::new(io, None, Net::Route(ip)).inspect_err(|e| { dbg_conn(&format!("call: media setup failed: {}", scrub(e))); })?;
         m.muted.store(self.calls.muted, Ordering::Relaxed);
-        let offer = m.offer().map_err(|e| { dbg_conn(&format!("call: offer failed: {}", scrub(&e))); e })?;
+        let offer = m.offer().inspect_err(|e| { dbg_conn(&format!("call: offer failed: {}", scrub(e))); })?;
         dbg_conn(&format!("call: offer ready ({} bytes) {}", offer.len(), crate::cloud::sdp::summary(&offer)));
         Ok((m, offer))
     }

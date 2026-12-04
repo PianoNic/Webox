@@ -110,7 +110,7 @@ fn sound(s: &gst::Sample) -> Option<Packet> {
     let buf = s.buffer()?;
     let pts = buf.pts().map_or(0.0, |t| t.nseconds() as f64 / 1e9);
     let map = buf.map_readable().ok()?;
-    let data = map.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let data = map.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     Some(Packet::Audio { pts, rate: ai.rate(), ch: ai.channels() as u16, data })
 }
 

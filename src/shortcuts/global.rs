@@ -69,7 +69,9 @@ fn run(shared: Arc<Mutex<Shared>>) {
         for (idx, c) in wanted {
             let Some(code) = vk(c.key) else { continue };
             let mut m = MOD_NOREPEAT;
-            if c.ctrl { m |= MOD_CONTROL } if c.alt { m |= MOD_ALT } if c.shift { m |= MOD_SHIFT }
+            if c.ctrl { m |= MOD_CONTROL }
+            if c.alt { m |= MOD_ALT }
+            if c.shift { m |= MOD_SHIFT }
             let id = idx as i32 + 1;
             if unsafe { RegisterHotKey(HWND(std::ptr::null_mut()), id, HOT_KEY_MODIFIERS(m.0), code) }.is_ok() { active.push(id); ok.insert(idx); }
         }

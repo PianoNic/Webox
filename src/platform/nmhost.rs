@@ -108,15 +108,15 @@ pub fn register(config: &Path, on: bool) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         let dirs: Vec<(PathBuf, bool, &[&str])> = {
             let s = home.join("Library/Application Support");
-            vec![(s.join("Google/Chrome/NativeMessagingHosts"), false, &set[0].2[..]), (s.join("Chromium/NativeMessagingHosts"), false, &set[0].2[..]),
-                (s.join("Microsoft Edge/NativeMessagingHosts"), false, &set[1].2[..]), (s.join("Mozilla/NativeMessagingHosts"), true, &[][..])]
+            vec![(s.join("Google/Chrome/NativeMessagingHosts"), false, set[0].2), (s.join("Chromium/NativeMessagingHosts"), false, set[0].2),
+                (s.join("Microsoft Edge/NativeMessagingHosts"), false, set[1].2), (s.join("Mozilla/NativeMessagingHosts"), true, &[][..])]
         };
         #[cfg(not(target_os = "macos"))]
         let cfg = crate::system::xdg_config_home().unwrap_or_else(|| home.join(".config"));
         #[cfg(not(target_os = "macos"))]
         let dirs: Vec<(PathBuf, bool, &[&str])> = vec![
-            (cfg.join("google-chrome/NativeMessagingHosts"), false, &set[0].2[..]), (cfg.join("chromium/NativeMessagingHosts"), false, &set[0].2[..]),
-            (cfg.join("microsoft-edge/NativeMessagingHosts"), false, &set[1].2[..]), (home.join(".mozilla/native-messaging-hosts"), true, &[][..]),
+            (cfg.join("google-chrome/NativeMessagingHosts"), false, set[0].2), (cfg.join("chromium/NativeMessagingHosts"), false, set[0].2),
+            (cfg.join("microsoft-edge/NativeMessagingHosts"), false, set[1].2), (home.join(".mozilla/native-messaging-hosts"), true, &[][..]),
         ];
         for (d, ff, origins) in dirs {
             let file = d.join(format!("{HOST_NAME}.json"));

@@ -1,0 +1,3 @@
+# egui drawing helpers take the painter, the rectangle, the theme and the item's own values; bundling those into a struct
+# per call would only move the list. Also keeps the plugin API's exported functions as they are.
+too-many-arguments-threshold = 10

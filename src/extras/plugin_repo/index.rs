@@ -121,7 +121,7 @@ pub fn check_contract(major: u16, minor: u16) -> Result<(), String> {
 
 /// This build's platform key in `files`.
 pub fn platform() -> String {
-    let os = match std::env::consts::OS { "macos" => "macos", "windows" => "windows", o => o };
+    let os = std::env::consts::OS;
     format!("{os}-{}", std::env::consts::ARCH)
 }
 

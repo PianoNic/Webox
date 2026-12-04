@@ -135,7 +135,7 @@ impl App {
                 }
                 // Hint at the top.
                 let hint = format!("{}\n{}", tr("Select a portion of the screen to capture,"), tr("press Enter to capture the full screen"));
-                let g2 = ui.fonts(|f| f.layout(hint.into(), F::Subtitle.font(), Color32::WHITE, 700.0));
+                let g2 = ui.fonts(|f| f.layout(hint, F::Subtitle.font(), Color32::WHITE, 700.0));
                 let hr = Rect::from_center_size(pos2(view.center().x, view.top() + 40.0 + g2.size().y / 2.0), g2.size() + Vec2::new(32.0, 20.0));
                 if sel.is_none_or(|s| !s.intersects(hr)) {
                     ui.painter().rect_filled(hr, 10.0, Color32::from_black_alpha(200));
@@ -335,7 +335,7 @@ mod tests {
         use ashpd::{desktop::ResponseError, Error};
         assert!(matches!(portal_outcome(Err(Error::Response(ResponseError::Cancelled))), Some(Grab::Cancelled)));
         assert!(matches!(portal_outcome(Err(Error::Response(ResponseError::Other))), Some(Grab::Failed(DENIED))));
-        assert!(matches!(portal_outcome(Err(Error::Zbus(zbus::Error::InvalidReply))), None)); // no portal: X11 fallback or toast
+        assert!(portal_outcome(Err(Error::Zbus(zbus::Error::InvalidReply))).is_none()); // no portal: X11 fallback or toast
         assert!(matches!(portal_outcome(Ok(None)), Some(Grab::Failed(FAILED))));
         let mut jpg = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(8, 4).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();

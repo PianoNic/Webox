@@ -67,7 +67,7 @@ pub fn install() {
     let h = HANDLER.with(|c| c.get_or_init(|| unsafe { msg_send![Handler::alloc(mtm), init] }).clone());
     register(&h);
     unsafe {
-        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(&*h, sel!(willFinishLaunching:),
+        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(&h, sel!(willFinishLaunching:),
             Some(NSApplicationWillFinishLaunchingNotification), None);
     }
 }

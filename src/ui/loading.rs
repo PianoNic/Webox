@@ -47,7 +47,7 @@ fn logo_frame(ctx: &egui::Context, now: f64) -> Option<egui::TextureId> {
     let fr = match have {
         Some(f) => f,
         None => {
-            let cell = DECODED.get_or_init(|| { let c = Mutex::new(None); c });
+            let cell = DECODED.get_or_init(|| {  Mutex::new(None) });
             static STARTED: std::sync::Once = std::sync::Once::new();
             STARTED.call_once(|| { std::thread::spawn(|| { let v = decode(); *DECODED.get().unwrap().lock().unwrap() = Some(v); }); });
             let ready = cell.lock().unwrap().take();
@@ -136,9 +136,9 @@ impl App {
             let done_id = egui::Id::new("splash-done");
             if !ctx.data(|d| d.get_temp::<bool>(done_id)).unwrap_or(false) {
                 let t0: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(egui::Id::new("splash-t0"), || now));
-                let loaded = !self.spaces.is_empty() && self.selected.as_ref().map_or(true, |id| self.messages.contains_key(id));
+                let loaded = !self.spaces.is_empty() && self.selected.as_ref().is_none_or(|id| self.messages.contains_key(id));
                 let ready_t: Option<f64> = if loaded { Some(ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(egui::Id::new("splash-ready"), || now))) } else { None };
-                let settled = ready_t.map_or(false, |t| now - t >= 1.5);
+                let settled = ready_t.is_some_and(|t| now - t >= 1.5);
                 let nothing_to_wait_for = self.spaces.is_empty() && st.starts_with("Connected") && now - t0 > 10.0; // account without spaces
                 if settled || nothing_to_wait_for || now - t0 > 30.0 {
                     ctx.data_mut(|d| d.insert_temp(done_id, true));

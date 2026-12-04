@@ -238,7 +238,8 @@ mod tests {
     fn compact_rows_fit_their_content() {
         let c = &COMPACT;
         // two-line list row: title (15.6, about 18.7 high) centred 9.5 above and subtitle (13, about 15.6) 10 below the centre
-        assert!(9.5 + 18.7 / 2.0 <= c.row_h / 2.0 && 10.0 + 15.6 / 2.0 <= c.row_h / 2.0);
+        assert!(9.5 + 18.7 / 2.0 <= c.row_h / 2.0);
+        assert!(10.0 + 15.6 / 2.0 <= c.row_h / 2.0);
         assert!(c.row_avatar <= c.row_h && c.row_pitch - c.row_h == STANDARD.row_pitch - STANDARD.row_h);
         assert_eq!(c.row_text_x, c.row_avatar_left + c.row_avatar + 12.0); // text 12 after the avatar, as in Standard
         assert_eq!(STANDARD.row_text_x, STANDARD.row_avatar_left + STANDARD.row_avatar + 12.0);

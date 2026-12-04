@@ -121,7 +121,7 @@ impl Picker {
         let fresh = std::mem::take(&mut f.list);
         self.sources.retain(|s| fresh.iter().any(|n| key(n) == key(s)));
         for n in &fresh { match self.sources.iter_mut().find(|s| key(s) == key(n)) { Some(s) => *s = n.clone(), None => self.sources.push(n.clone()) } }
-        self.sources.sort_by_key(|s| view::is_app(s));
+        self.sources.sort_by_key(view::is_app);
         if self.sel.is_some_and(|k| !self.sources.iter().any(|s| key(s) == k)) { self.sel = None; }
         for (k, pic) in std::mem::take(&mut f.pics) {
             match pic {

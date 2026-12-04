@@ -31,7 +31,8 @@ impl Fixture {
     fn start() -> Fixture {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
-        let (routes, hits): (Arc<Mutex<HashMap<String, Route>>>, Arc<Mutex<Vec<(String, u16)>>>) = Default::default();
+        let routes: Arc<Mutex<HashMap<String, Route>>> = Default::default();
+        let hits: Arc<Mutex<Vec<(String, u16)>>> = Default::default();
         let (r, h) = (routes.clone(), hits.clone());
         std::thread::spawn(move || for s in l.incoming().flatten() {
             let mut rd = BufReader::new(s.try_clone().unwrap());

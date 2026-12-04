@@ -24,7 +24,7 @@ pub fn webrtc_compat(sdp: &str, mid: &str) -> (String, Vec<&'static str>) {
         let b = l.as_bytes();
         if b.len() < 2 || b[1] != b'=' || !b[0].is_ascii_lowercase() { fix("malformed line dropped"); continue; }
         if b[0] == b'm' { sections.push(vec![]); }
-        sections.last_mut().map(|s| s.push(l.to_string()));
+        if let Some(s) = sections.last_mut() { s.push(l.to_string()) }
     }
     let (mut session, media) = (sections.remove(0), sections);
     // session level

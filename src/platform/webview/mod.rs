@@ -22,6 +22,7 @@
 //!     or a `message` event, including `idbroker.authorize.response`) — the injected SCRAPER wraps those
 //!     and re-posts, and the Rust side also parses a raw JSON `code` / `code=` out of whatever arrives, and
 //!   * the **DOM** (kept as a last-resort fallback).
+//!
 //! `webox` keeps the PKCE verifier and does the token exchange (`auth::exchange`); no password or token
 //! passes through the webview.
 

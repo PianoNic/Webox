@@ -120,7 +120,6 @@ fn select_proxy(get: &dyn Fn(&str) -> Option<String>, host: &str) -> Option<Prox
     p
 }
 
-fn io_err(m: String) -> tungstenite::Error { tungstenite::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, m)) }
 
 fn tcp(host: &str, port: u16) -> std::io::Result<TcpStream> {
     let mut last = None;
@@ -149,9 +148,19 @@ fn tunnel(s: &mut TcpStream, p: &Proxy, host: &str, port: u16) -> std::io::Resul
 
 /// Connects the websocket `url` (ws / wss) with the shared trust store, through the environment's proxy when there is one.
 /// Blocking; the stream has a handshake timeout, the caller sets its own read timeout afterwards.
-pub fn connect_ws(url: &str) -> tungstenite::Result<(tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>, tungstenite::handshake::client::Response)> {
-    let u = url::Url::parse(url).map_err(|e| io_err(format!("bad websocket url: {e}")))?;
-    let host = u.host_str().ok_or_else(|| io_err("websocket url without host".into()))?.trim_matches(['[', ']']).to_string();
+/// Fails with the error's text (tungstenite's error type is large, and the caller only logs it).
+pub fn connect_ws(url: &str) -> Result<(tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>, tungstenite::handshake::client::Response), String> {
+    let s = ws_socket(url).map_err(|e| e.to_string())?;
+    tungstenite::client_tls_with_config(url, s, None, Some(tungstenite::Connector::Rustls(config()))).map_err(|e| match e {
+        tungstenite::HandshakeError::Failure(f) => f.to_string(),
+        tungstenite::HandshakeError::Interrupted(_) => "websocket handshake interrupted".into(),
+    })
+}
+
+/// The TCP connection for `connect_ws` (through the proxy when there is one), with the handshake timeouts set.
+fn ws_socket(url: &str) -> std::io::Result<TcpStream> {
+    let u = url::Url::parse(url).map_err(|e| std::io::Error::other(format!("bad websocket url: {e}")))?;
+    let host = u.host_str().ok_or_else(|| std::io::Error::other("websocket url without host"))?.trim_matches(['[', ']']).to_string();
     let tls = u.scheme() == "wss";
     let port = u.port_or_known_default().unwrap_or(if tls { 443 } else { 80 });
     let proxy = if tls { proxy_for(&host) } else { None };
@@ -162,10 +171,7 @@ pub fn connect_ws(url: &str) -> tungstenite::Result<(tungstenite::WebSocket<tung
     s.set_nodelay(true)?;
     s.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
     s.set_write_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    tungstenite::client_tls_with_config(url, s, None, Some(tungstenite::Connector::Rustls(config()))).map_err(|e| match e {
-        tungstenite::HandshakeError::Failure(f) => f,
-        tungstenite::HandshakeError::Interrupted(_) => io_err("websocket handshake interrupted".into()),
-    })
+    Ok(s)
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@
 //!   antialiasing, so a pixel is in or out by its centre), bilinear sampling without mipmaps, over the feathered background
 //!   disc, at the layout's fractional device-pixel position (32 pt avatars at x = n.3 pt sit 0.375 px off the grid at 125 %);
 //! * after: `round::render` from the 192 px picture, on the pixel grid.
+//!
 //! Scores against the reference at the same position: RMS error (0-255) on the edge band and inside, and the high-frequency
 //! (Laplacian) energy inside relative to the reference (1.0 = as sharp as ideal, < 1 blurred, > 1 aliased / ringing).
 #![cfg(test)]
@@ -25,7 +26,7 @@ fn picture(side: u32) -> image::RgbaImage {
         let d = (dx * dx + dy * dy).sqrt();
         let shade = if d < 0.2 { 1.35 } else if fy > 0.72 && dx.abs() < 0.32 { 0.75 } else { 1.0 };
         let ring = if (d * 60.0).sin() > 0.6 && d >= 0.2 { 0.85 } else { 1.0 };
-        let stripe = if fy > 0.86 && ((fx * 48.0) as u32) % 2 == 0 { 0.7 } else { 1.0 };
+        let stripe = if fy > 0.86 && ((fx * 48.0) as u32).is_multiple_of(2) { 0.7 } else { 1.0 };
         let f = shade * ring * stripe;
         let c = |i: usize| ((a[i] + (b[i] - a[i]) * k) * f).min(255.0) as u8;
         image::Rgba([c(0), c(1), c(2), 255])

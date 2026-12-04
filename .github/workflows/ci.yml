@@ -55,6 +55,14 @@ jobs:
 
       - run: cargo test --locked
 
+      # Clippy on every target. For now it only reports (RUSTFLAGS cleared here, the job's -D warnings would turn its
+      # lints into errors); it fails CI once the files that open pull requests change are clean too.
+      - name: Clippy
+        if: github.event_name != 'release'
+        env:
+          RUSTFLAGS: ''
+        run: cargo clippy --locked --all-targets
+
       # docs/theming-engine.md §8: the behaviour suite against the built-in layout, Night Chat and the example themes in
       # themes/ (also part of `cargo test` above; its own step so a layout regression is named).
       - name: Behaviour suite (default layout, Night Chat, example themes)
@@ -140,6 +148,14 @@ jobs:
 
       - run: cargo test --locked
 
+      # Clippy on every target. For now it only reports (RUSTFLAGS cleared here, the job's -D warnings would turn its
+      # lints into errors); it fails CI once the files that open pull requests change are clean too.
+      - name: Clippy
+        if: github.event_name != 'release'
+        env:
+          RUSTFLAGS: ''
+        run: cargo clippy --locked --all-targets
+
   macos:
     name: Build and test (macOS)
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
@@ -164,6 +180,14 @@ jobs:
       - run: cargo build --locked -p webox --bin webox -p collabhost_slash_commands -p collabhost_pride_theme
 
       - run: cargo test --locked
+
+      # Clippy on every target. For now it only reports (RUSTFLAGS cleared here, the job's -D warnings would turn its
+      # lints into errors); it fails CI once the files that open pull requests change are clean too.
+      - name: Clippy
+        if: github.event_name != 'release'
+        env:
+          RUSTFLAGS: ''
+        run: cargo clippy --locked --all-targets
 
       # Which media tests really ran here (VideoToolbox / AVFoundation) and which skipped for want of a desktop or encoder.
       - name: Media backends on this runner

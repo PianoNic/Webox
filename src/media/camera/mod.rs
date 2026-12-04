@@ -141,7 +141,7 @@ impl Default for Look { fn default() -> Look { Look { mirror: true, rotation: 0,
 /// Renders `src` into an `ow` x `oh` RGBA image with the look applied.
 pub fn render(src: &Raw, ow: usize, oh: usize, look: &Look) -> Vec<u8> {
     let mut out = vec![0u8; ow * oh * 4];
-    for px in out.chunks_exact_mut(4) { px[3] = 255; }
+    for px in out.as_chunks_mut::<4>().0 { px[3] = 255; }
     if ow == 0 || oh == 0 || !src.valid() { return out; }
     let rot = look.rotation % 4;
     let (rw, rh) = if rot % 2 == 1 { (src.h as f32, src.w as f32) } else { (src.w as f32, src.h as f32) };
@@ -204,7 +204,7 @@ pub fn exposure_gain(mean: f32) -> f32 {
 }
 fn saturate(px: &mut [u8], s: f32) {
     if (s - 1.0).abs() < 0.01 { return; }
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0 {
         let l = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
         for c in &mut p[..3] { *c = (l + (*c as f32 - l) * s).clamp(0.0, 255.0) as u8; }
     }
@@ -634,7 +634,7 @@ mod tests {
         fn name(&self) -> String { "black".into() }
         fn next(&mut self) -> Result<Option<Raw>, Fail> {
             std::thread::sleep(Duration::from_millis(33));
-            let mut d = vec![16u8; 64 * 36]; d.extend(std::iter::repeat(128u8).take(64 * 18));
+            let mut d = vec![16u8; 64 * 36]; d.extend(std::iter::repeat_n(128u8, 64 * 18));
             Ok(Some(Raw { pix: Pix::Nv12, w: 64, h: 36, stride: 64, uv_off: 64 * 36, data: d }))
         }
     }
@@ -684,7 +684,7 @@ mod tests {
         assert!(!is_black(&test_pattern(0.0)));
         for f in frames() { assert!(!is_black(&f), "{:?}", f.pix); }
         // a dim but real picture (a dark room) is not black
-        let dim: Vec<u8> = (0..64 * 36).map(|i| if i % 64 < 32 { 20 } else { 90 }).chain(std::iter::repeat(128).take(64 * 18)).collect();
+        let dim: Vec<u8> = (0..64 * 36).map(|i| if i % 64 < 32 { 20 } else { 90 }).chain(std::iter::repeat_n(128, 64 * 18)).collect();
         assert!(!is_black(&Raw { pix: Pix::Nv12, w: 64, h: 36, stride: 64, uv_off: 64 * 36, data: dim }));
     }
 

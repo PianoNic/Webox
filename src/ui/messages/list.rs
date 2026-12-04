@@ -263,7 +263,7 @@ impl App {
         ctx.data_mut(|d| d.insert_temp(k_gen, (generation, quiet)));
         // Within one screen of the top: ask for the page before the oldest loaded message (once, not while loading, not at the start).
         if should_request_older(seen_frames, next_pinned, off, out.inner_rect.height(), max, loading, reached, !msgs.is_empty(), quiet >= 3) { self.request_older(&ctx, id); }
-        if next_pinned && prev_max.map_or(true, |p| (p - max).abs() > 0.5) { ctx.request_repaint(); } // late image heights
+        if next_pinned && prev_max.is_none_or(|p| (p - max).abs() > 0.5) { ctx.request_repaint(); } // late image heights
         self.lightbox(ui.ctx(), msgs);
         self.video_viewer(ui.ctx(), t);
         self.reaction_picker_draw(ui);
@@ -301,7 +301,7 @@ impl App {
         let Ok(script) = std::env::var("WEBOX_SHOT_SCRIPT") else { return };
         for step in script.split(',') {
             let Some((f, what)) = step.split_once(':') else { continue };
-            if f.trim().parse::<u32>().ok() != Some(self.frames as u32) { continue; }
+            if f.trim().parse::<u32>().ok() != Some(self.frames) { continue; }
             match what.trim() {
                 "up" => ctx.data_mut(|d| d.insert_temp(Id::new("msg-script-up"), true)),
                 // Repro of "the messages arrive after the chat is open": stash the open chat's messages, put them back later.

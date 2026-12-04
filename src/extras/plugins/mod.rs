@@ -763,7 +763,7 @@ impl Plugins {
             return Err(crate::trq!("Checksum (SHA-256) does not match; not installed").into_owned());
         }
         let old_i = self.list.iter().position(|e| e.source.as_ref().is_some_and(|s| s.pkg == inst.pkg));
-        let enabled = old_i.map_or(true, |i| self.list[i].enabled || self.list[i].error.is_some());
+        let enabled = old_i.is_none_or(|i| self.list[i].enabled || self.list[i].error.is_some());
         let old = old_i.map(|i| { let mut e = self.list.remove(i); self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(&mut e); lock(&self.chats).forget(&e.key); e.source.unwrap() });
         let reload_old = |me: &mut Self| if let Some(o) = &old {
             let mut e = Self::entry(store::path_of(&me.install_root, o), &o.pkg, &Map::new(), Some(o.clone()));

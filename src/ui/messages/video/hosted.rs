@@ -143,7 +143,7 @@ impl App {
         let mut step = self.hosted_step(ctx, &mut h, now);
         if matches!(step, Step::Stay) && self.hosted_draw(ctx, t, &h, now) { step = Step::Close; }
         match step {
-            Step::Stay => { self.msgx.hosted = Some(h); return; }
+            Step::Stay => { self.msgx.hosted = Some(h);}
             Step::Close => self.hosted_end(h),
             Step::Fallback(why) => {
                 let (link, title) = (h.link.clone(), h.title.clone());

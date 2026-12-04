@@ -11,6 +11,7 @@
 //!   POST `<team.url>/conversations/<id>/participants`; list = GET `<team.url>/conversations`; the team list request is
 //!   `/teams?includeTeamMembers=false&includeTeamConversations=true`.
 //! - "Leave" on a 1:1 hides it (a `HIDE` activity comes back).
+//!
 //! Nothing here runs on its own: every write is sent only when the user picks the action. Tests cover the bodies only.
 use super::*;
 use std::sync::Mutex;

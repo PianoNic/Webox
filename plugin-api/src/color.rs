@@ -40,7 +40,8 @@ fn from_hsl(h: f64, s: f64, l: f64) -> u32 {
     let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
     let p = 2.0 * l - q;
     let f = |mut t: f64| {
-        if t < 0.0 { t += 1.0 } if t > 1.0 { t -= 1.0 }
+        if t < 0.0 { t += 1.0 }
+        if t > 1.0 { t -= 1.0 }
         if t < 1.0 / 6.0 { p + (q - p) * 6.0 * t } else if t < 0.5 { q } else if t < 2.0 / 3.0 { p + (q - p) * (2.0 / 3.0 - t) * 6.0 } else { p }
     };
     pack(f(h + 1.0 / 3.0), f(h), f(h - 1.0 / 3.0))

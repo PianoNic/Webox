@@ -158,14 +158,14 @@ impl Session {
     pub(super) fn add_conversation(&mut self, id: &str, c: &Value) -> bool {
         if st(c, "id") != id { return false }
         let (mut people, mut teams) = (HashMap::new(), HashMap::new());
-        let mut one = vec![self.space_of(&c, &mut people, &mut teams)];
+        let mut one = vec![self.space_of(c, &mut people, &mut teams)];
         // A team's general space is titled "Allgemein" like in the list load (lists.rs `name_team_generals`).
         super::lists::name_team_generals(&mut one, &mut teams, &crate::tr!("QObject", "General"));
         let sp = one.remove(0);
         self.spaces.insert(sp.id.clone(), sp.clone());
         dbg_conn("new conversation: added to the list");
         let _ = self.out.send(Resp::List(ListPatch::Upsert(sp)));
-        let _ = self.out.send(Resp::List(ListPatch::Info(spaces_ext::space_info(&c))));
+        let _ = self.out.send(Resp::List(ListPatch::Info(spaces_ext::space_info(c))));
         // A team the list doesn't know yet: its name / colour come with the list (fallback reload).
         if teams.keys().any(|t| !spaces_ext::team_known(t)) { self.live.reload_at = Some(Instant::now() + RELOAD_DEBOUNCE); }
         self.fetch_images();

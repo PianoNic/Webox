@@ -27,7 +27,7 @@ fn spec() -> synth::Spec { synth::Spec { w: W, h: H, fps: FPS, frames: FRAMES, r
 
 #[cfg(windows)]
 fn make(path: &std::path::Path) -> Result<(), String> {
-    synth::write(path, spec(), &|i, rgba| { let [r, g, b] = want(i as f64 / FPS as f64); for p in rgba.chunks_exact_mut(4) { p.copy_from_slice(&[r, g, b, 255]); } })
+    synth::write(path, spec(), &|i, rgba| { let [r, g, b] = want(i as f64 / FPS as f64); for p in rgba.as_chunks_mut::<4>().0.iter_mut() { p.copy_from_slice(&[r, g, b, 255]); } })
 }
 
 #[cfg(target_os = "linux")]
@@ -40,7 +40,7 @@ fn make(path: &std::path::Path) -> Result<(), String> {
 /// macOS: AVAssetWriter (H.264 + AAC in MP4), like Media Foundation on Windows.
 #[cfg(target_os = "macos")]
 fn make(path: &std::path::Path) -> Result<(), String> {
-    synth::write(path, spec(), &|i, rgba| { let [r, g, b] = want(i as f64 / FPS as f64); for p in rgba.chunks_exact_mut(4) { p.copy_from_slice(&[r, g, b, 255]); } })
+    synth::write(path, spec(), &|i, rgba| { let [r, g, b] = want(i as f64 / FPS as f64); for p in rgba.as_chunks_mut::<4>().0.iter_mut() { p.copy_from_slice(&[r, g, b, 255]); } })
 }
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn make(_path: &std::path::Path) -> Result<(), String> { Err("no video encoder on this platform".into()) }
@@ -109,7 +109,7 @@ fn file_source_loops() {
     assert!(colours[blue..].iter().any(|c| near(*c, [255, 0, 0])), "{colours:?}");
 
     use crate::media::camera::hook;
-    let mut s = hook::open_source(&path, 360).ok().expect("camera source");
+    let mut s = hook::open_source(&path, 360).expect("camera source");
     assert_eq!((s.mode().w, s.mode().h), (640, 360));
     let t = std::time::Instant::now();
     let mut n = 0;
@@ -193,7 +193,7 @@ fn player_plays_seeks_and_ends() {
 fn playlists_are_not_played() {
     let path = temp("mp4");
     std::fs::write(&path, b"#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nhttp://example.invalid/a.ts\n#EXT-X-ENDLIST\n").unwrap();
-    let e = first_frame(&path).err().expect("refused");
+    let e = first_frame(&path).map(|_| ()).expect_err("refused");
     assert!(e.contains("not a known video container"), "{e}");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

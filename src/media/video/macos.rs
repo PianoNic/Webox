@@ -63,7 +63,7 @@ pub(crate) fn bgra_to_rgba(pb: &CVPixelBuffer) -> Option<(usize, usize, Vec<u8>)
             let src = std::slice::from_raw_parts(base, stride * (h - 1) + w * 4);
             let mut out = vec![0u8; w * h * 4];
             for y in 0..h {
-                for (d, s) in out[y * w * 4..(y + 1) * w * 4].chunks_exact_mut(4).zip(src[y * stride..y * stride + w * 4].chunks_exact(4)) {
+                for (d, s) in out[y * w * 4..(y + 1) * w * 4].as_chunks_mut::<4>().0.iter_mut().zip(src[y * stride..y * stride + w * 4].as_chunks::<4>().0.iter()) {
                     d.copy_from_slice(&[s[2], s[1], s[0], 255]);
                 }
             }
@@ -320,7 +320,7 @@ fn bgra_buffer(w: u32, h: u32, rgba: &[u8]) -> Result<CFRetained<CVPixelBuffer>,
         if !base.is_null() {
             let dst = std::slice::from_raw_parts_mut(base, stride * h as usize);
             for y in 0..h as usize {
-                for (d, s) in dst[y * stride..y * stride + w as usize * 4].chunks_exact_mut(4).zip(rgba[y * w as usize * 4..(y + 1) * w as usize * 4].chunks_exact(4)) {
+                for (d, s) in dst[y * stride..y * stride + w as usize * 4].as_chunks_mut::<4>().0.iter_mut().zip(rgba[y * w as usize * 4..(y + 1) * w as usize * 4].as_chunks::<4>().0.iter()) {
                     d.copy_from_slice(&[s[2], s[1], s[0], 255]);
                 }
             }

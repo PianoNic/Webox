@@ -94,7 +94,9 @@ fn run_x11(shared: Arc<Mutex<Shared>>) {
             for (idx, combo) in wanted {
                 let Some(code) = keysym(combo.key).and_then(code_of) else { continue };
                 let mut m = ModMask::from(0u16);
-                if combo.ctrl { m |= ModMask::CONTROL } if combo.alt { m |= ModMask::M1 } if combo.shift { m |= ModMask::SHIFT }
+                if combo.ctrl { m |= ModMask::CONTROL }
+                if combo.alt { m |= ModMask::M1 }
+                if combo.shift { m |= ModMask::SHIFT }
                 let all = extra.iter().all(|&e| c.grab_key(false, root, m | e, code, GrabMode::ASYNC, GrabMode::ASYNC).map(|ck| ck.check().is_ok()).unwrap_or(false));
                 if all { active.push((code, u16::from(m), idx)); ok.insert(idx); }
                 else { for e in extra { let _ = c.ungrab_key(code, root, m | e); } }
@@ -142,7 +144,9 @@ fn trigger(c: &Combo) -> Option<String> {
         _ => return None,
     };
     let mut s = String::new();
-    if c.ctrl { s += "CTRL+" } if c.alt { s += "ALT+" } if c.shift { s += "SHIFT+" }
+    if c.ctrl { s += "CTRL+" }
+    if c.alt { s += "ALT+" }
+    if c.shift { s += "SHIFT+" }
     Some(s + &name)
 }
 

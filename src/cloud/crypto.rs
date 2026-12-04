@@ -72,7 +72,7 @@ impl Session {
         if text.split('.').count() != 5 { return text.to_string(); }
         if let Some(p) = self.hist.plain.get(text) { return p.clone(); } // already decrypted (a refold of a known space)
         let out = self.decrypt_uncached(text, key_url);
-        if let Some(p) = out.as_ref().ok() { self.hist.plain.insert(text.to_string(), p.clone()); }
+        if let Ok(p) = out.as_ref() { self.hist.plain.insert(text.to_string(), p.clone()); }
         out.unwrap_or_else(|_| "🔒 (couldn't decrypt)".into())
     }
 

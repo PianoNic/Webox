@@ -104,8 +104,8 @@ fn without_clips(text: &str) -> String {
 }
 
 /// The HTML of a message with a quote, the official client's shape: `<blockquote class='messageQuote'>` + author (person
-/// mention when the uuid is known) + `<br/>` + the summary of what the quoted message shared (`Shared`, when it shared files)
-/// + `<br/>` + the quoted message's HTML (or its escaped text without the file lines) when it has text + `</blockquote>` +
+/// mention when the uuid is known) + `<br/>` + the summary of what the quoted message shared (`Shared`, when it shared files) +
+/// `<br/>` + the quoted message's HTML (or its escaped text without the file lines) when it has text + `</blockquote>` +
 /// the new text's HTML.
 pub(crate) fn quote_html(author: &str, author_uuid: Option<&str>, quoted_html: &str, quoted_text: &str, shared: &[String], new_html: &str) -> String {
     let who = match author_uuid {
