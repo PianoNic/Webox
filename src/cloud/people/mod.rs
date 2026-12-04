@@ -157,14 +157,7 @@ pub const PRESENCE_RECHECK_MS: i64 = 60_000;
 /// status (call, meeting, DND …) ends. The snapshot is asked again once the status's own end (`expiresTime`) has passed
 /// without an update, so a call that ended without an event doesn't stay forever.
 #[derive(Default, Debug)]
-pub struct Book { seq: HashMap<String, i64>, time: HashMap<String, i64>, ends: HashMap<String, i64>, last: HashMap<String, i64>, rechecks: HashMap<String, u32> }
-
-/// The wait before the next snapshot of a person after `n` rechecks that brought no new end: one minute, doubling up to
-/// `PRESENCE_RECHECK_MAX_MS`. A status the service keeps reporting with an end in the past (a stale out-of-office or
-/// calendar entry) is otherwise asked about every minute for the whole session.
-pub fn recheck_after(n: u32) -> i64 { (PRESENCE_RECHECK_MS << n.min(5)).min(PRESENCE_RECHECK_MAX_MS) }
-/// The longest wait between rechecks of one person.
-pub const PRESENCE_RECHECK_MAX_MS: i64 = 30 * 60_000;
+pub struct Book { seq: HashMap<String, i64>, time: HashMap<String, i64>, ends: HashMap<String, i64>, last: HashMap<String, i64> }
 
 impl Book {
     /// Whether `u` is newer than what was applied; remembers its order and the status's end. Like the desktop client
@@ -181,24 +174,17 @@ impl Book {
         if u.last > 0 { self.last.insert(u.uuid.clone(), u.last); }
         if let Some(status) = &u.status {
             match u.until.filter(|_| !matches!(status.as_str(), "" | "active" | "inactive")) {
-                // A real end ahead: rechecked when it passes, the back-off starts over.
-                Some(end) if end > now => { self.ends.insert(u.uuid.clone(), end); self.rechecks.remove(&u.uuid); }
-                Some(_) => { let n = self.rechecks.get(&u.uuid).copied().unwrap_or(0); self.ends.insert(u.uuid.clone(), now + recheck_after(n)); }
-                None => { self.ends.remove(&u.uuid); self.rechecks.remove(&u.uuid); }
+                Some(end) => { self.ends.insert(u.uuid.clone(), end.max(now + if end <= now { PRESENCE_RECHECK_MS } else { 0 })); }
+                None => { self.ends.remove(&u.uuid); }
             }
         }
         true
     }
-    /// People whose transient status has ended without an update; each is asked again after `recheck_after` (1, 2, 4 …
-    /// min, at most 30).
+    /// People whose transient status has ended without an update; each is asked again at most every `PRESENCE_RECHECK_MS`.
     pub fn due(&mut self, now: i64) -> Vec<String> {
         let mut d: Vec<String> = self.ends.iter().filter(|(_, e)| **e <= now).map(|(k, _)| k.clone()).collect();
         d.sort();
-        for k in &d {
-            let n = self.rechecks.entry(k.clone()).or_insert(0);
-            self.ends.insert(k.clone(), now + recheck_after(*n));
-            *n += 1;
-        }
+        for k in &d { self.ends.insert(k.clone(), now + PRESENCE_RECHECK_MS); }
         d
     }
 }

@@ -37,7 +37,7 @@ pub(super) fn blocked(r: &Req) -> bool {
             PostKind::New => false,
             PostKind::Reply(a) | PostKind::Edit(a) => any(&[a]),
         },
-        Req::SetPresence { status: _, ttl: _ } | Req::SetFeature { key: _, val: _ } | Req::Token { access: _, kms: _ } | Req::DeleteCalls(_) => false,
+        Req::SetPresence { status: _, ttl: _ } | Req::SetDisplayName(_) | Req::SetFeature { key: _, val: _ } | Req::Token { access: _, kms: _ } | Req::DeleteCalls(_) => false,
         Req::SendFiles(f) => any(&[&f.space]) || f.parent.as_deref().is_some_and(is_external) || mentions(&f.mentions),
         Req::DownloadFile { key, path: _, then: _ } => any(&[key]),
         Req::Flag { space, msg, on: _, flag_url: _ } | Req::MarkUnread { space, msg } => any(&[space, msg]),

@@ -74,23 +74,6 @@ pub(super) fn sys_time(date: &str, time: &str, today: &str, yesterday: &str) -> 
     else { format!("{} {time}", date_de(date)) }
 }
 
-/// A system row's vertical layout, Discord's: a group's gap above it (none right after another system row, so a run of them
-/// packs), 2 pt padding, its text (at least one line of `line`), 2 pt padding. The message after it starts a new group with
-/// its own gap, so the space above and below is the same. (gap above, top of the text from the row's top, row height).
-pub(super) fn sys_metrics(after_sys: bool, text_h: f32, line: f32) -> (f32, f32, f32) {
-    let gap = if after_sys { 0.0 } else { COZY_GROUP_GAP };
-    (gap, gap + COZY_PAD, gap + COZY_PAD + text_h.max(line) + COZY_PAD)
-}
-
-/// Where the time goes, from the sentence's top left, and the height of sentence and time: 4 pt after the last line's end
-/// with its baseline on that line's (`last_base`, `time_base` its own); a time that does not fit the `wrap` width goes on a
-/// line of its own below, on that line's baseline.
-pub(super) fn time_spot(last_right: f32, last_base: f32, text_h: f32, time_w: f32, time_base: f32, wrap: f32, line: f32) -> (Vec2, f32) {
-    let x = last_right + 4.0;
-    if x + time_w <= wrap || last_right <= 0.0 { (Vec2::new(if last_right <= 0.0 { 0.0 } else { x }, last_base - time_base), text_h) }
-    else { (Vec2::new(0.0, last_base + line - time_base), text_h + line) }
-}
-
 /// The icon of a system row (asked for by name: a theme may draw its own, else Momentum's), its colour, and its tilt.
 fn kind_icon(kind: SysKind, t: &Th, c: &Mc) -> (&'static str, Color32, f32) {
     match kind {
@@ -104,7 +87,6 @@ fn kind_icon(kind: SysKind, t: &Th, c: &Mc) -> (&'static str, Color32, f32) {
         SysKind::Join => ("arrow-tail-down-bold", t.green, -std::f32::consts::FRAC_PI_2),
         SysKind::Leave => ("arrow-tail-down-bold", c.danger, std::f32::consts::FRAC_PI_2),
         SysKind::Rename => ("edit-filled", t.text2, 0.0),
-        SysKind::Deleted => ("delete-regular", t.text2, 0.0),
         SysKind::Other => ("info-circle-regular", t.text2, 0.0),
     }
 }
@@ -118,7 +100,7 @@ impl App {
 
     /// A system row in the chat-app look (see the module). A collapsed join/leave row (`Message.group`) opens its list of
     /// people on a click outside the names, like the Webex row.
-    pub(super) fn sys_row(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, m: &Message, after_sys: bool) {
+    pub(super) fn sys_row(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, m: &Message) {
         let w = ui.available_width();
         let (today, yesterday) = day_ref(self.client.is_some());
         let parts = row_pieces(m, &self.me.name);
@@ -136,34 +118,25 @@ impl App {
             at += n;
             job.append(&p.text, 0.0, egui::TextFormat { font_id: font.clone(), color: col, line_height: Some(line(&font)), ..Default::default() });
         }
-        let lh = line(&muted);
-        job.wrap.max_width = (w - SB_W - COZY_RIGHT - COZY_TEXT_X).max(40.0);
-        let wrap = job.wrap.max_width;
-        let g = ui.fonts(|f| f.layout_job(job));
-        // The time is its own galley in 12 pt, set on the sentence's baseline after its last word (or on a line of its own).
         let small = FontId::proportional(12.0 * super::super::widgets::msg_scale());
-        let tg = ui.painter().layout_no_wrap(sys_time(&m.date, &m.time, &today, &yesterday), small, t.text2);
-        let baseline = |g: &Galley, row: usize| g.rows.get(row).and_then(|r| r.glyphs.first()).map(|x| x.pos.y);
-        let last = g.rows.len().saturating_sub(1);
-        let (last_right, last_base) = (g.rows.last().map_or(0.0, |r| r.rect.right()), baseline(&g, last).unwrap_or(lh * 0.75));
-        let (time_at, text_h) = time_spot(last_right, last_base, g.size().y, tg.size().x, baseline(&tg, 0).unwrap_or(0.0), wrap, lh);
-        // egui sets a line's text at its top: move it down to the middle of the line, as CSS line-height does.
-        let shift = ((lh - ui.fonts(|f| f.row_height(&muted))) / 2.0).max(0.0).round();
-        let (gap, line_top, row_h) = sys_metrics(after_sys, text_h, lh);
+        job.append(&sys_time(&m.date, &m.time, &today, &yesterday), 4.0, egui::TextFormat { font_id: small, color: t.text2, line_height: Some(line(&muted)), ..Default::default() });
+        let tx = COZY_TEXT_X;
+        job.wrap.max_width = (w - SB_W - COZY_RIGHT - tx).max(40.0);
+        let g = ui.fonts(|f| f.layout_job(job));
+        let row_h = COZY_GROUP_GAP + COZY_PAD + g.size().y.max(COZY_LINE) + COZY_PAD;
         let (row, resp) = ui.allocate_exact_size(Vec2::new(w, row_h), Sense::click());
         record_row(ui.ctx(), &m.id, row);
         self.info_row_select(ui, m, row);
-        let boxr = Rect::from_min_max(pos2(row.left(), row.top() + gap), pos2(row.right() - SB_W, row.bottom()));
+        let boxr = Rect::from_min_max(pos2(row.left(), row.top() + COZY_GROUP_GAP), pos2(row.right() - SB_W, row.bottom()));
         if !ui.is_rect_visible(row.expand(40.0)) { return; }
         let hovered = super::super::widgets::hover_ok(ui, boxr);
         let p = ui.painter().clone();
         if hovered { p.rect_filled(boxr, egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, t.hover); }
-        let top = row.top() + line_top;
+        let top = boxr.top() + COZY_PAD;
         let (icon, col, tilt) = kind_icon(kind, t, c);
-        let ir = Rect::from_center_size(pos2(row.left() + COZY_AVATAR_X + COZY_AVATAR / 2.0, top + lh / 2.0), Vec2::splat(ICON));
+        let ir = Rect::from_center_size(pos2(row.left() + COZY_AVATAR_X + COZY_AVATAR / 2.0, top + COZY_LINE / 2.0), Vec2::splat(ICON));
         if tilt == 0.0 { self.icons.paint(ui, icon, ir, col) } else { self.icons.paint_rotated(ui, icon, ir, col, tilt) }
-        let origin = pos2(row.left() + COZY_TEXT_X, top + shift);
-        p.galley(origin + time_at, tg, t.text2);
+        let origin = pos2(row.left() + tx, top);
         let name_at = |pt: egui::Pos2| -> Option<SysPerson> {
             if !Rect::from_min_size(origin, g.size()).contains(pt) { return None; }
             let i = g.cursor_from_pos(pt - origin).ccursor.index;
@@ -185,7 +158,7 @@ impl App {
                 return;
             }
         }
-        if !m.group.is_empty() { self.group_popover(ui, c, m, &resp, pos2(row.left() + COZY_TEXT_X, boxr.bottom())); }
+        if !m.group.is_empty() { self.group_popover(ui, c, m, &resp, pos2(row.left() + tx, boxr.bottom())); }
     }
 }
 
@@ -246,32 +219,6 @@ mod tests {
         let ev = crate::cloud::SysEvent { kind: SysKind::Leave, template: "{{0}} left the space.", args: vec![person("Mara Lind", false)] };
         let m = Message { notice: "x".into(), sys: Some(Box::new(ev)), ..Default::default() };
         assert_eq!(shown(&row_pieces(&m, "Alex Muster")), [("Mara Lind".into(), true), (crate::trq!("{{0}} left the space.").replace("{{0}}", ""), false)]);
-    }
-
-    #[test]
-    fn spacing_is_a_group_start_and_runs_pack() {
-        // After a message (with reactions, a thread or not): the group gap above, 2 pt, one 22 pt line, 2 pt. The next message
-        // starts a group (its own 2 + 17 above its header), so the space on both sides is 2 + 17 + 2.
-        assert_eq!(sys_metrics(false, 22.0, 22.0), (COZY_GROUP_GAP, COZY_GROUP_GAP + 2.0, COZY_GROUP_GAP + 26.0));
-        let (gap, top, h) = sys_metrics(false, 22.0, 22.0);
-        let below = h - (top + 22.0);
-        assert_eq!(top - gap, below, "as much padding below the line as above it");
-        assert_eq!(gap + (top - gap), COZY_PAD + COZY_GROUP_GAP, "the gap above equals the next message's group gap below");
-        // Right after another system row: no gap, the rows stack 26 pt apart.
-        assert_eq!(sys_metrics(true, 22.0, 22.0), (0.0, 2.0, 26.0));
-        // Two lines, and never less than one line.
-        assert_eq!(sys_metrics(false, 44.0, 22.0).2, COZY_GROUP_GAP + 48.0);
-        assert_eq!(sys_metrics(true, 10.0, 22.0).2, 26.0);
-    }
-
-    #[test]
-    fn time_sits_on_the_baseline() {
-        // The last line ends at x 300 with its baseline at 17; the 12 pt time's own baseline is at 11: 6 lower than its top.
-        assert_eq!(time_spot(300.0, 17.0, 22.0, 90.0, 11.0, 600.0, 22.0), (Vec2::new(304.0, 6.0), 22.0));
-        // No room left on the line: on a line of its own, on that line's baseline, and the row grows by a line.
-        assert_eq!(time_spot(560.0, 17.0, 22.0, 90.0, 11.0, 600.0, 22.0), (Vec2::new(0.0, 28.0), 44.0));
-        // A second line of text: the time follows its last line.
-        assert_eq!(time_spot(120.0, 39.0, 44.0, 90.0, 11.0, 600.0, 22.0), (Vec2::new(124.0, 28.0), 44.0));
     }
 
     #[test]

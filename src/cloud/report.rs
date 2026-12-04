@@ -37,7 +37,7 @@ pub(super) fn job_name(job: &Job) -> (String, &'static str) {
             Req::Favorite(..) => "favorite space", Req::Hide(_) => "hide space", Req::Leave(_) => "leave space", Req::Rename(..) => "rename space",
             Req::AddPerson(..) => "add person", Req::Call(_) => "call", Req::Direct { .. } => "start direct chat", Req::Group { .. } => "create group space",
             Req::DirectorySearch(_) => "directory search", Req::SearchMessages(_) => "message search", Req::SendGif { .. } => "send gif", Req::Post { .. } => "post message",
-            Req::SetPresence { .. } => "set presence", Req::SetFeature { .. } => "set feature toggle", Req::SendFiles(_) => "send files",
+            Req::SetPresence { .. } => "set presence", Req::SetDisplayName(_) => "change display name", Req::SetFeature { .. } => "set feature toggle", Req::SendFiles(_) => "send files",
             Req::DownloadFile { .. } => "download file", Req::Flag { .. } => "flag message", Req::Flags => "load flags", Req::MarkUnread { .. } => "mark unread",
             Req::PostQuote { .. } => "post quote", Req::CallHistory => "load call history", Req::DeleteCalls(_) => "delete call history",
             Req::Calendar => "load calendar", Req::Schedule(_) => "schedule meeting", Req::PersonalRoom => "load personal room", Req::PersonInfo { .. } => "load person details",

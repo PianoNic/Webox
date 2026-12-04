@@ -6,11 +6,13 @@
 //! margins 16 / 32, footer "Reset to default" where the page has a reset.
 //! Search: a 32 high field, results popup radius 12, 500 ms debounce, rows with text / description / path.
 //! Screenshot env: `WEBOX_SHOT_SETTINGS=<page>` (general, audio, smartaudio, video, share, notifications, messages, calls, notifmeetings,
-//! appearance, accessibility, shortcuts, privacy, messaging, meetings, join, layout, lobby, calling, dock, block, devices, accessories, customize (or sidebar), development, plugins),
+//! appearance, accessibility, shortcuts, privacy, messaging, meetings, join, layout, lobby, calling, dock, block, devices, accessories, customize (or sidebar), development, plugins, account, profiles),
+//! optional `WEBOX_SHOT_PROFILE_NAME=<text>` (the Profiles form with that name typed in),
 //! optional `WEBOX_SHOT_SETTINGS_SEARCH=<text>`.
 use crate::*;
 
 pub(crate) mod kit;
+mod account_page;
 mod customize_page;
 mod dev_page;
 pub(crate) mod nav;
@@ -67,6 +69,7 @@ impl App {
                 self.set_tab(Tab::Settings);
                 if let Some(p) = nav::by_name(&n) { self.with_sui(ctx, |s| { s.page = p; if let Some(par) = nav::parent(p) { s.open.push(par); } }); }
                 if let Ok(q) = std::env::var("WEBOX_SHOT_SETTINGS_SEARCH") { self.with_sui(ctx, |s| { s.search = q.clone(); s.applied = q; }); }
+                self.shot_profile_edit(ctx);
             }
         }
         self.poll_picks(now);
@@ -200,6 +203,8 @@ impl App {
             Page::Development => self.page_development(ui, t, now),
             Page::Plugins => self.page_plugins(ui, t, now),
             Page::Themes => self.page_themes(ui, t, now),
+            Page::Account => self.page_account(ui, t),
+            Page::Profiles => self.page_profiles(ui, t, now),
         }
     }
 

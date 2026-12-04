@@ -80,9 +80,7 @@ pub(crate) struct Spec {
 const SPECS: [Spec; 13] = [
     Spec { id: "header", version: 1, need: Need::Required, min: [560.0, 32.0], reads: &["call.active", "unread.count"],
         emits: &["nav.back", "nav.forward", "search.open", "space.new"], slots: &["actions", "lead"],
-        // `search`: what opens the search shows the header's field with its result menu (`pill`), or Discord's Quick Switcher, a
-        // centred modal (`switcher`, ui/quick_switch.rs).
-        variants: &[("bar", &["full", "title"]), ("profile", &["menu", "card"]), ("search", &["pill", "switcher"])],
+        variants: &[("bar", &["full", "title"]), ("profile", &["menu", "card"])],
         parts: &["search", "avatar", "device_button", "nav", "profile_card"] },
     Spec { id: "rail", version: 1, need: Need::RequiredReachable, min: [48.0, 300.0], reads: &["nav.page", "ui.rail_wide", "unread.count"],
         emits: &["nav.page", "ui.rail_wide", "settings.open"], slots: &["items", "more_menu"],

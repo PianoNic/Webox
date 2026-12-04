@@ -224,8 +224,6 @@ mod tests {
         assert!(s.incoming(&ev).is_ok());
         let (_, msgs) = lists(&rx);
         assert_eq!(msgs[1].notice, crate::trq!("{{0}} deleted their own message.", "Ann"));
-        let ev = msgs[1].sys.as_deref().expect("the row as data");
-        assert_eq!((ev.kind, ev.template), (crate::cloud::SysKind::Deleted, "{{0}} deleted their own message."), "a deleted message's row: the trash icon");
         assert!(msgs.iter().all(|m| m.text.is_empty()), "no deleted text stays visible");
     }
 
