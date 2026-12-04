@@ -471,7 +471,8 @@ impl Session {
     /// which line had no checks or no media.
     pub(super) fn media_report_tick(&mut self) {
         let Some(c) = self.calls.cur.as_mut().filter(|c| c.answered) else { return };
-        if c.report_at.is_some_and(|t| t.elapsed() < MEDIA_REPORT) { return; }
+        let every = if c.media.as_ref().is_some_and(|m| m.age() < Duration::from_secs(20)) { MEDIA_REPORT_EARLY } else { MEDIA_REPORT };
+        if c.report_at.is_some_and(|t| t.elapsed() < every) { return; }
         c.report_at = Some(Instant::now());
         if let Some(m) = c.media.as_ref() { for l in m.report() { dbg_conn(&l); } }
     }

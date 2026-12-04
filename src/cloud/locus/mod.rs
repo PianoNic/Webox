@@ -486,7 +486,9 @@ pub const RTP_TIMEOUT: Duration = Duration::from_secs(8);
 /// the peer connection Failed, or not connected for `MEDIA_RECONNECT_AFTER` (WME's own timer is not in the decompile).
 pub const MEDIA_RECONNECT_MAX: u32 = 5;
 /// How often the media connections are described in the call log during a call.
-pub const MEDIA_REPORT: Duration = Duration::from_secs(5);
+pub const MEDIA_REPORT: Duration = Duration::from_secs(10);
+/// The same in the first 20 s of a media leg (where the server decides to keep or release it).
+pub const MEDIA_REPORT_EARLY: Duration = Duration::from_secs(2);
 pub const MEDIA_RECONNECT_AFTER: Duration = Duration::from_secs(10);
 /// A reconnect whose new connection is not up by then failed (the official client waits for the new connection's
 /// next `Terminated`): the ROAP answer's `ROAP_TIMEOUT` plus the join's `MEDIA_TIMEOUT`.

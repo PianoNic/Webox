@@ -89,6 +89,8 @@ pub struct Media {
     /// Counters for the call statistics (`stats`).
     live: Arc<super::media_stats::Live>,
     slides_audio: SlidesAudio,
+    /// When the connections were made.
+    t0: Instant,
 }
 
 /// The m-lines of the offer, in the official client's order.
@@ -149,6 +151,8 @@ struct Line {
     tx: Option<VideoTx>,
     /// The far end's last description of this line, as webrtc-rs took it.
     remote: std::sync::Mutex<String>,
+    /// RTCP packets that reached this connection's receivers and senders (the call log's report).
+    rtcp_in: Arc<AtomicU64>,
 }
 
 /// A video track we send (camera on `video/main`, share on `video/slides`) and the far end's key frame requests for it
@@ -379,7 +383,7 @@ async fn receive_audio(track: Track, receiver: Receiver, newest: Arc<AtomicU32>,
 
 /// A sendrecv H.264 line with our track `id` and the far end's key frame requests for it (RTCP PLI / FIR); its receiver
 /// reports go to the call statistics as stream `kind` (`media_stats::VIDEO` / `SHARE`).
-async fn video_line(pc: &RTCPeerConnection, id: &str, stream: &str, live: Arc<super::media_stats::Live>, kind: usize, keyframe: Arc<AtomicBool>) -> Result<VideoTx, String> {
+async fn video_line(pc: &RTCPeerConnection, id: &str, stream: &str, live: Arc<super::media_stats::Live>, kind: usize, keyframe: Arc<AtomicBool>, rtcp_in: Arc<AtomicU64>) -> Result<VideoTx, String> {
     let track = Arc::new(TrackLocalStaticSample::new(h264_cap(), id.to_owned(), stream.to_owned()));
     let init = Some(RTCRtpTransceiverInit { direction: RTCRtpTransceiverDirection::Sendrecv, send_encodings: vec![] });
     let t = pc.add_transceiver_from_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>, init).await.map_err(|e| e.to_string())?;
@@ -388,6 +392,7 @@ async fn video_line(pc: &RTCPeerConnection, id: &str, stream: &str, live: Arc<su
         use webrtc::rtcp::payload_feedbacks::{full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication};
         let own = sender.get_parameters().await.encodings.first().map(|e| e.ssrc);
         while let Ok((pkts, _)) = sender.read_rtcp().await {
+            rtcp_in.fetch_add(1, Ordering::Relaxed);
             l2.rr(kind, own, &pkts, super::media_stats::VIDEO_CLOCK);
             if pkts.iter().any(|p| p.as_any().is::<PictureLossIndication>() || p.as_any().is::<FullIntraRequest>()) { k.store(true, Ordering::SeqCst); }
         }
@@ -470,6 +475,19 @@ async fn own_ssrc(pc: &RTCPeerConnection) -> u32 {
     0
 }
 
+/// A candidate pair for the call log: transport, type and port of each side, no addresses.
+fn pair_text(p: &webrtc::ice_transport::ice_candidate_pair::RTCIceCandidatePair) -> String { pair_words(&p.to_string()) }
+
+/// `pair_text` of webrtc-rs' "(local) udp host <address>:<port> <-> (remote) udp host <address>:<port>".
+fn pair_words(s: &str) -> String {
+    let side = |c: &str| {
+        let f: Vec<&str> = c.split_whitespace().filter(|w| !w.starts_with('(')).collect();
+        let port: String = f.get(2).and_then(|a| a.rsplit_once(':')).map_or("?".into(), |(_, p)| p.chars().take_while(char::is_ascii_digit).collect());
+        format!("{}/{}:{port}", f.first().unwrap_or(&"?"), f.get(1).unwrap_or(&"?"))
+    };
+    match s.split_once("<->") { Some((a, b)) => format!("local {} remote {}", side(a), side(b)), None => "?".into() }
+}
+
 /// `call: audio/main ice …` log lines with the time since the peer was made.
 fn log_state(t0: Instant, what: &str, s: impl std::fmt::Display) { dbg_conn(&format!("call: {what} {s} after {} ms", t0.elapsed().as_millis())); }
 
@@ -502,7 +520,7 @@ impl Media {
             }
         }
         let me = Media { rt, lines, muted: Arc::new(AtomicBool::new(false)), rx_packets: sh.rx_packets, tx_frames: n(), stop: sh.stop, v6: matches!(net, Net::Route(Some(IpAddr::V6(_)))),
-            rx_video, rx_main, decoded_share, decoded_main, live: sh.live, slides_audio };
+            rx_video, rx_main, decoded_share, decoded_main, live: sh.live, slides_audio, t0: Instant::now() };
         me.start_sender(io)?;
         Ok(me)
     }
@@ -536,16 +554,22 @@ impl Media {
         }));
         pc.on_ice_connection_state_change(Box::new(move |s| { log_state(t0, &format!("{name} ice"), s); Box::pin(async {}) }));
         pc.sctp().transport().on_state_change(Box::new(move |s| { log_state(t0, &format!("{name} dtls"), s); Box::pin(async {}) }));
+        // the pair ICE sends on (types and ports only: no addresses in the call log)
+        pc.sctp().transport().ice_transport().on_selected_candidate_pair_change(Box::new(move |p| {
+            log_state(t0, &format!("{name} ice pair"), pair_text(&p));
+            Box::pin(async {})
+        }));
+        let rtcp_in = Arc::new(AtomicU64::new(0));
         // webrtc-rs awaits each on_track handler while holding the handler's lock, so a handler that reads its track until
         // the call ends blocks every later track (another SSRC): the read loops run in tasks of their own and the handler
         // returns at once.
-        let (weak, newest, v, sh2) = (Arc::downgrade(&pc), Arc::new(AtomicU32::new(0)), video.clone(), sh.clone());
+        let (weak, newest, v, sh2, rc) = (Arc::downgrade(&pc), Arc::new(AtomicU32::new(0)), video.clone(), sh.clone(), rtcp_in.clone());
         pc.on_track(Box::new(move |track, receiver, _| {
             newest.store(track.ssrc(), Ordering::Relaxed);
             // the far end's sender reports reach the report interceptor only when read: our receiver reports then
             // carry LSR / DLSR, so both sides learn the round trip (call statistics)
-            let r2 = receiver.clone();
-            tokio::spawn(async move { while r2.read_rtcp().await.is_ok() {} });
+            let (r2, rc) = (receiver.clone(), rc.clone());
+            tokio::spawn(async move { while r2.read_rtcp().await.is_ok() { rc.fetch_add(1, Ordering::Relaxed); } });
             match v.clone() {
                 Some(v) => { tokio::spawn(receive_video(track, receiver, newest.clone(), v, sh2.stop.clone(), weak.clone())); }
                 None => { tokio::spawn(receive_audio(track, receiver, newest.clone(), sh2.clone())); }
@@ -555,8 +579,8 @@ impl Media {
         let tx = match (&video, role) {
             // sendrecv from the start (the camera muted by `videoMuted` while it is off, like the official client;
             // "suggestedShareDirection: sendrecv": the share's line carries the far end's share too)
-            (Some(v), Role::Video) => Some(video_line(&pc, "video", "webox-camera", sh.live, v.kind, keyframe).await?),
-            (Some(v), _) => Some(video_line(&pc, super::media_stats::SHARE_TRACK, "webox-share", sh.live, v.kind, keyframe).await?),
+            (Some(v), Role::Video) => Some(video_line(&pc, "video", "webox-camera", sh.live, v.kind, keyframe, rtcp_in.clone()).await?),
+            (Some(v), _) => Some(video_line(&pc, super::media_stats::SHARE_TRACK, "webox-share", sh.live, v.kind, keyframe, rtcp_in.clone()).await?),
             // recvonly for webrtc-rs, inactive in the offer: an inactive line's candidates are ignored by webrtc-rs
             (None, Role::SlidesAudio) => {
                 let init = RTCRtpTransceiverInit { direction: RTCRtpTransceiverDirection::Recvonly, send_encodings: vec![] };
@@ -565,7 +589,7 @@ impl Media {
             }
             _ => None,
         };
-        Ok(Line { role, pc, state, answered: AtomicBool::new(false), tx, remote: Default::default() })
+        Ok(Line { role, pc, state, answered: AtomicBool::new(false), tx, remote: Default::default(), rtcp_in })
     }
 
     fn line(&self, role: Role) -> Option<&Line> { self.lines.iter().find(|l| l.role == role) }
@@ -573,7 +597,7 @@ impl Media {
 
     /// Adds the microphone track and the 20 ms Opus send loop (runs from the start; packets flow once DTLS is up).
     fn start_sender(&self, io: Arc<Io>) -> Result<(), String> {
-        let pc = self.line(Role::Audio).map(|l| l.pc.clone()).ok_or("no audio connection")?;
+        let (pc, rc) = self.line(Role::Audio).map(|l| (l.pc.clone(), l.rtcp_in.clone())).ok_or("no audio connection")?;
         let (muted, tx, stop, live) = (self.muted.clone(), self.tx_frames.clone(), self.stop.clone(), self.live.clone());
         self.rt.block_on(async move {
             let track = Arc::new(TrackLocalStaticSample::new(opus_cap(), "audio".to_owned(), "webox".to_owned()));
@@ -581,7 +605,7 @@ impl Media {
             // RTCP: the far end's receiver reports feed the call statistics
             tokio::spawn(async move {
                 let own = sender.get_parameters().await.encodings.first().map(|e| e.ssrc);
-                while let Ok((pkts, _)) = sender.read_rtcp().await { live.rr(super::media_stats::AUDIO, own, &pkts, super::media_stats::AUDIO_CLOCK); }
+                while let Ok((pkts, _)) = sender.read_rtcp().await { rc.fetch_add(1, Ordering::Relaxed); live.rr(super::media_stats::AUDIO, own, &pkts, super::media_stats::AUDIO_CLOCK); }
             });
             let mut enc = ropus::Encoder::builder(audio::RATE, ropus::Channels::Mono, ropus::Application::Voip).build().map_err(|e| format!("{e:?}"))?;
             tokio::spawn(async move {
@@ -829,22 +853,27 @@ m="), 1) } else { sdp };
             Role::Slides => self.rx_video.load(Ordering::Relaxed), Role::SlidesAudio => 0 };
         self.lines.iter().map(|l| {
             let pc = l.pc.clone();
-            let (dir, stats) = self.rt.block_on(async move {
+            let (dir, dtls, ice, stats) = self.rt.block_on(async move {
                 let dir = match pc.get_transceivers().await.first() { Some(t) => t.current_direction().to_string(), None => "-".into() };
-                (dir, pc.get_stats().await)
+                let (dtls, ice) = (pc.sctp().transport().state(), pc.ice_connection_state());
+                (dir, dtls, ice, pc.get_stats().await)
             });
             let (mut pair, mut sent) = (String::from("no pair"), 0u64);
             for r in stats.reports.values() {
                 match r {
-                    T::CandidatePair(p) if p.nominated => pair = format!("pair {:?} checks {}/{} last in {} ms ago", p.state, p.requests_sent, p.responses_received,
-                        p.last_packet_received_timestamp.elapsed().as_millis()),
+                    T::CandidatePair(p) if p.nominated => pair = format!("pair {:?} checks out {} answered {} in {} answered {}, last packet in {} ms ago",
+                        p.state, p.requests_sent, p.responses_received, p.requests_received, p.responses_sent, p.last_packet_received_timestamp.elapsed().as_millis()),
                     T::OutboundRTP(o) => sent += o.packets_sent,
                     _ => {}
                 }
             }
-            format!("call: {} {:?} dir={dir} {pair}, rtp out {sent} in {}", l.role.name(), l.state(), rx(l.role))
+            format!("call: {} at {} ms: {:?} ice {ice} dtls {dtls} dir={dir} {pair}; rtp out {sent} in {}; rtcp in {}",
+                l.role.name(), self.t0.elapsed().as_millis(), l.state(), rx(l.role), l.rtcp_in.load(Ordering::Relaxed))
         }).collect()
     }
+
+    /// How long ago this media leg was made (the call log's report schedule).
+    pub fn age(&self) -> Duration { self.t0.elapsed() }
 
     /// The call's media state: the audio connection's.
     pub fn state(&self) -> MediaState { self.line(Role::Audio).map_or(MediaState::Failed, Line::state) }
@@ -1361,6 +1390,12 @@ mod tests {
         assert_eq!(h264_limit(&sdp("profile-level-id=42e009")), Some((180, 10)), "below that: the smallest anyway");
         assert_eq!(h264_limit(&sdp("packetization-mode=1")), None);
         assert_eq!(h264_limit("m=video 9 X 102\r\na=rtpmap:102 VP8/90000\r\n"), None);
+    }
+
+    #[test]
+    fn the_ice_pair_is_logged_without_addresses() {
+        let s = pair_words("(local) udp host 192.0.2.5:50000 <-> (remote) udp host 198.51.100.7:5004");
+        assert_eq!(s, "local udp/host:50000 remote udp/host:5004");
     }
 
     #[test]
