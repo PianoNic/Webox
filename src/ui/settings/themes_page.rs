@@ -19,6 +19,66 @@ pub(crate) const THEME_SOUNDS: &str = "ui_theme_sounds";
 pub(crate) const THEME_SETTINGS: &str = "ui_theme_settings";
 /// WebCord's home-icon choices: (value, label).
 const HOME_ICONS: [(&str, &str); 2] = [("chat", "Chat bubble"), ("webex", "Webex logo (monochrome)")];
+/// The Discord theme's setting (under [`THEME_SETTINGS`]): its colour scheme's id (extras/themes/discord_schemes.rs).
+pub(crate) const SCHEME: &str = "scheme";
+/// The colour-scheme picker's tiles: side, gap, corner radius; Discord's blurple for the chosen one's ring and check.
+const SWATCH: f32 = 48.0;
+const SWATCH_GAP: f32 = 12.0;
+const SWATCH_RADIUS: f32 = 12.0;
+const BLURPLE: Color32 = Color32::from_rgb(0x58, 0x65, 0xF2);
+
+/// The scheme the picker shows as chosen: the stored one when Discord's client has it, else Discord's "Dark" (what the
+/// Discord theme looks like without a choice), else none.
+pub(crate) fn chosen_scheme<'a>(stored: Option<&'a str>, schemes: &'a [crate::extras::themes::discord_schemes::Scheme]) -> Option<&'a str> {
+    stored.filter(|id| schemes.iter().any(|s| s.id == *id)).or_else(|| schemes.iter().find(|s| s.id == "dark").map(|s| s.id.as_str()))
+}
+
+/// The Discord theme's setting (under [`THEME_SETTINGS`]): its app icon's id (extras/themes/discord_app_icons.rs), or
+/// [`WEBOX_ICON`].
+pub(crate) const APP_ICON: &str = "app_icon";
+/// The picker's first tile: Webox's own icon.
+pub(crate) const WEBOX_ICON: &str = "webox";
+
+/// The app icon in use while the Discord theme is active: the stored one when Discord's client has it, else none (Webox's own).
+pub(crate) fn chosen_app_icon<'a>(stored: Option<&'a str>, icons: &'a [crate::extras::themes::discord_app_icons::AppIcon]) -> Option<&'a crate::extras::themes::discord_app_icons::AppIcon> {
+    let id = stored.filter(|id| *id != WEBOX_ICON)?;
+    icons.iter().find(|i| i.id == id)
+}
+
+/// A picture (PNG) as a texture, made once per key and kept.
+fn picture_texture(ctx: &egui::Context, key: &str, png: &[u8]) -> Option<egui::TextureId> {
+    let id = egui::Id::new(("discord-app-icon", key, png.len()));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) { return Some(t.id()); }
+    let img = image::load_from_memory(png).ok()?.to_rgba8();
+    let tex = ctx.load_texture(format!("discord-app-icon-{key}"), egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], &img), egui::TextureOptions::LINEAR);
+    let tid = tex.id();
+    ctx.data_mut(|d| d.insert_temp(id, tex));
+    Some(tid)
+}
+
+/// A picker tile's frame: the chosen one's blurple ring and check, a light ring on hover.
+fn tile_marks(ui: &egui::Ui, icons: &mut crate::icons::Icons, t: &Th, r: Rect, chosen: bool, hovered: bool) {
+    if chosen {
+        ui.painter().rect_stroke(r.expand(3.0), SWATCH_RADIUS + 3.0, Stroke::new(2.0_f32, BLURPLE), egui::StrokeKind::Inside);
+        let c = pos2(r.right() - 2.0, r.top() + 2.0);
+        ui.painter().circle_filled(c, 9.0, BLURPLE);
+        icons.paint(ui, "check-bold", Rect::from_center_size(c, Vec2::splat(11.0)), Color32::WHITE);
+    } else if hovered {
+        ui.painter().rect_stroke(r.expand(3.0), SWATCH_RADIUS + 3.0, Stroke::new(2.0_f32, t.ink_a(0.3)), egui::StrokeKind::Inside);
+    }
+}
+
+/// A scheme's tile as a small texture (made once per scheme and kept): its gradient, or a standard theme's backgrounds.
+fn swatch_texture(ctx: &egui::Context, s: &crate::extras::themes::discord_schemes::Scheme) -> egui::TextureId {
+    use crate::extras::themes::discord_schemes::Gradient;
+    let id = egui::Id::new(("discord-swatch", &s.id, s.swatch().iter().map(|(c, k)| (c.to_array(), k.to_bits())).collect::<Vec<_>>()));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) { return t.id(); }
+    let g = match &s.gradient { Some((g, _)) => g.clone(), None => Gradient { stops: s.swatch(), angle: 180.0, midpoint: 50.0 } };
+    let tex = ctx.load_texture(format!("discord-swatch-{}", s.id), crate::ui::theme::backdrop::picture(&g, SWATCH, SWATCH, 24, 24), egui::TextureOptions::LINEAR);
+    let tid = tex.id();
+    ctx.data_mut(|d| d.insert_temp(id, tex));
+    tid
+}
 
 enum Do { HomeIcon(&'static str), Import, RemoveImport, Use(Option<String>), Patch(String, bool), MovePatch(usize, bool), Uninstall(String), Install(Box<Avail>), Reload(String), Folder(Option<std::path::PathBuf>) }
 
@@ -60,6 +120,7 @@ impl App {
             self.toast(crate::trq!("Theme \u{2018}%1\u{2019} has an error; the last good version stays (Settings > Themes)", name), ctx.input(|i| i.time));
         }
         self.discord_import_frame(ctx.input(|i| i.time));
+        self.discord_app_icon_frame(ctx);
         if self.themes.applied == self.themes.gen { return; }
         self.themes.applied = self.themes.gen;
         let p = self.themes.active_pkg();
@@ -103,6 +164,148 @@ impl App {
         self.themes.import_looked = true;
         if self.repos.sample || self.shot.is_some() { return; }
         self.start_discord_import(false, now);
+    }
+
+    /// The Discord theme's chosen colour scheme as an index into `themes.discord_schemes`: only while the Discord theme is
+    /// active and when the stored scheme was found in Discord's client ([`chosen_scheme`]).
+    pub(crate) fn discord_scheme_pick(&self) -> Option<usize> {
+        use crate::extras::themes::DISCORD;
+        if self.themes.active.as_deref() != Some(DISCORD) { return None }
+        let stored = self.settings[THEME_SETTINGS][DISCORD][SCHEME].as_str()?;
+        self.themes.discord_schemes.iter().position(|s| s.id == stored)
+    }
+
+    /// Screenshot runs: `WEBOX_SHOT_DISCORD_SCHEMES=<file>` gives the Discord theme the schemes of that file (a hand-made
+    /// fixture in the parity scenes; no Discord data), `WEBOX_SHOT_DISCORD_SCHEME=<id>` chooses one (not saved).
+    pub(crate) fn shot_discord_scheme(&mut self) {
+        use crate::extras::themes::discord_schemes;
+        if let Some(v) = std::env::var_os("WEBOX_SHOT_DISCORD_SCHEMES").and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
+            self.themes.discord_schemes = std::sync::Arc::new(discord_schemes::from_json(&v));
+        }
+        if let Ok(id) = std::env::var("WEBOX_SHOT_DISCORD_SCHEME") { self.set_discord_scheme(&id, false); }
+        // WEBOX_SHOT_DISCORD_APP_ICON=<n>: four made-up app icons (plain coloured tiles; no Discord data), the n-th chosen.
+        if let Some(n) = std::env::var("WEBOX_SHOT_DISCORD_APP_ICON").ok().and_then(|v| v.parse::<usize>().ok()) {
+            use crate::extras::themes::discord_app_icons::AppIcon;
+            let made: Vec<AppIcon> = [("sample_blurple", [88, 101, 242]), ("sample_green", [35, 165, 90]), ("sample_rose", [235, 69, 158]), ("sample_night", [30, 31, 34])].iter().map(|(id, c)| {
+                let mut png = vec![];
+                let _ = image::RgbaImage::from_fn(64, 64, |x, y| { let d = (x as f32 - 31.5).hypot(y as f32 - 31.5); image::Rgba(if d < 14.0 { [255, 255, 255, 255] } else { [c[0], c[1], c[2], 255] }) })
+                    .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+                AppIcon { id: id.to_string(), name: crate::extras::themes::discord_schemes::name_of(&id.to_ascii_uppercase()), png: std::sync::Arc::new(png) }
+            }).collect();
+            if let Some(i) = made.get(n) { self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD][APP_ICON] = json!(i.id.clone()); }
+            self.themes.discord_app_icons = std::sync::Arc::new(made);
+        }
+    }
+
+    /// Stores the Discord theme's colour scheme and resolves the theme again.
+    fn set_discord_scheme(&mut self, id: &str, save: bool) {
+        if !self.settings[THEME_SETTINGS].is_object() { self.settings[THEME_SETTINGS] = json!({}); }
+        if !self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD].is_object() { self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD] = json!({}); }
+        self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD][SCHEME] = json!(id);
+        self.theme_cache = None;
+        self.applied = None;
+        if save && self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
+    }
+
+    /// Discord's colour-scheme picker (Settings > Appearance while the Discord theme is active, and its card on the Themes
+    /// page): the standard themes, then the gradient themes, as rounded tiles in Discord's grid; the chosen one has a blurple
+    /// ring and a check. Shows nothing while no scheme was found in Discord's client.
+    pub(crate) fn discord_scheme_picker(&mut self, ui: &mut egui::Ui, t: &Th) {
+        let schemes = self.themes.discord_schemes.clone();
+        if schemes.is_empty() { return }
+        let stored = self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD][SCHEME].as_str().map(String::from);
+        let cur = chosen_scheme(stored.as_deref(), &schemes).map(String::from);
+        let mut pick = None;
+        for (title, gradient) in [(tr("Default"), false), (tr("Color"), true)] {
+            let group: Vec<&crate::extras::themes::discord_schemes::Scheme> = schemes.iter().filter(|s| s.gradient.is_some() == gradient).collect();
+            if group.is_empty() { continue }
+            ui.add_space(6.0);
+            ui.label(RichText::new(title).size(kit::SECOND).color(t.text2));
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(SWATCH_GAP);
+                for s in group {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
+                    let tex = swatch_texture(ui.ctx(), s);
+                    egui::Image::new((tex, r.size())).corner_radius(SWATCH_RADIUS).paint_at(ui, r);
+                    ui.painter().rect_stroke(r, SWATCH_RADIUS, Stroke::new(1.0_f32, t.ink_a(0.12)), egui::StrokeKind::Inside);
+                    if cur.as_deref() == Some(s.id.as_str()) {
+                        ui.painter().rect_stroke(r.expand(3.0), SWATCH_RADIUS + 3.0, Stroke::new(2.0_f32, BLURPLE), egui::StrokeKind::Inside);
+                        let c = pos2(r.right() - 2.0, r.top() + 2.0);
+                        ui.painter().circle_filled(c, 9.0, BLURPLE);
+                        self.icons.paint(ui, "check-bold", Rect::from_center_size(c, Vec2::splat(11.0)), Color32::WHITE);
+                    } else if resp.hovered() {
+                        ui.painter().rect_stroke(r.expand(3.0), SWATCH_RADIUS + 3.0, Stroke::new(2.0_f32, t.ink_a(0.3)), egui::StrokeKind::Inside);
+                    }
+                    if resp.on_hover_text(&s.name).clicked() { pick = Some(s.id.clone()); }
+                }
+            });
+        }
+        if let Some(id) = pick.filter(|id| Some(id) != cur.as_ref()) { self.set_discord_scheme(&id, true); }
+    }
+
+    /// Discord's app-icon picker (Settings > Appearance under the colour schemes while the Discord theme is active): Webox's own
+    /// icon, then Discord's, as 48 pt rounded tiles; the chosen one has a blurple ring and a check. "Preview icon" shows the
+    /// chosen one at the sizes the window and taskbar use. Shows nothing while no icon was found in Discord's client.
+    pub(crate) fn discord_app_icon_picker(&mut self, ui: &mut egui::Ui, t: &Th) {
+        let icons = self.themes.discord_app_icons.clone();
+        if icons.is_empty() { return }
+        let stored = self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD][APP_ICON].as_str().map(String::from);
+        let cur = chosen_app_icon(stored.as_deref(), &icons).map_or(WEBOX_ICON.to_string(), |i| i.id.clone());
+        let mut pick = None;
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(SWATCH_GAP);
+            let tiles = std::iter::once((WEBOX_ICON.to_string(), "Webox".to_string(), None)).chain(icons.iter().map(|i| (i.id.clone(), i.name.clone(), Some(i.png.clone()))));
+            for (id, name, png) in tiles {
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
+                let tex = match &png { Some(p) => picture_texture(ui.ctx(), &id, p), None => self.icons.png(ui, "logo-256", crate::icons::APP_ICON_256).map(|x| x.0) };
+                if let Some(tex) = tex { egui::Image::new((tex, r.size())).corner_radius(SWATCH_RADIUS).paint_at(ui, r); }
+                tile_marks(ui, &mut self.icons, t, r, cur == id, resp.hovered());
+                if resp.on_hover_text(&name).clicked() { pick = Some(id); }
+            }
+        });
+        ui.add_space(8.0);
+        let show_id = egui::Id::new("discord-app-icon-preview");
+        let mut show = ui.ctx().data(|d| d.get_temp::<bool>(show_id)).unwrap_or(false);
+        if kit::pill(ui, t, tr("Preview icon"), true, true).clicked() { show = !show; ui.ctx().data_mut(|d| d.insert_temp(show_id, show)); }
+        if show {
+            ui.add_space(8.0);
+            let png = chosen_app_icon(Some(&cur), &icons).map(|i| i.png.clone());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for side in [64.0, 32.0, 16.0] {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+                    let tex = match &png { Some(p) => picture_texture(ui.ctx(), &cur, p), None => self.icons.png(ui, "logo-256", crate::icons::APP_ICON_256).map(|x| x.0) };
+                    if let Some(tex) = tex { egui::Image::new((tex, r.size())).paint_at(ui, r); }
+                }
+                ui.label(RichText::new("Webox").size(kit::BODY).color(t.text1));
+            });
+        }
+        if let Some(id) = pick.filter(|id| *id != cur) {
+            if !self.settings[THEME_SETTINGS].is_object() { self.settings[THEME_SETTINGS] = json!({}); }
+            if !self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD].is_object() { self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD] = json!({}); }
+            self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD][APP_ICON] = json!(id);
+            if self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
+        }
+    }
+
+    /// Per frame: the window's (and taskbar button's) icon is the chosen Discord app icon while the Discord theme is active,
+    /// Webox's own otherwise. Sent to the window only when it changes; never in screenshot runs.
+    fn discord_app_icon_frame(&mut self, ctx: &egui::Context) {
+        if self.shot.is_some() { return }
+        let want = (self.themes.active.as_deref() == Some(crate::extras::themes::DISCORD))
+            .then(|| chosen_app_icon(self.settings[THEME_SETTINGS][crate::extras::themes::DISCORD][APP_ICON].as_str(), &self.themes.discord_app_icons).cloned())
+            .flatten();
+        let key = egui::Id::new("discord-app-icon-applied");
+        let applied = ctx.data(|d| d.get_temp::<Option<String>>(key)).unwrap_or(None);
+        if applied == want.as_ref().map(|i| i.id.clone()) { return }
+        ctx.data_mut(|d| d.insert_temp(key, want.as_ref().map(|i| i.id.clone())));
+        let data = match &want {
+            Some(i) => crate::extras::themes::discord_app_icons::icon_data(&i.png),
+            None => image::load_from_memory(crate::icons::APP_ICON_256).ok().map(|img| { let img = img.to_rgba8(); egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() } }),
+        };
+        if let Some(d) = data { ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(std::sync::Arc::new(d)))); }
     }
 
     /// WebCord's home-icon choice.
@@ -241,6 +444,7 @@ impl App {
                                 ui.add_space(8.0);
                                 if kit::pill(ui, t, tr("Remove imported files"), true, true).clicked() { act = Some(Do::RemoveImport); }
                             });
+                            if on { self.discord_scheme_picker(ui, t); }
                         }
                         let Some(id) = id.clone().filter(|_| !builtin) else { return };
                         ui.add_space(6.0);
@@ -390,5 +594,36 @@ impl App {
         let tex = ctx.load_texture(key, egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], &rgba), Default::default());
         ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
         Some(tex)
+    }
+}
+
+#[cfg(test)]
+mod scheme_tests {
+    use super::*;
+    use crate::extras::themes::discord_schemes::from_json;
+
+    /// The picker shows the stored scheme while Discord's client has it, else Discord's "Dark" (the theme's own look), and
+    /// nothing while no scheme was found.
+    #[test]
+    fn the_picker_shows_the_stored_scheme_or_discords_dark() {
+        let s = from_json(&serde_json::from_str(include_str!("../../../tests/fixtures/discord/schemes.json")).unwrap());
+        assert_eq!(chosen_scheme(Some("test_ember"), &s), Some("test_ember"));
+        assert_eq!(chosen_scheme(None, &s), Some("dark"));
+        assert_eq!(chosen_scheme(Some("gone_since"), &s), Some("dark"), "a scheme Discord dropped: the default");
+        assert_eq!(chosen_scheme(Some("light"), &[]), None);
+        let no_dark: Vec<_> = s.iter().filter(|x| x.id != "dark").cloned().collect();
+        assert_eq!(chosen_scheme(None, &no_dark), None);
+    }
+
+    /// The app icon in use: the stored one while Discord's client has it; Webox's own for none, "webox" or one Discord dropped.
+    #[test]
+    fn the_app_icon_is_the_stored_one_or_webox() {
+        use crate::extras::themes::discord_app_icons::AppIcon;
+        let icons: Vec<AppIcon> = ["default", "sample_stripes"].iter().map(|id| AppIcon { id: id.to_string(), name: id.to_string(), png: Default::default() }).collect();
+        assert_eq!(chosen_app_icon(Some("sample_stripes"), &icons).map(|i| i.id.as_str()), Some("sample_stripes"));
+        assert!(chosen_app_icon(None, &icons).is_none());
+        assert!(chosen_app_icon(Some(WEBOX_ICON), &icons).is_none());
+        assert!(chosen_app_icon(Some("gone_since"), &icons).is_none());
+        assert!(chosen_app_icon(Some("default"), &[]).is_none());
     }
 }

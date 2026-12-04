@@ -26,6 +26,7 @@ impl App {
         let full = ui.max_rect();
         // Only the top-left corner is rounded: the card runs flat into the window's right edge, so it is painted 10 pt wider and
         // its right-hand rounding falls outside the window.
+        crate::ui::theme::backdrop::surface(ui.painter(), full); // a Discord gradient scheme: its gradient under the card's own overlay
         vgrad(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), t.conv, t.conv_b);
         crate::ui::theme::decor::card(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), false);
         let dm = self.conv_metrics(); // banner geometry

@@ -990,7 +990,19 @@ Night Chat is called **WebCord** in the interface (its id and code names stay). 
 from discord.com itself (`extras/themes/import_discord.rs`, docs/plugins.md "User assets"). Every icon Webox draws either
 has a Discord icon in the theme's manifest or is listed as kept (illustrations, presence badges, file types and Webex
 features Discord has no icon for; `KEPT` in `import_discord/tests.rs`, a test checks both). An icon Discord stops shipping
-falls back to Webox's own, drawn in the same colours. Themes may replace sounds by
+falls back to Webox's own, drawn in the same colours. The import also reads Discord's colour schemes
+(`extras/themes/discord_schemes.rs`, `schemes.json` in the user-assets folder): the standard themes Light, Ash, Dark and
+Onyx (the custom properties of its theme classes, resolved to colours) and the gradient themes (stops, angle, base theme,
+mid-point from the main script, overlay opacities from the style files). Settings > Appearance (and the theme's card on the
+Themes page) offers them as Discord's swatches while the Discord theme is active; the choice is `ui_theme_settings` >
+`dev.webox.themes.discord` > `scheme`. A scheme maps Discord's variables onto roles, core tokens and theme values over the
+theme's own colours; a gradient scheme also paints its gradient behind the window, once into a small texture per window
+size (`ui/theme/backdrop.rs`), with Discord's overlays on the surfaces. A scheme Discord stops shipping is not offered, and
+the theme keeps its own colours. The import also keeps Discord's alternative app icons (`discord_app_icons.rs`,
+`app-icons/` and `app-icons.json`: the pictures the main script lists, checked to be square, kept as PNG of at most 256
+pixels); the Appearance page offers them under the colour schemes, and the chosen one is the window's and taskbar
+button's icon while the Discord theme is active (`scheme`'s sibling setting `app_icon`; Webox's own icon otherwise and
+after a theme change; the tray keeps Webox's icon). Themes may replace sounds by
 Webox sound id (`"sounds"`, docs/plugins.md "Theme sounds"; `media/sounds.rs` `THEME_SOUNDS`), including call cues that
 are silent without a theme. A theme's `"avatarFallback"` (a list of pictures) gives people without a profile picture one
 of them, picked by a stable hash of the person id (`assets/photos/fallback.rs`; `App::photo_for` returns it when there is

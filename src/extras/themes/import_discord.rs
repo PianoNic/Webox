@@ -14,6 +14,10 @@
 //!   `https://cdn.discordapp.com/embed/avatars/{0..5}.png` ("Default User Avatar", CDN Endpoints in
 //!   <https://docs.discord.com/developers/reference>; Discord serves them as PNG only, 256 x 256). The theme picks one per
 //!   person (`avatarFallback` in the manifest, docs/theming-engine.md).
+//! - Colour schemes: the theme classes' custom properties in the style files and the gradient presets in the scripts,
+//!   written as `schemes.json` (`discord_schemes.rs`). Not found: no schemes are offered, the rest of the import stands.
+//! - App icons: the alternative app icons the main script lists (`iconSource`), kept as PNG pictures with their list
+//!   (`discord_app_icons.rs`). Not found: the theme offers none.
 //!
 //! Hashed file names are never relied on. Every request goes to `https://discord.com/` (or to exactly those six avatar URLs),
 //! with timeouts and size caps, and the files are only read as text or decoded; nothing from them runs. Files are written
@@ -29,6 +33,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
+use super::discord_schemes as schemes;
+use super::discord_app_icons as app_icons;
 
 pub const ORIGIN: &str = "https://discord.com";
 pub const APP: &str = "https://discord.com/app";
@@ -486,7 +492,7 @@ pub fn run(f: &dyn Fetch, dir: &Path, html: Option<String>, cancel: &AtomicBool)
     if js.is_empty() || css.is_empty() { return Err(Fail::Changed("the script and style files on discord.com/app".into())) }
 
     check()?;
-    let faces = find_faces(f, &css, cancel, &budget)?;
+    let (faces, css_vars) = find_faces(f, &css, cancel, &budget)?;
     let mut files: Vec<(String, Vec<u8>)> = vec![];
     for (w, file) in FONTS {
         check()?;
@@ -498,11 +504,13 @@ pub fn run(f: &dyn Fetch, dir: &Path, html: Option<String>, cancel: &AtomicBool)
         files.push((file.to_string(), ttf));
     }
 
-    // Icons and sounds: the main bundle first, then the other scripts, until everything is found.
+    // Icons, sounds and the gradient themes: the main bundle first, then the other scripts, until everything is found.
     let mut icon_svgs: Vec<Option<String>> = vec![None; ICONS.len()];
     let mut sound_urls: Vec<Option<String>> = vec![None; SOUNDS.len()];
+    let (mut grad_tokens, mut presets) = (std::collections::BTreeMap::new(), vec![]);
+    let mut app_list: Vec<(String, String)> = vec![];
     for url in &js {
-        if icon_svgs.iter().all(Option::is_some) && sound_urls.iter().all(Option::is_some) { break }
+        if icon_svgs.iter().all(Option::is_some) && sound_urls.iter().all(Option::is_some) && !presets.is_empty() && !app_list.is_empty() { break }
         check()?;
         let src = text(f.get(url, JS_MAX, cancel).map_err(|e| Fail::Net(format!("{url}: {e}")))?);
         budget.take(src.len())?;
@@ -515,6 +523,9 @@ pub fn run(f: &dyn Fetch, dir: &Path, html: Option<String>, cancel: &AtomicBool)
                 }
             }
         }
+        if src.contains("BG_GRADIENT_") { schemes::gradient_tokens(&src, &mut grad_tokens); }
+        if presets.is_empty() && src.contains("BACKGROUND_GRADIENT_PRESET") { presets = schemes::presets(&src, &grad_tokens); }
+        if app_list.is_empty() && src.contains("iconSource:\"") { app_list = app_icons::find(&src); }
         if src.contains(".mp3\":") {
             for (i, s) in SOUNDS.iter().enumerate() { if sound_urls[i].is_none() { sound_urls[i] = sound_url(&src, s) } }
         }
@@ -543,38 +554,62 @@ pub fn run(f: &dyn Fetch, dir: &Path, html: Option<String>, cancel: &AtomicBool)
             Err(_) => missing.push(avatar_file(i)),
         }
     }
+    // The app icons (extras/themes/discord_app_icons.rs): each picture that decodes to a square one; none: the list is missing.
+    let mut app_kept: Vec<String> = vec![];
+    for (id, url) in &app_list {
+        check()?;
+        match f.get(url, app_icons::PICTURE_MAX, cancel) {
+            Ok(b) => { budget.take(b.len())?; if let Some(png) = app_icons::picture(&b) { files.push((app_icons::file_of(id), png)); app_kept.push(id.clone()) } }
+            Err(e) if e == "cancelled" => return Err(Fail::Cancelled),
+            Err(_) => {}
+        }
+    }
+    if app_kept.is_empty() { missing.push(app_icons::FILE.to_string()) } else { files.push((app_icons::FILE.to_string(), app_icons::to_json(&app_kept).to_string().into_bytes())) }
+    // The colour schemes (extras/themes/discord_schemes.rs): what was found of them, or nothing.
+    let scheme_json = schemes::to_json(&css_vars, &presets);
+    match &scheme_json { Some(j) => files.push((schemes::FILE.to_string(), j.to_string().into_bytes())), None => missing.push(schemes::FILE.to_string()) }
     let icons_n = icon_svgs.iter().filter(|s| s.is_some()).count();
     files.extend(ICONS.iter().zip(icon_svgs).filter_map(|(ic, s)| Some((ic.file.to_string(), s?.into_bytes()))));
 
     check()?;
+    app_icons::clear(dir); // an earlier import's pictures: only this one's stay
     for (file, bytes) in &files { write(dir, file, bytes)? }
     // What is not found any more must not stay behind from an earlier import.
     for ic in ICONS.iter().filter(|ic| missing.contains(&ic.export.to_string())) { let _ = std::fs::remove_file(dir.join(ic.file)); }
     for s in SOUNDS.iter().filter(|s| missing.contains(&format!("{s}.mp3"))) { let _ = std::fs::remove_file(dir.join(sound_file(s))); }
     for a in (0..AVATARS).map(avatar_file).filter(|a| missing.contains(a)) { let _ = std::fs::remove_file(dir.join(a)); }
+    if scheme_json.is_none() { let _ = std::fs::remove_file(dir.join(schemes::FILE)); }
+    if app_kept.is_empty() { let _ = std::fs::remove_file(dir.join(app_icons::FILE)); }
     Ok(Outcome { fonts: FONTS.len(), icons: icons_n, sounds, avatars, missing })
 }
 
-fn find_faces(f: &dyn Fetch, css: &[String], cancel: &AtomicBool, budget: &Budget) -> Result<Vec<(u16, String)>, Fail> {
+/// The style files, four at a time, until the gg sans faces and the colour schemes' variables are found: (faces, variables).
+fn find_faces(f: &dyn Fetch, css: &[String], cancel: &AtomicBool, budget: &Budget) -> Result<(Vec<(u16, String)>, schemes::CssVars), Fail> {
     let next = AtomicUsize::new(0);
     let faces: Mutex<Vec<(u16, String)>> = Mutex::new(vec![]);
+    let vars: Mutex<schemes::CssVars> = Mutex::new(Default::default());
     let error: Mutex<Option<Fail>> = Mutex::new(None);
-    let done = || FONTS.iter().all(|(w, _)| faces.lock().is_ok_and(|l| l.iter().any(|x| x.0 == *w)));
+    let fonts = || FONTS.iter().all(|(w, _)| faces.lock().is_ok_and(|l| l.iter().any(|x| x.0 == *w)));
+    let done = || fonts() && vars.lock().is_ok_and(|v| v.complete());
     std::thread::scope(|s| {
         for _ in 0..4 {
             s.spawn(|| loop {
                 if done() || cancel.load(Ordering::Relaxed) || error.lock().is_ok_and(|e| e.is_some()) { return }
                 let Some(url) = css.get(next.fetch_add(1, Ordering::Relaxed)) else { return };
                 match f.get(url, CSS_MAX, cancel).map_err(|e| Fail::Net(format!("{url}: {e}"))).and_then(|b| budget.take(b.len()).map(|_| b)) {
-                    Ok(b) => if let Ok(mut list) = faces.lock() { for x in font_faces(&text(b)) { if !list.iter().any(|y| y.0 == x.0) { list.push(x) } } },
+                    Ok(b) => {
+                        let s = text(b);
+                        if let Ok(mut list) = faces.lock() { for x in font_faces(&s) { if !list.iter().any(|y| y.0 == x.0) { list.push(x) } } }
+                        if s.contains(".theme-") || s.contains(":root") { if let Ok(mut v) = vars.lock() { v.add(&s) } }
+                    }
                     Err(e) => { if let Ok(mut g) = error.lock() { g.get_or_insert(e); } return }
                 }
             });
         }
     });
     if cancel.load(Ordering::Relaxed) { return Err(Fail::Cancelled) }
-    if let Some(e) = error.into_inner().ok().flatten() { if !done() { return Err(e) } }
-    Ok(faces.into_inner().unwrap_or_default())
+    if let Some(e) = error.into_inner().ok().flatten() { if !fonts() { return Err(e) } }
+    Ok((faces.into_inner().unwrap_or_default(), vars.into_inner().unwrap_or_default()))
 }
 
 fn write(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), Fail> {
@@ -588,12 +623,13 @@ fn write(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), Fail> {
 
 /// Every file an import writes, relative to the folder.
 pub fn all_files() -> Vec<String> {
-    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().map(|i| i.file.to_string())).chain(SOUNDS.iter().map(|s| sound_file(s))).chain((0..AVATARS).map(avatar_file)).collect()
+    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().map(|i| i.file.to_string())).chain(SOUNDS.iter().map(|s| sound_file(s))).chain((0..AVATARS).map(avatar_file))
+        .chain([schemes::FILE.to_string(), app_icons::FILE.to_string()]).collect()
 }
 
 /// Removes the imported files and the record (and the folders the import made, when empty). Returns how many were removed.
 pub fn remove(dir: &Path) -> usize {
-    let n = all_files().iter().filter(|f| std::fs::remove_file(dir.join(f)).is_ok()).count();
+    let n = all_files().iter().filter(|f| std::fs::remove_file(dir.join(f)).is_ok()).count() + app_icons::clear(dir);
     let _ = std::fs::remove_file(dir.join(STAMP));
     for sub in ["fonts", "icons", "sounds", "avatars"] { let _ = std::fs::remove_dir(dir.join(sub)); }
     n
@@ -626,8 +662,9 @@ impl Stamp {
 /// makes every start import again. An import from before the avatars existed is incomplete, so it runs again once.
 pub fn complete(dir: &Path) -> bool {
     let Some(stamp) = Stamp::read(dir) else { return false };
-    let gone = |i: &&Icon| stamp.missing.as_ref().is_some_and(|m| m.iter().any(|x| x == i.export));
-    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().filter(|i| !gone(i)).map(|i| i.file.to_string())).chain((0..AVATARS).map(avatar_file))
+    let gone = |name: &str| stamp.missing.as_ref().is_some_and(|m| m.iter().any(|x| x == name));
+    FONTS.iter().map(|f| f.1.to_string()).chain(ICONS.iter().filter(|i| !gone(i.export)).map(|i| i.file.to_string())).chain((0..AVATARS).map(avatar_file))
+        .chain([schemes::FILE, app_icons::FILE].into_iter().filter(|f| !gone(f)).map(String::from))
         .all(|f| dir.join(f).is_file())
 }
 
@@ -654,7 +691,7 @@ pub fn update(f: &dyn Fetch, dir: &Path, force: bool, now_ms: i64, cancel: &Atom
     }
     match run(f, dir, Some(html), cancel) {
         Ok(o) => {
-            let missing = ICONS.iter().filter(|i| o.missing.iter().any(|m| m == i.export)).map(|i| i.export.to_string()).collect();
+            let missing = ICONS.iter().map(|i| i.export).chain([schemes::FILE, app_icons::FILE]).filter(|n| o.missing.iter().any(|m| m == n)).map(String::from).collect();
             Stamp { imported_ms: now_ms, fingerprint: fp, checked_ms: now_ms, missing: Some(missing) }.write(dir);
             Done::Imported(o)
         }
