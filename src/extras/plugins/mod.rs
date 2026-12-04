@@ -1156,7 +1156,7 @@ pub(super) mod tests {
         use std::ffi::CStr;
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: Default::default(), data: Default::default(), data_file: Default::default(),
             settings: std::sync::Arc::new(std::sync::Mutex::new(serde_json::json!({ "x": true }).as_object().unwrap().clone())), recent: Default::default(), kept: Default::default(),
-            view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
+            view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default(), videos: Default::default(), tasks: Default::default(), stopping: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |m: &str, j: &str| {
             let (m, j) = (collabhost_plugin_api::cs(m), collabhost_plugin_api::cs(j));
@@ -1239,7 +1239,7 @@ pub(super) mod tests {
         let notice = crate::cloud::Message { notice: "Anna joined".into(), ..Default::default() };
         p.note_space("s1", &[msg("Anna", false, "one"), notice, msg("Me", true, "two"), msg("Anna", false, "three")]);
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: p.out.clone(), data: Default::default(), data_file: Default::default(), settings: Default::default(), recent: p.recent.clone(), kept: Default::default(),
-            view: p.view.clone(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
+            view: p.view.clone(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default(), videos: Default::default(), tasks: Default::default(), stopping: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |m: &str, j: serde_json::Value| {
             let (m, j) = (collabhost_plugin_api::cs(m), collabhost_plugin_api::cs(&j.to_string()));
@@ -1420,7 +1420,7 @@ pub(super) mod tests {
         let dir = std::env::temp_dir().join(format!("collabhost-keep-{}", std::process::id()));
         let p = super::Plugins::with_root(&dir, dir.join("installed"));
         let ctx = super::Ctx { plugin: "k".into(), name: "K".into(), out: p.out.clone(), data: Default::default(), data_file: Default::default(), settings: Default::default(),
-            recent: p.recent.clone(), kept: p.kept.clone(), view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default() };
+            recent: p.recent.clone(), kept: p.kept.clone(), view: Default::default(), confirms: Default::default(), ui_thread: None, avatars: Default::default(), strings: Default::default(), hub: Default::default(), hub_events: false, chats: Default::default(), views: Default::default(), videos: Default::default(), tasks: Default::default(), stopping: Default::default() };
         let c = &ctx as *const super::Ctx as super::Ptr;
         let call = |j: serde_json::Value| {
             let (m, j) = (collabhost_plugin_api::cs("message.keep"), collabhost_plugin_api::cs(&j.to_string()));
