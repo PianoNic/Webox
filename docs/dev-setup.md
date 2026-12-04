@@ -113,6 +113,29 @@ Each variable is documented where it is read. `scripts/shots.ps1` renders a set 
 
 </details>
 
+<details>
+<summary><b>Several worktrees, one build folder</b></summary>
+
+Worktrees that share one `target-dir` overwrite each other's files: Cargo names a workspace crate's files after its package
+and its path *inside* the workspace, which is the same in every worktree. Worktree B then finds A's `libwebox_*.rlib` or
+test binary, sees no newer source and reports it `Fresh`, so `cargo test` in B can run A's tests.
+
+What keeps the compiled dependencies shared and everything else apart:
+
+- In a config file above the worktrees: `[build] build-dir = "<shared folder>"` (intermediate files: dependencies,
+  fingerprints, incremental data) and no `target-dir`, so each worktree's `target/` gets its own `webox.exe` and plugin
+  libraries. Also `[profile.dev.package."*"] codegen-units = 256` (the value dependencies get anyway), so the line below
+  doesn't reach them.
+- In each worktree, `.cargo/local.toml` (git-ignored, included by `.cargo/config.toml`):
+  `[profile.dev]` `codegen-units = <a number from 257 up, different per worktree>`. It doesn't change what the program
+  does (only how a crate is cut into pieces for LLVM), but Cargo hashes the profile into the workspace crates' file names,
+  so each worktree gets its own. A binary without a hash in its name (`webox.exe` on Windows) is rebuilt instead of reused
+  (`ProfileConfigurationChanged`), never taken from another worktree.
+
+Checked with Cargo 1.96, where `build-dir` and the config `include` are stable.
+
+</details>
+
 ## Tests
 
 ```sh
