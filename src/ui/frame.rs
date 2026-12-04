@@ -237,6 +237,8 @@ impl eframe::App for App {
             if self.frames == 1 { if let Ok(p) = std::env::var("WEBOX_SHOT_LAYOUT") { self.load_layout_file(&p); } }
             // WEBOX_SHOT_THEME=light|dark|<theme id, e.g. MomentumJadeLight> renders that theme (not saved).
             if self.frames == 1 { if let Ok(v) = std::env::var("WEBOX_SHOT_THEME") { self.settings["theme"] = json!(v); } }
+            // WEBOX_SHOT_PROFILE_PANEL=1 opens the profile panel beside a 1:1 conversation (layouts that have one; not saved).
+            if self.frames == 1 && std::env::var("WEBOX_SHOT_PROFILE_PANEL").is_ok_and(|v| v == "1") { self.settings["profile_panel"] = json!(true); }
             // WEBOX_SHOT_MENU=gear|status|filters|more|row opens that menu (row needs the first list row's dots; opens for s1).
             if self.frames == 40 {
                 if let Ok(m) = std::env::var("WEBOX_SHOT_MENU") {

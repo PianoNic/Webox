@@ -41,6 +41,23 @@ impl App {
         let editing = matches!(self.compose, Compose::Edit { .. }) && !space.closed && !space.announcement;
         let composer_h = if space.closed || space.announcement { super::closed::CLOSED_BAR_H } else if editing { self.composer_idle_height() } else { self.composer_height(ui.ctx()) }; // grows with text rows / chips
         if space.closed && self.conv_tab == ConvTab::Profile { self.conv_tab = ConvTab::Messages; }
+        // A layout's profile panel beside a 1:1 conversation (`profile_panel: side`, WebCord): full height below the header;
+        // the rest of the conversation narrows to its left, in a child whose box and clip end at the panel.
+        if let Some(pr) = self.profile_panel_rect(&space, full, banner.bottom()) {
+            self.profile_panel(ui, t, &space, person.as_ref(), pr, now);
+            let rest = Rect::from_min_max(full.min, pos2(pr.left(), full.bottom()));
+            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rest).layout(*ui.layout()));
+            c.set_clip_rect(rest.intersect(ui.clip_rect()));
+            self.conversation_rest(&mut c, t, &space, person.as_ref(), &id, banner, pin_rect, composer_h, editing, now);
+            return;
+        }
+        self.conversation_rest(ui, t, &space, person.as_ref(), &id, banner, pin_rect, composer_h, editing, now);
+    }
+
+    /// The conversation below its header in `ui`'s box: the inline call stage, the messages or the open tab, the composer.
+    fn conversation_rest(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, id: &String, banner: Rect, pin_rect: Rect, composer_h: f32, editing: bool, now: f64) {
+        let full = ui.max_rect();
+        let space = space.clone();
         // A layout that shows the call inside its conversation (`conversation` variant `call: inline`, WebCord): the stage
         // under the header, the messages below it (all of the conversation while the stage is in full screen).
         let mut top = banner.bottom();
@@ -49,7 +66,7 @@ impl App {
             if self.call.win.inline.full { self.space_dialogs(ui.ctx(), t, &space); return; }
         }
         let body = Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), full.bottom() - composer_h));
-        self.conversation_body(ui, t, &space, person.as_ref(), &id, body, pin_rect, now);
+        self.conversation_body(ui, t, &space, person, id, body, pin_rect, now);
         self.composer_area(ui, t, &space, Rect::from_min_max(pos2(full.left(), top), full.max), composer_h, editing, now);
         self.space_dialogs(ui.ctx(), t, &space);
     }

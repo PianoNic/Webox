@@ -57,6 +57,7 @@ pub(crate) mod search_results;
 pub(crate) mod profile;
 pub(crate) mod profile_menu;
 pub(crate) mod profile_card; // the status menu as a profile card (header variant `profile: card`)
+pub(crate) mod profile_panel; // the profile panel beside a 1:1 conversation (conversation variant `profile_panel: side`)
 pub(crate) mod app_dialogs;
 pub(crate) mod status_time;
 pub(crate) mod settings_effects;

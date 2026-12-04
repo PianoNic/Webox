@@ -56,6 +56,8 @@ impl App {
         }
         if a.sample { ui::sample_scale::scale(&mut app); } // WEBOX_SAMPLE_SCALE: an account-sized sample for memory checks
         if a.sample { app.photos.add(ui::sample_photos::sample_photos()); if std::env::var("WEBOX_SHOT_LATE").is_err() { app.photos.add_images(ui::sample_photos::sample_images()); } app.cover_bytes = Some(ui::sample_photos::sample_banner(0)); app.photos.add_images(vec![("cover:@default".into(), ui::sample_photos::sample_banner(1)), ("cover:jonas@example.com".into(), ui::sample_photos::sample_banner(2)), ("spacecover:s6".into(), ui::sample_photos::sample_banner(0)), ("spaceavatar:s8".into(), ui::sample_photos::sample_banner(1))]); for (k, v) in ui::sample_photos::sample_last_active(ui::chrome::now_ms()) { app.photos.last_active.insert(k, v); } }
+        // Sample directory details for one sample person (the profile panel's card); the others have none, as people often do.
+        if a.sample { app.photos.person_info.insert("jonas@example.com".into(), cloud::PersonInfo { title: "Product Designer".into(), department: "Design".into(), created_ms: crate::i18n::parse_iso_ms("2019-03-04T09:00:00Z").unwrap_or(0) }); }
         // Startup state: nothing selected in the list, the content area shows the "Create a space" pane; no space is
         // opened, so none is marked read. Screenshot mode opens the first sample space so --sample checks stay comparable.
         if app.shot.is_some() { if let Some(id) = app.spaces.first().map(|s| s.id.clone()) { app.open_space(id) } } else { app.new_space = Some(String::new()); }
@@ -176,6 +178,7 @@ impl App {
                 Resp::SpaceCovers(v) => self.photos.add_images(v.into_iter().map(|(k, b)| (format!("spacecover:{k}"), b)).collect()),
                 Resp::ReadMarks(space, v) => { self.photos.read_marks.insert(space, v); }
                 Resp::Covers(v) => self.photos.add_images(v.into_iter().map(|(k, b)| (format!("cover:{k}"), b)).collect()),
+                Resp::PersonInfo(keys, info) => for k in keys { self.photos.person_info.insert(k, info.clone()); },
                 Resp::Presence(v) => for (id, status, last) in v {
                     if last > 0 { self.photos.last_active.insert(id.clone(), last); }
                     if self.photos.outside_status.contains_key(&id) { self.photos.outside_status.insert(id.clone(), status.clone()); }
