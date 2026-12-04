@@ -1,3 +1,7 @@
+# Settings for this checkout only (git-ignored, optional): e.g. the per-worktree profile that keeps parallel worktrees from
+# sharing compiled files when they build into one shared folder (docs/dev-setup.md, "Several worktrees, one build folder").
+include = [{ path = "local.toml", optional = true }]
+
 # Faster builds (docs/dev-setup.md).
 # Windows: rust-lld (shipped with every Rust toolchain) links the large webox.exe several times faster than MSVC's link.exe.
 # Linux already uses lld by default since Rust 1.90.

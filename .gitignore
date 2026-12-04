@@ -4,6 +4,8 @@ target*/
 dist/
 result
 result-*
+# per-checkout cargo settings (.cargo/config.toml includes it when present)
+.cargo/local.toml
 
 # Local screenshots and logs
 shots/
