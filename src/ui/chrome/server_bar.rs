@@ -5,7 +5,8 @@
 //! Every click goes through the action bus or the same calls as the page rail.
 //!
 //! Look: 40 pt icons on a 48 pt pitch, 4 pt from the top and 8 from the bottom, all of them one fixed rounded square (radius
-//! 12); a team shows its picture (the one its spaces show) when it has one, else its initials on the team colour; a 32 x 1 separator under the home button with the 8 pt gap on both sides; a pill on the bar's left edge, 4 pt visible
+//! 12); a team shows its picture (the one its spaces show) when it has one, else its initials on the neutral item colour (Discord's
+//! server without an icon, accent when hovered or selected); a 32 x 1 separator under the home button with the 8 pt gap on both sides; a pill on the bar's left edge, 4 pt visible
 //! with rounded right corners, 8 pt high for unread, 20 hovered, 40 selected, its height and fade animated over 0.2 s.
 use crate::*;
 
@@ -14,8 +15,8 @@ const PITCH: f32 = 48.0;
 const GAP: f32 = PITCH - ICON;
 const RADIUS: f32 = 12.0;
 
-/// What one server-bar item shows: a glyph, the team's picture (texture, size in px) or its initials on the team colour.
-enum Face<'a> { Glyph(&'static str), Picture(egui::TextureId, [usize; 2]), Initials(&'a str, Color32) }
+/// What one server-bar item shows: a glyph, the team's picture (texture, size in px) or its initials.
+enum Face<'a> { Glyph(&'static str), Picture(egui::TextureId, [usize; 2]), Initials(&'a str) }
 
 /// The server (team) whose channel list shows `s` in Discord's layout (`space_list` `home: no_teams`), or `None` for home (the
 /// DMs): a direct chat, a group space of no team, and a space of a team the server bar doesn't show (no icon to reach it).
@@ -32,6 +33,9 @@ pub(crate) fn team_picture_space<'a>(team: &str, general: Option<&str>, spaces: 
 
 /// Discord's pinned DMs: the favourites (`pinned`) move to the top of the home list; both groups keep their order (newest first).
 pub(crate) fn pinned_first(list: &mut [usize], pinned: impl Fn(usize) -> bool) { list.sort_by_key(|&i| !pinned(i)); }
+
+/// A server's initials as Discord shows them: the first character of each word (up to three), as written.
+fn initials(name: &str) -> String { name.split_whitespace().filter_map(|w| w.chars().next()).take(3).collect() }
 
 /// The centre-crop of a `w` x `h` picture as texture coordinates (the icon is square).
 fn square_uv([w, h]: [usize; 2]) -> Rect {
@@ -73,15 +77,14 @@ impl App {
             ui.set_clip_rect(clip.intersect(ui.clip_rect()));
             let ui = &mut ui;
             let visible = |y: f32| y + ICON / 2.0 > clip.top() && y - ICON / 2.0 < limit + GAP;
-            let teams: Vec<(String, String, Color32)> = self.teams.iter()
-                .map(|tm| (tm.id.clone(), tm.name.clone(), tm.color.map_or(t.avatar, |(r, g, b)| Color32::from_rgb(r, g, b)))).collect();
-            for (id, name, colour) in &teams {
+            let teams: Vec<(String, String)> = self.teams.iter().map(|tm| (tm.id.clone(), tm.name.clone())).collect();
+            for (id, name) in &teams {
                 if visible(y) {
                     let sel = self.team_sel.as_deref() == Some(id.as_str());
                     let unread = self.spaces.iter().any(|s| s.unread && !s.hidden && &s.team == id);
                     let general = self.team_info(id).map(|i| i.general);
                     let pic = team_picture_space(id, general.as_deref(), &self.spaces, |s| self.photos.image_bytes(&format!("spaceavatar:{s}")).is_some()).map(str::to_string);
-                    let face = match pic.and_then(|s| self.space_avatar(ui.ctx(), &s)) { Some((tex, size)) => Face::Picture(tex, size), None => Face::Initials(name, *colour) };
+                    let face = match pic.and_then(|s| self.space_avatar(ui.ctx(), &s)) { Some((tex, size)) => Face::Picture(tex, size), None => Face::Initials(name) };
                     if self.bar_item(ui, t, pos2(cx, y), face, sel, unread, name.clone(), ("sb-team", id.as_str())).clicked() {
                         self.open_team(id);
                     }
@@ -122,9 +125,12 @@ impl App {
                 egui::Image::from_texture(egui::load::SizedTexture::new(tex, Vec2::new(size[0] as f32, size[1] as f32)))
                     .uv(square_uv(size)).corner_radius(RADIUS).paint_at(ui, r);
             }
-            Face::Initials(name, colour) => {
-                p.rect_filled(r, RADIUS, colour);
-                p.text(c, egui::Align2::CENTER_CENTER, name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase(), F::Body.semibold(), Color32::WHITE);
+            Face::Initials(name) => {
+                // Discord's server without an icon: not the Webex team colour but the neutral item colour with light initials,
+                // the accent with white initials hovered or selected (like the glyphs).
+                let on = sel || hot;
+                p.rect_filled(r, RADIUS, if on { t.accent } else { t.hover });
+                p.text(c, egui::Align2::CENTER_CENTER, initials(name), F::Body.semibold(), if on { Color32::WHITE } else { t.text1 });
             }
         }
         if hot { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
@@ -180,6 +186,13 @@ mod tests {
         let mut list = vec![0, 1, 2, 3, 4];
         pinned_first(&mut list, |i| fav[i]);
         assert_eq!(list, [1, 3, 0, 2, 4]);
+    }
+
+    #[test]
+    fn initials_are_the_first_letters() {
+        assert_eq!(initials("AI Team"), "AT");
+        assert_eq!(initials("VIVAVIS Schweiz AG"), "VSA");
+        assert_eq!(initials("  "), "");
     }
 
     #[test]
