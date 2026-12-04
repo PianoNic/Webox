@@ -106,6 +106,9 @@ $Scenes = [ordered]@{
     'night_chat_set_plugins'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'plugins' }
     'night_chat_set_search'        = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'general'; WEBOX_SHOT_SETTINGS_SEARCH = 'theme' }
     'night_chat_set_wide'          = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'accessibility'; WEBOX_SHOT_SIZE = '1920x1080' }
+    # Customize the interface: rows of bare check boxes beside the tabs' icons, in both chat themes.
+    'night_chat_set_customize'     = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SETTINGS = 'customize' }
+    'discord_set_customize'        = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'customize' }
     'night_chat_contacts'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TAB = 'contacts' }
     'night_chat_team'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TEAM = '0' }
     'night_chat_reactions'  = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '1186,400'; WEBOX_SHOT_WHEEL = '40-59:75' }
