@@ -7,7 +7,7 @@
     "child": { "slot": "header", "variants": { "bar": "title", "profile": "card" }, "slots": { "lead": "title_nav" } },
     "rest": { "switch": "nav.page", "cases": {
       "settings": { "split": "row", "id": "settings-split", "gap": 0, "items": [
-        { "size": { "pref": "{settings.nav_width}" }, "node": { "slot": "settings_nav", "variants": { "style": "groups" } } },
+        { "size": { "pref": "{settings.nav_width}" }, "node": { "slot": "settings_nav", "variants": { "style": "groups", "icons": "leading" } } },
         { "node": { "slot": "settings_page", "variants": { "frame": "overlay", "controls": "pill" } } } ] },
       "*": {
       "dock": "left", "id": "server-bar", "size": { "pref": 72 },
