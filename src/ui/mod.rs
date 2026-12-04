@@ -55,6 +55,7 @@ pub(crate) mod space_tabs;
 pub(crate) mod global_search;
 pub(crate) mod search_results;
 pub(crate) mod chat_search; // Discord's message search: the chat header's box and the results panel (conversation variant `search: side`)
+pub(crate) mod quick_switch; // Discord's Quick Switcher in place of the header's search field (header variant `search: switcher`)
 pub(crate) mod profile;
 pub(crate) mod profile_menu;
 pub(crate) mod profile_card;

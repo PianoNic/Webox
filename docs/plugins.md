@@ -1396,6 +1396,12 @@ with the controls.
   opens where `menu.status` was clicked). `profile`: `menu` (the status menu as a menu list), `card` (a profile card: a
   banner (the cover, else `profile.banner.background`), the large picture with its presence dot, a status bubble that opens
   the status editor, name, e-mail and status, then the menu's entries in rounded cards; colours `popout.*`, `profile_card.banner`).
+  `search`: `pill` (`search.open` puts the cursor in the header's search field with its result menu), `switcher` (Discord's
+  Quick Switcher: `search.open`, Ctrl+K and Ctrl+F without an open conversation show a 570 pt modal over the dimmed window,
+  colours `dialog.*`, with a large field "Where would you like to go?", the results and a hint line; without text the recent
+  conversations, with text the matching conversations, then the matching people and a typed e-mail address; Up / Down
+  choose, Enter or a click opens the conversation or the person's 1:1 (started when there is none), Esc or a click outside
+  closes it. No search field is drawn in the header).
   Parts: `search`, `avatar`, `device_button`, `nav`, `profile_card`.
 
 #### `rail@1` (required, or reachable; at least 48 × 300 pt)
