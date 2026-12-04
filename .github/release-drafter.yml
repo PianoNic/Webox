@@ -1,9 +1,9 @@
 name-template: 'v$RESOLVED_VERSION'
 tag-template: 'v$RESOLVED_VERSION'
 
-# Without a bumping label the next version is a patch.
+# Without a bumping label the next version is 0.1 higher (minor); the owner wants every release to step 0.1.
 version-resolver:
-  default: patch
+  default: minor
 
 categories:
   # Left out of the changelog entirely.
@@ -26,7 +26,7 @@ categories:
     when:
       label: 'refactor'
   - title: '🐛 Bug Fixes'
-    semver-increment: 'patch'
+    semver-increment: 'minor'
     when:
       label: 'bug'
   - title: '📖 Documentation'
@@ -48,7 +48,7 @@ categories:
     when:
       label: 'minor'
   - type: 'version-resolver'
-    semver-increment: 'patch'
+    semver-increment: 'minor'
     when:
       labels:
         - 'bugfix'
