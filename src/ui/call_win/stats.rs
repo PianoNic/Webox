@@ -59,13 +59,13 @@ pub(crate) fn table(prev: Option<&(Snapshot, u64)>, cur: &(Snapshot, u64), rx_si
     let mut out: Table = Default::default();
     let (c, cp) = (&cur.0, cur.1);
     let dt = prev.and_then(|(p, _)| secs(p, c));
-    for dir in 0..2 {
+    for (dir, out_dir) in out.iter_mut().enumerate() {
         for col in 0..3 {
             let i = [AUDIO, VIDEO, SHARE][col];
             let f: Flow = if dir == 0 { c.tx[i] } else { c.rx[i] };
             let pf: Option<Flow> = prev.map(|(p, _)| if dir == 0 { p.tx[i] } else { p.rx[i] });
             let mut o: [String; 7] = std::array::from_fn(|_| DASH.to_string());
-            if f.packets == 0 { for (r, v) in o.into_iter().enumerate() { out[dir][r][col] = v; } continue; } // this stream doesn't run
+            if f.packets == 0 { for (r, v) in o.into_iter().enumerate() { out_dir[r][col] = v; } continue; } // this stream doesn't run
             // loss: what the far end reported about ours; ours since the previous reading (since the start before that)
             let loss = if dir == 0 { f.fraction_lost.map(|x| x as f64 * 100.0) } else {
                 let (e, l) = match pf { Some(p) if f.expected > p.expected => (f.expected - p.expected, f.lost.saturating_sub(p.lost)), _ => (f.expected, f.lost) };
@@ -86,7 +86,7 @@ pub(crate) fn table(prev: Option<&(Snapshot, u64)>, cur: &(Snapshot, u64), rx_si
                 };
                 if let Some(x) = fps { o[6] = num(x, 0, "fps"); }
             }
-            for (r, v) in o.into_iter().enumerate() { out[dir][r][col] = v; }
+            for (r, v) in o.into_iter().enumerate() { out_dir[r][col] = v; }
         }
     }
     out
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!((tb[0][4][2].as_str(), tb[0][5][2].as_str(), tb[0][6][2].as_str()), ("H.264", "1280 × 720", "8 fps"));
         assert!(tb[1].iter().all(|r| r[2] == DASH), "{:?}", tb[1]);
         assert_eq!(verdict(&tb, Some(42.0)), (true, tr("Network & CPU is good")));
-        assert_eq!(verdict(&tb, Some(450.0)).0, false, "a round trip over 400 ms");
+        assert!(!verdict(&tb, Some(450.0)).0, "a round trip over 400 ms");
     }
 
     #[test]

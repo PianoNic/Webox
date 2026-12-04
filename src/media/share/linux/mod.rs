@@ -109,7 +109,7 @@ pub(super) fn run(src: &ShareSource, opts: Opts, out: &Out) -> Result<(), String
 fn pick_encoder() -> Result<(&'static str, u32, &'static str), String> {
     let wanted = std::env::var("WEBOX_SHARE_ENCODER").ok();
     ENCODERS.iter().copied()
-        .find(|(n, ..)| wanted.as_deref().map_or(true, |w| w == *n) && gst::ElementFactory::find(n).is_some())
+        .find(|(n, ..)| wanted.as_deref().is_none_or(|w| w == *n) && gst::ElementFactory::find(n).is_some())
         .ok_or_else(|| "no H.264 encoder for GStreamer is installed (x264enc, openh264enc or VA-API; see docs/LINUX.md)".into())
 }
 

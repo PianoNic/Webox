@@ -17,7 +17,8 @@ pub fn embedded() -> bool { !built::CISCO.is_empty() }
 /// The file at `rel` (relative to `assets/cisco/`, e.g. `sounds/Delight.wav`).
 pub fn get(rel: &str) -> Option<&'static [u8]> {
     if let Ok(i) = built::CISCO.binary_search_by(|e| e.0.cmp(rel)) { return Some(built::CISCO[i].1); }
-    static FROM_INSTALL: OnceLock<Mutex<HashMap<String, Option<&'static [u8]>>>> = OnceLock::new();
+    type Cache = Mutex<HashMap<String, Option<&'static [u8]>>>;
+    static FROM_INSTALL: OnceLock<Cache> = OnceLock::new();
     let mut cache = FROM_INSTALL.get_or_init(Default::default).lock().ok()?;
     *cache.entry(rel.to_string()).or_insert_with(|| installed(rel).map(|b| &*Box::leak(b.into_boxed_slice())))
 }

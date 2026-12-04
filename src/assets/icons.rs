@@ -470,7 +470,7 @@ mod emoji_tests {
         // A pixel-grid glyph: apps_16 (outline 1..15 on a 16 grid -> 4..60 of 64 px).
         if let Some(svg) = lookup("apps_16") {
             let ((x0, x1), (y0, y1)) = ink(&raster_icon("apps_16", svg).expect("apps_16")).expect("visible");
-            assert!(x0 >= 3 && x0 <= 5 && x1 >= 58 && y0 >= 3 && y1 >= 58, "apps_16 {x0}..{x1} {y0}..{y1}");
+            assert!((3..=5).contains(&x0) && x1 >= 58 && y0 >= 3 && y1 >= 58, "apps_16 {x0}..{x1} {y0}..{y1}");
         }
         // An ordinary icon is untouched.
         assert!(glyph_with_view_box(find(ICON_TABLE, "arrow-down-bold").unwrap(), Some("arrow-down-bold")).is_none());

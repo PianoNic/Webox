@@ -14,6 +14,7 @@
 //! * Close: a 12 x 12 button with margins 10, top right; tooltip "Remove file".
 //! * The staging area: margins 16 / 0 / 16 / 0, height 68 .. 92, scrolling vertically; a flow layout (margins 4 / 0 / 0 / 4,
 //!   horizontal spacing 20, vertical spacing 5).
+//!
 //! Colours (dark / light): gray-90 #292929 / gray-05 #F7F7F7, gray-70 #545454 / gray-10 #EDEDED, gray-05 / gray-100,
 //! gray-20 #DEDEDE / gray-90 #292929, gray-40 #B2B2B2 / gray-70 #545454; `wx-progressbar` gray-80 / gray-20, checked blue-50
 //! #00A0D1. Strings: "File: %1, %2", "Remove file", "A message can have at most %1 files", "%1 is too large (file size: %2)",

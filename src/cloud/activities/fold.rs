@@ -218,14 +218,14 @@ impl Session {
                     reacts.push((pid, name, st(a, "id"), self.actor_is_me(&a["actor"]), st(a, "published"), actor));
                 }
                 "add" if a["object"]["objectType"] == "reaction2Summary" => {
-                    let newer = summaries.get(&pid).map_or(true, |o| st(o, "published") <= st(a, "published"));
+                    let newer = summaries.get(&pid).is_none_or(|o| st(o, "published") <= st(a, "published"));
                     if newer { summaries.insert(pid, a); }
                 }
                 "post" | "share" => if let Some(m) = self.activity(a, key_url) {
                     if a["parent"]["type"] == "edit" { edits.push((pid, m.text)) } else { list.push(m) }
                 },
                 // The members added within seconds of the space's creation are not announced.
-                "add" if a["object"]["objectType"] == "person" && create_ms.map_or(false, |c| (super::super::people::iso_ms(&st(a, "published")) - c).abs() < 5000) => {}
+                "add" if a["object"]["objectType"] == "person" && create_ms.is_some_and(|c| (super::super::people::iso_ms(&st(a, "published")) - c).abs() < 5000) => {}
                 _ => if let Some(text) = self.notice_text(a, key_url, space) {
                     let p = st(a, "published");
                     list.push(Message { id: st(a, "id"), notice: text, time: hhmm(&p), date: p.get(..10).unwrap_or("").to_string(), ..Default::default() });
@@ -247,7 +247,7 @@ impl Session {
         // A single reaction (a live event merged into the cache) that is not newer than the message's newest summary is already
         // counted in that summary (a later page load brings the summary that includes it): only newer ones are added on top.
         let summary_at: HashMap<String, String> = summaries.iter().map(|(m, a)| (m.clone(), st(a, "published"))).collect();
-        reacts.retain(|r| summary_at.get(&r.0).map_or(true, |s| r.4 > *s));
+        reacts.retain(|r| summary_at.get(&r.0).is_none_or(|s| r.4 > *s));
         for (msg, a) in summaries {
             let Some(&i) = at.get(&msg) else { continue };
             let ku = Some(st(a, "encryptionKeyUrl")).filter(|k| !k.is_empty()).unwrap_or_else(|| key_url.to_string());
@@ -276,7 +276,8 @@ impl Session {
             let m = &mut list[i];
             let who = Reactor { id: actor, published, ..Default::default() };
             match m.reactions.iter_mut().find(|r| r.name == name) {
-                Some(r) => { r.count = r.count.saturating_add(1); if mine { r.mine = Some(rid) } if !who.id.is_empty() && !r.users.iter().any(|u| u.id == who.id) { r.users.push(who) } }
+                Some(r) => { r.count = r.count.saturating_add(1); if mine { r.mine = Some(rid) }
+                    if !who.id.is_empty() && !r.users.iter().any(|u| u.id == who.id) { r.users.push(who) } }
                 None => m.reactions.push(Reaction { name, count: 1, mine: mine.then_some(rid), users: if who.id.is_empty() { vec![] } else { vec![who] } }),
             }
         }
@@ -376,7 +377,8 @@ impl Session {
                             variants.push((format!("{kl}/{jl}/{pl}/keyUrl"), st(parent, "url").as_bytes().to_vec(), format!("{j}{p}{name_raw}")));
                         }
                     }
-                    for (jl, j) in [("kkidkty-encname", format!(r#"{{"k":"{k}","kid":"{ku}","kty":"oct"}}"#))] {
+                    {
+                        let (jl, j) = ("kkidkty-encname", format!(r#"{{"k":"{k}","kid":"{ku}","kty":"oct"}}"#));
                         variants.push((format!("{kl}/{jl}/id/keyId"), pid.as_bytes().to_vec(), format!("{j}{pid}{name_enc}")));
                     }
                     variants.push((format!("{kl}/rawkey-over-id+name"), key.clone(), format!("{pid}{name_raw}")));

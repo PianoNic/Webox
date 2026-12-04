@@ -52,7 +52,7 @@ impl NewScr {
     }
     /// AES-256-GCM over the whole file with the aad; the ciphertext is uploaded without the tag, the tag goes
     /// into the SCR. Encrypts in place, returns the tag.
-    pub fn seal(&self, data: &mut Vec<u8>) -> Result<Vec<u8>, String> {
+    pub fn seal(&self, data: &mut [u8]) -> Result<Vec<u8>, String> {
         use aes_gcm::aead::{AeadInPlace, KeyInit};
         let c = aes_gcm::Aes256Gcm::new_from_slice(&self.key).map_err(|e| e.to_string())?;
         let tag = c.encrypt_in_place_detached(aes_gcm::Nonce::from_slice(&self.iv), self.aad.as_bytes(), data).map_err(|e| e.to_string())?;

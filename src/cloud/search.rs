@@ -6,6 +6,7 @@
 //!   the HTTP answer may carry some already;
 //! - the search key: the device registration's `searchEncryptionKeyUrl`, else a new key bound to a key-service resource of
 //!   my own.
+//!
 //! Results that live in another cluster (`breadcrumbs`) are not followed.
 use super::*;
 

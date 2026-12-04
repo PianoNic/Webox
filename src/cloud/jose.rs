@@ -13,7 +13,10 @@ pub fn b64(b: &[u8]) -> String { B64.encode(b) }
 pub fn b64_std(b: &[u8]) -> String { B64_STD.encode(b) }
 pub fn unb64(s: &str) -> Result<Vec<u8>, String> { B64.decode(s.trim_end_matches('=')).map_err(|e| e.to_string()) }
 
-fn gcm(key: &[u8], header_b64: &str, plain: &[u8]) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), String> {
+/// (iv, ciphertext, tag)
+type Sealed = (Vec<u8>, Vec<u8>, Vec<u8>);
+
+fn gcm(key: &[u8], header_b64: &str, plain: &[u8]) -> Result<Sealed, String> {
     let mut iv = [0u8; 12];
     rand::thread_rng().fill_bytes(&mut iv);
     let c = Aes256Gcm::new_from_slice(key).map_err(|e| e.to_string())?;

@@ -186,10 +186,10 @@ mod tests {
     fn unsigned_repositories_are_flagged() {
         use crate::extras::plugin_repo::{index, sign::Trust};
         let st = RepoState { index: index::parse("[]").ok(), trust: Trust::BadSignature, ..Default::default() };
-        assert!(super::repo_status(&st).ends_with(&*crate::tr("signature invalid")));
+        assert!(super::repo_status(&st).ends_with(crate::tr("signature invalid")));
         assert!(super::trust_warning(&Trust::Signed, true).is_none() && super::trust_warning(&Trust::NotChecked, true).is_none());
         let blocked = super::trust_warning(&Trust::Unsigned, false).unwrap();
-        assert!(blocked.ends_with(&*crate::tr("Allow unsigned repositories below to install it anyway.")));
-        assert!(!super::trust_warning(&Trust::BadSignature, true).unwrap().contains(&*crate::tr("Allow unsigned repositories below to install it anyway.")));
+        assert!(blocked.ends_with(crate::tr("Allow unsigned repositories below to install it anyway.")));
+        assert!(!super::trust_warning(&Trust::BadSignature, true).unwrap().contains(crate::tr("Allow unsigned repositories below to install it anyway.")));
     }
 }

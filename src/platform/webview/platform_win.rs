@@ -64,7 +64,8 @@ impl WebView {
         let webview = unsafe { controller.CoreWebView2().map_err(|e| e.to_string())? };
 
         // Inject the SCRAPER into every document before it loads (AddScriptToExecuteOnDocumentCreated).
-        for src in [super::SCRAPER.to_string()] {
+        {
+            let src = super::SCRAPER.to_string();
             let js = wide(&src);
             let wv_script = webview.clone();
             let _ = AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(

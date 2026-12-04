@@ -141,7 +141,7 @@ impl Mf {
         let copy = |base: *const u8, pitch: isize, rgba: &mut [u8]| {
             for y in 0..h {
                 let row = std::slice::from_raw_parts(base.offset(y as isize * pitch), w * 4);
-                for (d, s) in rgba[y * w * 4..(y + 1) * w * 4].chunks_exact_mut(4).zip(row.chunks_exact(4)) { d.copy_from_slice(&[s[2], s[1], s[0], 255]); }
+                for (d, s) in rgba[y * w * 4..(y + 1) * w * 4].as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks::<4>().0.iter()) { d.copy_from_slice(&[s[2], s[1], s[0], 255]); }
             }
         };
         let buf = s.GetBufferByIndex(0).map_err(err)?;
@@ -180,7 +180,7 @@ impl Source for Mf {
     fn read(&mut self) -> Result<Option<Packet>, String> {
         unsafe {
             loop {
-                if self.video.map_or(true, |_| self.ended_v) && self.audio.map_or(true, |_| self.ended_a) { return Ok(None); }
+                if self.video.is_none_or(|_| self.ended_v) && self.audio.is_none_or(|_| self.ended_a) { return Ok(None); }
                 let r = self.reader.as_ref().ok_or("closed")?;
                 let (mut idx, mut flags, mut ts, mut sample) = (0u32, 0u32, 0i64, None);
                 r.ReadSample(ANY, 0, Some(&mut idx), Some(&mut flags), Some(&mut ts), Some(&mut sample)).map_err(err)?;

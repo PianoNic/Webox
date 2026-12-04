@@ -102,7 +102,7 @@ pub fn time_text(secs: f64) -> String {
 
 /// "position / duration", or "0:00 / 0:00" while either is unknown or the position is past the end.
 pub fn position_text(pos: f64, dur: f64) -> String {
-    if !(pos >= 0.0) || !(dur > 0.0) || pos > dur { return "0:00 / 0:00".into(); }
+    if pos.is_nan() || dur.is_nan() || pos < 0.0 || dur <= 0.0 || pos > dur { return "0:00 / 0:00".into(); }
     format!("{} / {}", time_text(pos), time_text(dur))
 }
 

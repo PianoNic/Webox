@@ -23,7 +23,7 @@ pub const TEST_RESTART_ENV: &str = "WEBOX_TEST_RESTART";
 pub struct WinState { pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub max: bool, pub tray: bool }
 
 impl WinState {
-    pub fn to_arg(&self) -> String { format!("{},{},{},{},{},{}", self.x, self.y, self.w, self.h, self.max as u8, self.tray as u8) }
+    pub fn to_arg(self) -> String { format!("{},{},{},{},{},{}", self.x, self.y, self.w, self.h, self.max as u8, self.tray as u8) }
     pub fn parse(s: &str) -> Option<WinState> {
         let v: Vec<&str> = s.split(',').map(str::trim).collect();
         let [x, y, w, h, max, tray] = v[..] else { return None };

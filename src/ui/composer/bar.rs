@@ -48,7 +48,7 @@ impl App {
             let tint = if light && icon != "sparkle-bold" { hex(0x121212) } else { tint };
             if icon == "sparkle-bold" { // disabled: drawn, not interactive
                 let (r, _) = c.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-                self.icons.paint(&mut c, icon, Rect::from_center_size(r.center(), Vec2::splat(TOOL_GLYPH)), tint);
+                self.icons.paint(&c, icon, Rect::from_center_size(r.center(), Vec2::splat(TOOL_GLYPH)), tint);
                 continue;
             }
             let bresp = self.icons.button(&mut c, icon, 28.0, TOOL_GLYPH, tint, t.hover).on_hover_text(crate::shortcuts::native_hint(&tip));
@@ -57,21 +57,21 @@ impl App {
             if icon == "markdown_16_em" { st.legend_anchor = Some(bresp.rect); }
             if bresp.clicked() {
                 match icon {
-                    "emoticons_16_em" => self.picker_button(&ctx, true),
-                    "gif_16" => self.picker_button(&ctx, false),
+                    "emoticons_16_em" => self.picker_button(ctx, true),
+                    "gif_16" => self.picker_button(ctx, false),
                     "mention_16_em" => {
                         let d = self.drafts.entry(id.clone()).or_default();
-                        let (_, p) = get_sel(&ctx, d.chars().count());
+                        let (_, p) = get_sel(ctx, d.chars().count());
                         let ins = if p == 0 || d.chars().nth(p - 1).is_some_and(|c| c.is_whitespace()) { "@" } else { " @" };
                         let b = ct::byte_of(d, p);
                         d.insert_str(b, ins);
                         let np = p + ins.chars().count();
-                        set_sel(&ctx, np, np);
+                        set_sel(ctx, np, np);
                         ctx.memory_mut(|m| m.request_focus(cid));
                     }
                     "markdown_16_em" => st.legend = !st.legend,
-                    "attachment_16_em" => self.attach_pick(&id, now),
-                    "screenshot_16_em" => self.screen_capture_start(&id, true, now),
+                    "attachment_16_em" => self.attach_pick(id, now),
+                    "screenshot_16_em" => self.screen_capture_start(id, true, now),
                     _ => self.toast(crate::trq!("%1 is not available in this version", tip), now),
                 }
             }
@@ -181,8 +181,8 @@ impl App {
     }
 
     /// Types "@" at the text cursor (with a space before it unless one is there) and focuses the text: the mention list opens.
-    pub(super) fn insert_mention_at_caret(&mut self, ctx: &egui::Context, id: &String) {
-        let d = self.drafts.entry(id.clone()).or_default();
+    pub(super) fn insert_mention_at_caret(&mut self, ctx: &egui::Context, id: &str) {
+        let d = self.drafts.entry(id.to_string()).or_default();
         let (_, p) = get_sel(ctx, d.chars().count());
         let ins = if p == 0 || d.chars().nth(p - 1).is_some_and(|c| c.is_whitespace()) { "@" } else { " @" };
         let b = ct::byte_of(d, p);
@@ -229,7 +229,7 @@ impl App {
         // States: both halves are disabled (dim #6F6F6F) until there is something to send; "Send later" needs text and isn't
         // offered while editing. Enabled glyphs: label-primary.
         let has_text = self.drafts.get(id).is_some_and(|d| !d.trim().is_empty());
-        let can_send = has_text || !st.chips.is_empty() || self.gif_staged(&id) || (!edit && self.quote_waiting(&id));
+        let can_send = has_text || !st.chips.is_empty() || self.gif_staged(id) || (!edit && self.quote_waiting(id));
         let can_sched = has_text && !edit;
         let s = ui.interact(sr, ui.id().with("send"), if can_send { Sense::click() } else { Sense::hover() });
         let k = ui.interact(cr, ui.id().with("later"), if can_sched { Sense::click() } else { Sense::hover() });

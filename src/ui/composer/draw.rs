@@ -277,7 +277,7 @@ impl App {
                 let side = 20.0;
                 let c = pos2(out.galley_pos.x + r.left() + side / 2.0 + 1.0, out.galley_pos.y + r.center().y);
                 let pr = Rect::from_center_size(c, Vec2::splat(side));
-                if clip.intersects(pr) { self.icons.emoji(&mut ui.new_child(egui::UiBuilder::new().max_rect(clip)), &name, pr); }
+                if clip.intersects(pr) { self.icons.emoji(&ui.new_child(egui::UiBuilder::new().max_rect(clip)), &name, pr); }
             }
         }
         st.rows = out.galley.rows.len();

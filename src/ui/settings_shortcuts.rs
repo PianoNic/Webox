@@ -234,9 +234,7 @@ impl App {
             left_limit = wr.left() - 4.0;
         }
         // Title.
-        let tcol = if c.customizable || r.key.is_none() { text } else { text };
-        crate::ui::chrome::fit_text(ui.painter(), row.left() + 12.0, row.center().y, tr(c.label), F::BodyLarge.font(), tcol, (left_limit - row.left() - 24.0).max(40.0));
-        let _ = text2;
+        crate::ui::chrome::fit_text(ui.painter(), row.left() + 12.0, row.center().y, tr(c.label), F::BodyLarge.font(), text, (left_limit - row.left() - 24.0).max(40.0));
     }
 
     /// Records the next key combination while a row is in edit mode (Esc / Tab leave the mode).

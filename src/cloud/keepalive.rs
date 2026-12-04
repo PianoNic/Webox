@@ -138,7 +138,7 @@ fn system_idle_ms() -> Option<u64> {
     extern "C" { fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64; }
     // kCGEventSourceStateCombinedSessionState = 0, kCGAnyInputEventType = ~0
     let s = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
-    (s.is_finite() && s >= 0.0).then(|| (s * 1000.0) as u64)
+    (s.is_finite() && s >= 0.0).then_some((s * 1000.0) as u64)
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 fn system_idle_ms() -> Option<u64> { None }

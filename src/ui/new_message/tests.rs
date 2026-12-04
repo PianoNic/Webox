@@ -36,11 +36,11 @@ fn conversation_match_for_one_or_several_people() {
         Space { id: "g-abc".into(), participants: vec![a.clone(), b.clone(), c.clone()], ..Default::default() },
     ];
     let dp = |s: &Space| (s.id == "d-a").then(|| a.clone());
-    assert_eq!(matched_space(&spaces, dp, &[a.clone()], &me).as_deref(), Some("d-a"));
+    assert_eq!(matched_space(&spaces, dp, std::slice::from_ref(&a), &me).as_deref(), Some("d-a"));
     assert_eq!(matched_space(&spaces, dp, &[b.clone(), a.clone()], &me).as_deref(), Some("g-ab"));
     assert_eq!(matched_space(&spaces, dp, &[a.clone(), b.clone(), c.clone()], &me).as_deref(), Some("g-abc"));
     assert_eq!(matched_space(&spaces, dp, &[a.clone(), c.clone()], &me), None);
-    assert_eq!(matched_space(&spaces, dp, &[b.clone()], &me), None);
+    assert_eq!(matched_space(&spaces, dp, std::slice::from_ref(&b), &me), None);
     assert_eq!(matched_space(&spaces, dp, &[], &me), None);
 }
 

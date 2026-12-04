@@ -271,13 +271,12 @@ impl App {
             let mut li = self.sb("video_lighting", false);
             if kit::check_more(ui, &mut self.icons, t, tr("Correct my lighting"), &mut li, tr(LIGHT_INFO)) { self.sset("video_lighting", json!(li)); }
             ui.add_space(4.0);
-            if self.pcheck(ui, t, "video_bcs", false, tr("Customize brightness, contrast, and saturation")) || self.sb("video_bcs", false) {
-                if self.sb("video_bcs", false) {
+            if (self.pcheck(ui, t, "video_bcs", false, tr("Customize brightness, contrast, and saturation")) || self.sb("video_bcs", false))
+                && self.sb("video_bcs", false) {
                     self.adjust_row(ui, t, "video_brightness", tr("Brightness"), 0.0);
                     self.adjust_row(ui, t, "video_contrast", tr("Contrast"), 0.0);
                     self.adjust_row(ui, t, "video_saturation", tr("Color saturation"), 0.0);
                 }
-            }
         });
         section(ui, t, tr("Self view in meetings"), tr("Your self view is your own video. When your video is off, your self view shows what others see instead of your video, such as your profile picture or display name. These options only change how you see your self view, not what others see."), false, |ui| {
             let cur = self.ss("selfview", "others");

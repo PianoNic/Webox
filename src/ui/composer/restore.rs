@@ -29,14 +29,14 @@ impl App {
                     "attach" | "upload" => {
                         st.chips = vec![Chip { name: "Quartalsbericht.pdf".into(), size: 1_200_000, path: "Quartalsbericht.pdf".into(), image: false }];
                         self.stage_bytes(&mut st.chips, "foto.png", &super::super::sample_photos::sample_banner(1), false, now);
-                        if k == "upload" { let chips = std::mem::take(&mut st.chips); self.send_staged(&id, chips, "Here are the documents".into(), vec![], now); }
+                        if k == "upload" { let chips = std::mem::take(&mut st.chips); self.send_staged(id, chips, "Here are the documents".into(), vec![], now); }
                     }
                     "mentionpill" => { st.mentions = vec![Mention { id: "mara@example.com".into(), name: "Mara Lind".into(), all: false }]; *d = "Hello @Mara Lind please review".into(); }
                     _ => {}
                 }
                 ctx.memory_mut(|m| m.request_focus(cid));
                 let n = self.drafts.get(id).map_or(0, |d| d.chars().count());
-                set_sel(&ctx, n, n);
+                set_sel(ctx, n, n);
             }
         }
         if st.space != *id {

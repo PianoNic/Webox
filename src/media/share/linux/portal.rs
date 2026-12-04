@@ -23,7 +23,7 @@ const RECHECK: Duration = Duration::from_secs(5);
 pub(super) fn available() -> Option<bool> {
     let mut c = CHECK.lock().unwrap_or_else(|e| e.into_inner());
     if c.known == Some(true) { return c.known; }
-    if !c.running && c.at.map_or(true, |t| t.elapsed() >= RECHECK) {
+    if !c.running && c.at.is_none_or(|t| t.elapsed() >= RECHECK) {
         c.running = true;
         crate::platform::linux::rt().spawn(async {
             let ok = tokio::time::timeout(Duration::from_secs(5), async {

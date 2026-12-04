@@ -300,8 +300,8 @@ mod tests {
                             if got % 15 == 1 {
                                 let (m, lo, hi) = luma(&r);
                                 let out = super::super::render(&r, 424, 240, &super::super::Look::default());
-                                let lum: Vec<u32> = out.chunks_exact(4).map(|p| (p[0] as u32 * 77 + p[1] as u32 * 150 + p[2] as u32 * 29) >> 8).collect();
-                                let alpha_min = out.chunks_exact(4).map(|p| p[3]).min().unwrap();
+                                let lum: Vec<u32> = out.as_chunks::<4>().0.iter().map(|p| (p[0] as u32 * 77 + p[1] as u32 * 150 + p[2] as u32 * 29) >> 8).collect();
+                                let alpha_min = out.as_chunks::<4>().0.iter().map(|p| p[3]).min().unwrap();
                                 eprintln!("  frame {got}: {:?} {}x{} stride {} uv_off {} len {} | luma mean {m:.1} min {lo} max {hi} | rgba mean {:.1} min {} max {} alpha_min {alpha_min}",
                                     r.pix, r.w, r.h, r.stride, r.uv_off, r.data.len(), lum.iter().sum::<u32>() as f32 / lum.len() as f32, lum.iter().min().unwrap(), lum.iter().max().unwrap());
                             }

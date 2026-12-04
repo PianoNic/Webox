@@ -163,7 +163,7 @@ impl App {
         let top = e + header_h();
         let cy = top + (screen.height() - e - top) / 2.0;
         let btn = Rect::from_center_size(pos2(bx - 0.5, cy), Vec2::splat(20.0));
-        let near = ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| (p.x - bx).abs() < 10.0 && p.y > top && ctx.layer_id_at(p).map_or(true, |l| l.order == egui::Order::Background || l.id == egui::Id::new("rail-edge"))); // not under an overlay
+        let near = ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| (p.x - bx).abs() < 10.0 && p.y > top && ctx.layer_id_at(p).is_none_or(|l| l.order == egui::Order::Background || l.id == egui::Id::new("rail-edge"))); // not under an overlay
         if !near { return; }
         egui::Area::new(egui::Id::new("rail-edge")).fixed_pos(pos2(bx - 11.0, top)).order(egui::Order::Foreground).show(ctx, |ui| {
             ui.set_clip_rect(Rect::from_min_size(pos2(bx - 11.0, top), Vec2::new(22.0, screen.height() - e - top)));

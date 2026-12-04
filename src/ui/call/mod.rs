@@ -19,6 +19,9 @@ struct Cues { connected: Option<std::time::Instant>, muted: bool, reconnecting: 
 
 pub(crate) struct Shown { pub state: CallState, pub name: String, pub email: String, pub since: f64, pub confirmed: bool, pub ended_at: Option<f64> }
 
+/// A device being opened in the background (`audio::Engine::open_*_async`): its name once open, or why it failed.
+type Opening = std::sync::mpsc::Receiver<Result<String, String>>;
+
 #[derive(Default)]
 pub(crate) struct CallUi {
     pub cur: Option<Shown>, pub history: Vec<(String, bool, &'static str)>,
@@ -43,10 +46,10 @@ pub(crate) struct CallUi {
     pub(crate) win: super::call_win::WinState, pub(crate) sample: bool, pub(crate) ring_muted: bool,
     /// Plays ringtone / ringback / test tones (its own streams, on the ringtone or speaker device).
     /// Each engine with its device open until it answered; `ring_devs`: the worker listing the devices for "ring on all".
-    ring: Vec<(audio::Engine, Option<std::sync::mpsc::Receiver<Result<String, String>>>)>, ring_kind: u8, prefs: Option<Prefs>,
+    ring: Vec<(audio::Engine, Option<Opening>)>, ring_kind: u8, prefs: Option<Prefs>,
     ring_devs: Option<std::sync::mpsc::Receiver<Vec<String>>>,
     /// One-shot sounds (message sounds, call-end tones, tests): the engine and, until it answered, its device open.
-    once: Vec<(audio::Engine, Option<std::sync::mpsc::Receiver<Result<String, String>>>)>,
+    once: Vec<(audio::Engine, Option<Opening>)>,
     /// What the call cues (`cue_sounds`) saw last frame.
     cues: Cues,
     /// Capture-only engine for the level meter while a device picker is on screen.
@@ -55,7 +58,7 @@ pub(crate) struct CallUi {
     /// (opening a device blocks, for a Bluetooth headset for a long time).
     mic_fail_at: Option<f64>,
     /// Answer of the meter microphone's asynchronous open (the page never waits for the device).
-    mic_opening: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    mic_opening: Option<Opening>,
     /// When starting the ringtone / ringback last failed (no output device opened, or the sound file can't be decoded):
     /// retried at most every `MIC_RETRY_SECS` while the call rings, never per frame.
     ring_fail_at: Option<std::time::Instant>,

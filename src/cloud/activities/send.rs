@@ -109,7 +109,7 @@ impl Session {
     pub(crate) fn ack(&mut self, id: &str, activity: &str) -> Result<(), String> {
         let acts = self.hist.acts.get(id).map(Vec::as_slice).unwrap_or_default();
         let readable = |a: &&Value| (a["verb"] == "post" || a["verb"] == "share") && a["parent"]["type"] != "edit";
-        let target = acts.iter().filter(readable).find(|a| st(a, "id") == activity).or_else(|| acts.iter().filter(readable).last());
+        let target = acts.iter().filter(readable).find(|a| st(a, "id") == activity).or_else(|| acts.iter().rfind(readable));
         let Some(target) = target.cloned() else { return Ok(()) };
         let (tid, published) = (st(&target, "id"), st(&target, "published"));
         let last_seen = self.spaces.get(id).map(|s| s.last_seen.clone()).unwrap_or_default();
@@ -146,7 +146,7 @@ impl Session {
         self.spaces()?; // the list (titles, unread, new spaces) and a fresh presence subscription
         let opened: Vec<String> = self.hist.acts.keys().cloned().collect();
         for id in opened {
-            if changed.as_ref().map_or(true, |c| c.contains(&id)) { self.messages(&id)?; }
+            if changed.as_ref().is_none_or(|c| c.contains(&id)) { self.messages(&id)?; }
         }
         Ok(())
     }

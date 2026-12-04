@@ -182,7 +182,7 @@ pub fn install_main_menu(ctx: &eframe::egui::Context) {
         app.setMainMenu(Some(&bar));
         app.setWindowsMenu(Some(&window));
         // A Dock click (or Cmd+Tab) while the window is hidden in the menu bar brings it back.
-        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(&*target(mtm), sel!(didBecomeActive:),
+        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(&target(mtm), sel!(didBecomeActive:),
             Some(NSApplicationDidBecomeActiveNotification), None);
     }
 }

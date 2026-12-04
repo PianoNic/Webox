@@ -525,7 +525,7 @@ mod tests {
             "GET conv-a.example.com/conversation/api/v1/conversations/*/activities");
         assert_eq!(http_desc("POST", "https://x.example.com/people/a%40example.com"), "POST x.example.com/people/*");
         assert_eq!(http_desc("GET", "https://x.example.com"), "GET x.example.com/");
-        assert!(!enabled() && span("http.client", "GET x").0 == false, "no spans while off");
+        assert!(!enabled() && !span("http.client", "GET x").0, "no spans while off");
     }
 
     #[test]

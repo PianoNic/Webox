@@ -21,8 +21,6 @@ const HANDLE_W: f32 = 12.0;
 /// The "Application" section (windows; on Wayland the portal's window entry).
 pub(super) fn is_app(s: &ShareSource) -> bool { s.kind == Kind::Window || (s.kind == Kind::Portal && s.handle == 2) }
 
-/// German wording for the optimisation entries where the language pack has none.
-
 impl App {
     /// The dialog's content in `r`. `own_window`: the title bar drags the window.
     pub(super) fn share_picker_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, t: &Th, p: &mut Picker, r: Rect, own_window: bool) -> Act {

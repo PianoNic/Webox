@@ -30,9 +30,12 @@ pub(crate) fn url_spans(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
+/// A link in a laid-out message: its byte range and url.
+pub(super) type Link = (std::ops::Range<usize>, String);
+
 /// Text with the clickable parts of a message: web links (hyperlink-accent-text) and mentions of you / everybody
 /// (message-bodyText-mention-self-text). Returns the layout job and the (byte range, url) of every link.
-pub(super) fn body_job(text: &str, c: &Mc, me: &str, wrap: f32, sys: bool) -> (egui::text::LayoutJob, Vec<(std::ops::Range<usize>, String)>, Vec<EmojiRun>) {
+pub(super) fn body_job(text: &str, c: &Mc, me: &str, wrap: f32, sys: bool) -> (egui::text::LayoutJob, Vec<Link>, Vec<EmojiRun>) {
     let mut spans: Vec<(usize, usize, bool)> = url_spans(text).into_iter().map(|(a, b)| (a, b, true)).collect();
     let low = text.to_lowercase();
     let mut mentions = vec!["@all".to_string(), "@alle".to_string()];

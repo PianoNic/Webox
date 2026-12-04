@@ -142,7 +142,7 @@ fn take() -> State { ST.with(|s| std::mem::take(&mut *s.borrow_mut())) }
 fn put(st: State) { ST.with(|s| *s.borrow_mut() = st) }
 
 /// True while the popup is open (for the toolbar button's pressed look).
-pub(crate) fn gif_picker_open() -> bool { ST.with(|s| s.try_borrow().map_or(false, |s| s.open)) }
+pub(crate) fn gif_picker_open() -> bool { ST.with(|s| s.try_borrow().is_ok_and(|s| s.open)) }
 
 fn fetch(st: &mut State, kind: Kind, offset: u32) {
     if st.sample { return }
@@ -233,6 +233,7 @@ pub(crate) fn grid_col_width(grid_w: f32) -> f32 {
 /// - Proposed position: x = button.center.x - width / 2, y = button.top - height.
 /// - Moved back onto the screen by the overflow, but by at most half its width / height.
 /// - The caret's base sits on the body's edge, its tip at the button's centre x, kept 10 px from the left and 20 px from the right.
+///
 /// The screen is the Webox window here (an egui popup cannot leave it).
 pub(crate) const SHADOW_M: f32 = 4.0;
 pub(crate) const CARET_W: f32 = 20.0;

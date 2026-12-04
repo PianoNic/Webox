@@ -182,7 +182,7 @@ impl Player {
         let (t, d) = (self.position(), self.info().duration);
         let q = self.sh.lock();
         // every queued picture is due (shown or not: nobody may be looking) and the sound is out
-        let pictures_done = q.frames.back().map_or(true, |f| f.pts <= t + 0.01);
+        let pictures_done = q.frames.back().is_none_or(|f| f.pts <= t + 0.01);
         q.eof && pictures_done && (q.audio.is_empty() || self.sh.audio_off.load(Ordering::Relaxed)) && (d <= 0.0 || t >= d - 0.25 || (q.frames.is_empty() && !self.sh.playing()))
     }
     /// The picture for now (None: keep the last one) and when the next one is due (for the repaint).
@@ -334,9 +334,8 @@ fn fail(sh: &Shared, path: &Path, e: String) {
 
 /// Queues a block of sound (waiting for room) and starts the speaker with the first one.
 fn return_audio(sh: &Arc<Shared>, pts: f64, rate: u32, ch: u16, data: Vec<f32>, speaker: &str) {
-    if !sh.audio_started.swap(true, Ordering::SeqCst) {
-        if !out::start(sh.clone(), speaker, rate, ch) { sh.audio_off.store(true, Ordering::SeqCst); return; }
-    }
+    if !sh.audio_started.swap(true, Ordering::SeqCst)
+        && !out::start(sh.clone(), speaker, rate, ch) { sh.audio_off.store(true, Ordering::SeqCst); return; }
     let mut q = sh.lock();
     loop {
         if sh.stop.load(Ordering::SeqCst) || sh.seek.lock().map(|s| s.is_some()).unwrap_or(false) { return; }

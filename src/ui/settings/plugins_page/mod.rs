@@ -5,6 +5,7 @@
 //!   default; such updates start once the index fetches finish). "Update all" starts every waiting update. Design plugins (a plugin that
 //!   supplies a palette) paint over the selected theme's colours; the page says so next to them.
 //! - "Available" (available.rs): the plugins of all repositories with an install button, and the repository list.
+//!
 //! Installing shows the native-code warning before the first install and before every install from a repository that is not the
 //! official one (warn.rs). Drawn with the settings kit like the other pages.
 //! Screenshot env: `WEBOX_SHOT_SETTINGS=plugins`, `WEBOX_SHOT_PLUGIN_TAB=available` (`repos`: scrolled to the repository list).
@@ -205,7 +206,7 @@ impl App {
                             ui.label(RichText::new(crate::trq!("Loading v%1 …", v)).size(kit::SECOND).color(t.text2));
                             crate::ui::theme::decor::progress(ui, *f, 140.0);
                         } else if let Some(u) = &update {
-                            if kit::pill(ui, t, &crate::trq!("Update to v%1", u.plugin.version), true, true).clicked() { *action = Some((i, Act2::Update(u.clone()))); }
+                            if kit::pill(ui, t, &crate::trq!("Update to v%1", u.plugin.version), true, true).clicked() { *action = Some((i, Act2::Update(Box::new(u.clone())))); }
                             ui.add_space(8.0);
                         }
                         if job.is_none() && kit::pill(ui, t, "Deinstallieren", true, true).clicked() { *action = Some((i, Act2::Uninstall)); }
@@ -217,7 +218,7 @@ impl App {
         }
         match action {
             Some((i, Act2::Enable(on))) => { self.plugins.set_enabled(i, on); self.applied = None; }
-            Some((_, Act2::Update(a))) => self.request_install(s, a, now),
+            Some((_, Act2::Update(a))) => self.request_install(s, *a, now),
             Some((i, Act2::Auto(on))) => if let Some(pkg) = self.plugins.list[i].source.as_ref().map(|x| x.pkg.clone()) { self.set_auto_install(&pkg, on, now); },
             Some((i, Act2::Open)) => s.detail = Some(self.plugins.list[i].key.clone()),
             Some((i, Act2::Uninstall)) => {
@@ -234,7 +235,7 @@ impl App {
     }
 }
 
-enum Act2 { Enable(bool), Update(Avail), Uninstall, Open, Auto(bool) }
+enum Act2 { Enable(bool), Update(Box<Avail>), Uninstall, Open, Auto(bool) }
 
 /// Tab headers: semibold label, the selected one underlined in the accent colour.
 fn tabs(ui: &mut egui::Ui, t: &Th, sel: &mut PTab, items: &[(PTab, String)]) {
