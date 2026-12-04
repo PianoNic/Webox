@@ -385,6 +385,12 @@ fn the_built_in_discord_theme_brings_no_discord_file() {
     // Every user: file it names is one the importer writes, and every sound id is one Webox plays.
     let m: serde_json::Value = serde_json::from_str(include_str!("../../../themes/discord/webox-ui.json")).unwrap();
     let files = import_discord::all_files();
+    for v in m["avatarFallback"].as_array().unwrap() {
+        let f = v.as_str().unwrap().strip_prefix("user:").unwrap();
+        assert!(files.iter().any(|x| x == f), "avatarFallback: {f}");
+    }
+    assert_eq!(m["avatarFallback"].as_array().unwrap().len(), import_discord::AVATARS);
+    assert!(p.avatar_fallback.is_none(), "not imported yet: initials");
     for k in ["fonts", "icons", "sounds"] {
         for (name, v) in m[k].as_object().unwrap() {
             let f = v.as_str().unwrap().strip_prefix("user:").unwrap();
@@ -402,6 +408,46 @@ fn the_built_in_discord_theme_brings_no_discord_file() {
     // WebCord is not Discord: its own colours, icons and font, nothing to import.
     let w = t.entries[NIGHT_CHAT].pkg.clone().unwrap();
     assert!(w.name == "WebCord" && w.user_assets.is_none() && w.icons.is_empty() && w.fonts.iter().all(Option::is_none));
+    assert!(w.avatar_fallback.is_none(), "WebCord keeps initials");
+    // The default avatars, once imported: the set is used only when all six are there.
+    std::fs::create_dir_all(u.dir.join("avatars")).unwrap();
+    for i in 0..import_discord::AVATARS - 1 { std::fs::write(u.dir.join(import_discord::avatar_file(i)), png()).unwrap(); }
+    assert!(t.reload(DISCORD));
+    assert!(t.active_pkg().unwrap().avatar_fallback.is_none(), "one missing: initials for everybody");
+    std::fs::write(u.dir.join(import_discord::avatar_file(import_discord::AVATARS - 1)), png()).unwrap();
+    assert!(t.reload(DISCORD));
+    assert_eq!(t.active_pkg().unwrap().avatar_fallback.as_ref().map(|s| s.pictures.len()), Some(import_discord::AVATARS));
+}
+
+#[test]
+fn an_avatar_fallback_set_is_checked() {
+    let d = tmp("avatars");
+    std::fs::create_dir_all(d.join("avatars")).unwrap();
+    std::fs::write(d.join("avatars/a.png"), png()).unwrap();
+    std::fs::write(d.join("avatars/b.png"), png()).unwrap();
+    write_dir(&d, &manifest("dev.example.avatars", json!({ "avatarFallback": ["avatars/a.png", "avatars/b.png"] })));
+    let (p, f) = package::load(&Source::Dir(d.clone()));
+    assert!(f.is_empty(), "{f:?}");
+    let set = p.unwrap().avatar_fallback.unwrap();
+    assert_eq!(set.pictures.len(), 2);
+    // Another picture: another set.
+    std::fs::write(d.join("avatars/b.png"), { let mut b = std::io::Cursor::new(vec![]); image::RgbaImage::new(5, 5).write_to(&mut b, image::ImageFormat::Png).unwrap(); b.into_inner() }).unwrap();
+    assert_ne!(package::load(&Source::Dir(d.clone())).0.unwrap().avatar_fallback.unwrap().hash, set.hash);
+    // A bundled file that is no picture, a URL, an empty list, a big picture: errors.
+    std::fs::write(d.join("avatars/bad.png"), b"nope").unwrap();
+    let mut big = std::io::Cursor::new(vec![]);
+    image::RgbaImage::new(1100, 8).write_to(&mut big, image::ImageFormat::Png).unwrap();
+    std::fs::write(d.join("avatars/big.png"), big.into_inner()).unwrap();
+    for (v, path) in [(json!(["avatars/bad.png"]), "avatarFallback.0"), (json!(["avatars/a.png", "https://example.com/a.png"]), "avatarFallback.1"),
+                      (json!([]), "avatarFallback"), (json!("avatars/a.png"), "avatarFallback"), (json!(["avatars/big.png"]), "avatarFallback.0")] {
+        write_dir(&d, &manifest("dev.example.avatars", json!({ "avatarFallback": v })));
+        assert!(package::load(&Source::Dir(d.clone())).1.iter().any(|x| x.error && x.path == path), "{v}");
+    }
+    // `user:` pictures need userAssets, and a patch has none.
+    write_dir(&d, &manifest("dev.example.avatars", json!({ "avatarFallback": ["user:a.png"] })));
+    assert!(package::load(&Source::Dir(d.clone())).1.iter().any(|x| x.error && x.path == "avatarFallback.0"));
+    write_dir(&d, &manifest("dev.example.avatars", json!({ "kind": "patch", "avatarFallback": ["avatars/a.png"] })));
+    assert!(package::load(&Source::Dir(d)).1.iter().any(|x| x.error && x.path == "avatarFallback"));
 }
 
 #[test]

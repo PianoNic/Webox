@@ -57,6 +57,14 @@ impl Source {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Image { Bundled(Vec<u8>), Remote(String) }
 
+/// `avatarFallback`: pictures for people without a profile picture; each person gets one, picked by a stable hash of their
+/// person id (`assets::photos::fallback`). `hash` identifies the set (its textures are made again when it changes).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AvatarSet { pub pictures: Vec<Vec<u8>>, pub hash: u64 }
+/// Pictures an `avatarFallback` set may have, and the largest side of one.
+pub const AVATAR_SET_MAX: usize = 32;
+const AVATAR_SIDE_MAX: u32 = 1024;
+
 /// What a package changes in one mode (dark or light themes).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mode { pub tokens: Vec<(&'static str, Color32)>, pub values: Vec<(String, Value)>, pub roles: Vec<(&'static str, Color32)> }
@@ -93,6 +101,8 @@ pub struct Package {
     pub scroll_thin: bool,
     /// `"kind": "patch"`: a theme patch (colours and values only), applied over the base theme in the person's patch order.
     pub patch: bool,
+    /// `avatarFallback`, when every picture it names is there and usable (else `None`: initials).
+    pub avatar_fallback: Option<AvatarSet>,
 }
 
 impl Package {
@@ -221,7 +231,7 @@ fn manifest(l: &mut L) -> Option<Package> {
         Err(e) => { l.err(MANIFEST, &crate::trq!("line {{0}} column {{1}}", e.line(), e.column()), e.to_string()); return None }
     };
     let Some(o) = v.as_object() else { l.err(MANIFEST, "", crate::trq!("expected an object")); return None };
-    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "sounds", "extends", "density", "presence", "dialog", "scrollbars", "kind", "userAssets"]);
+    l.known(o, "", &["schema", "id", "name", "version", "minWebox", "description", "authors", "homepage", "layout", "tokens", "values", "roles", "dark", "light", "fonts", "images", "icons", "sounds", "extends", "density", "presence", "dialog", "scrollbars", "kind", "userAssets", "avatarFallback"]);
     match o.get("schema").and_then(J::as_str) {
         Some(SCHEMA) => {}
         s => l.err(MANIFEST, "schema", crate::trq!("expected \"{{0}}\", found {{1}}", SCHEMA, s.unwrap_or("nothing"))),
@@ -405,10 +415,45 @@ fn manifest(l: &mut L) -> Option<Package> {
     };
     if patch {
         // A patch changes colours and values over whatever theme is in use; the rest belongs to a theme.
-        for k in ["layout", "fonts", "icons", "sounds", "extends", "density", "presence", "dialog", "scrollbars", "userAssets"] {
+        for k in ["layout", "fonts", "icons", "sounds", "extends", "density", "presence", "dialog", "scrollbars", "userAssets", "avatarFallback"] {
             if o.contains_key(k) { l.err(MANIFEST, k, crate::trq!("a theme patch has only tokens, roles and values")) }
         }
     }
+    let avatar_fallback = o.get("avatarFallback").and_then(|f| avatar_set(l, f));
     let user_assets = l.user_on.then(|| UserAssets { dir: l.user.clone().unwrap_or_default(), found: l.found, wanted: l.wanted });
-    Some(Package { id, name, version, description: s("description"), authors, layout, user_assets, dark, light, fonts, images, icons, sounds, base, density, presence_dots, dialog_footer, scroll_thin, patch })
+    Some(Package { id, name, version, description: s("description"), authors, layout, user_assets, dark, light, fonts, images, icons, sounds, base, density, presence_dots, dialog_footer, scroll_thin, patch, avatar_fallback })
+}
+
+/// `avatarFallback`: a list of bundled or `user:` pictures (PNG, JPEG or WebP, 1024 px a side at most). The set is used only
+/// when all of them are there, so a person's picture never moves to another while files are missing; a missing `user:` file
+/// is no finding, a bad one a warning; a bad bundled one is an error.
+fn avatar_set(l: &mut L, f: &J) -> Option<AvatarSet> {
+    const KEY: &str = "avatarFallback";
+    let Some(list) = f.as_array().filter(|a| !a.is_empty() && a.len() <= AVATAR_SET_MAX) else {
+        l.err(MANIFEST, KEY, crate::trq!("expected a list of 1 to {{0}} picture files", AVATAR_SET_MAX));
+        return None;
+    };
+    let mut pictures = vec![];
+    for (i, v) in list.iter().enumerate() {
+        let p = format!("{KEY}.{i}");
+        let Some(rel) = v.as_str() else { l.err(MANIFEST, &p, crate::trq!("expected a file name")); continue };
+        if rel.contains("://") { l.err(MANIFEST, &p, crate::trq!("remote pictures are not allowed here; bundle the file")); continue }
+        let user = rel.strip_prefix(USER);
+        let Some(b) = (match user { Some(u) => l.user_file(u, &p, IMAGE_MAX), None => l.file(rel, &p, IMAGE_MAX) }) else { continue };
+        let ok = image::ImageReader::new(std::io::Cursor::new(&b)).with_guessed_format().ok()
+            .filter(|r| matches!(r.format(), Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)))
+            .and_then(|r| r.into_dimensions().ok())
+            .is_some_and(|(w, h)| w.max(h) <= AVATAR_SIDE_MAX && w.min(h) > 0)
+            && image::load_from_memory(&b).is_ok();
+        let msg = format!("{rel}: {}", crate::trq!("not a PNG, JPEG or WebP picture of at most {{0}} px a side", AVATAR_SIDE_MAX));
+        match (ok, user.is_some()) {
+            (true, u) => { if u { l.found += 1 } pictures.push(b) }
+            (false, true) => l.warn(MANIFEST, &p, format!("{msg}; {}", crate::trq!("initials are shown"))),
+            (false, false) => l.err(MANIFEST, &p, msg),
+        }
+    }
+    (pictures.len() == list.len()).then(|| {
+        let hash = pictures.iter().fold(0u64, |h, b| h.rotate_left(7) ^ crate::assets::photos::fallback::fnv1a(b));
+        AvatarSet { pictures, hash }
+    })
 }

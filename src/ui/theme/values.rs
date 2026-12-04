@@ -210,10 +210,12 @@ registry! {
     /// The thumb of the message list's bar in a theme with `"scrollbars": "thin"` (no track, no arrows), and under the pointer.
     ScrollThumb = "scroll.thumb" => Def::Rgb(0x1A1B1E),
     ScrollThumbHover = "scroll.thumb:hovered" => Def::Rgb(0x2B2D31),
-    /// Presence dots (a theme with `"presence": "dots"`): available, away / inactive, do not disturb.
+    /// Presence dots (a theme with `"presence": "dots"`): available, away / quiet hours / out of office, do not disturb,
+    /// inactive or offline. Discord's web client's status colours (GREEN_NEW_38, YELLOW_NEW_30, RED_NEW_46, NEUTRAL_34).
     PresenceOnline = "presence.online" => Def::Rgb(0x45A366),
     PresenceIdle = "presence.idle" => Def::Rgb(0xFFC04E),
     PresenceDnd = "presence.dnd" => Def::Rgb(0xDA3E44),
+    PresenceOffline = "presence.offline" => Def::Rgb(0x84858D),
     /// Night Chat's self panel under the space list and the empty "Active now" card, and the panel's border.
     NightPanel = "night.panel.background" => Def::Rgb(0x202024),
     NightPanelBorder = "night.panel.border" => Def::Rgb(0x252529),

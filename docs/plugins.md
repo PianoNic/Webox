@@ -198,12 +198,13 @@ the behaviour suite loads every folder in `themes/` and fails on any finding.
 | `extends` | a Momentum theme (`MomentumDark`, `MomentumDefault`, ... as stored under Appearance) the theme is always drawn on; the Appearance choice is then ignored. Windows high contrast still wins. |
 | `density` | `standard` or `compact`: the theme's density, over the person's choice. |
 | `kind` | `theme` (default) or `patch` (see **Theme patches** below). |
-| `presence` | `badges` (default) or `dots`: presence as plain coloured dots with a cut-out ring (`presence.online`, `presence.idle`, `presence.dnd`). |
+| `presence` | `badges` (default) or `dots`: presence as coloured dots with a cut-out ring, in Discord's shapes: available a plain dot (`presence.online`); away, quiet hours and out of office a crescent (`presence.idle`); do not disturb a dot with a bar (`presence.dnd`); inactive and offline / unknown a ring (`presence.offline`). In a call, in a meeting, presenting, busy and the other states keep Webex's badge. |
 | `dialog` | `webex` (default) or `footer`: every dialog (confirmations, text input, plugin dialogs, ...) with a strong backdrop (a click on it closes the dialog), a borderless card, a large left-aligned title, a plain close X, and a footer strip with text-style secondary buttons and square filled primary buttons. Colours and sizes are the `dialog.*` values and `font.dialog_*` (`src/ui/theme/values.rs`). |
 | `scrollbars` | `webex` (default) or `thin`: scroll bars without track or arrows; the message list's thumb is `scroll.thumb` (8 pt, always shown while it scrolls), other areas take a muted thumb of the text colour. Side lists with the thin bar (`scroll.thin.handle`) keep it. |
+| `avatarFallback` | a list of 1 to 32 pictures (bundled or `user:` PNG, JPEG or WebP files, 1024 px a side at most) for people without a profile picture: each person gets one of them, picked by a stable hash of their Webex person id (FNV-1a of the id, modulo the number of pictures), so it stays the same across starts, renames and computers. Drawn round at every avatar size like a profile picture; a real profile picture always wins, and spaces keep their letter. The set is used only when every picture is there (a missing `user:` file is no finding, a bad one a warning); until then people show their initials. |
 | `fonts` | `body`, `semibold` and `bold`: bundled TrueType or OpenType files (8 MB each at most), drawn before the system fonts. `body` is the UI font, `semibold` the weight of titles, names and selected labels, `bold` the weight of bold markup and headings in messages (without it, the semibold font). Remote fonts are refused. WOFF and WOFF2 files are not read: convert them to TTF first. |
 | `images` | name → a bundled PNG, JPEG, GIF or WebP file (4 MB each at most), or a fixed `https://` URL. Webox fetches a URL once, without cookies and without adding anything to it, and caches it; the theme's card lists the hosts. `preview` is shown on the theme's card. |
-| `userAssets` | `true`: `fonts`, `icons` and `sounds` may also name files the person has on their own computer, as `"user:<path>"` (see [User assets](#user-assets)). |
+| `userAssets` | `true`: `fonts`, `icons`, `sounds` and `avatarFallback` may also name files the person has on their own computer, as `"user:<path>"` (see [User assets](#user-assets)). |
 | `sounds` | Webox sound id (see [Theme sounds](#theme-sounds)) → a bundled `.wav`, `.mp3`, `.ogg` or `.flac` file, 2 MB and 30 seconds at most, played instead of Webox's sound for that event. A file that fails, an unknown id or a missing file is a warning: Webox's own sound stays. |
 | `icons` | Webox icon name (`chat-filled`, `settings-regular`, ..., as in `assets/icons` and the names layouts use) → a bundled `.svg` file drawn in place of that icon. It is drawn like the icon it replaces: as a shape in the colour Webox gives that icon (text and icon colours, hover and selected states), so its own colours do not matter; use `currentColor` or black. An icon file must be 256 KB at most, must not contain scripts, `<image>`, `<foreignObject>`, `<!DOCTYPE>` / entities or `@import`, may only link to `#id`s inside itself, and must draw something. A file that fails any check, an unknown icon name or a missing file is a warning: the built-in icon stays and the rest of the theme applies. |
 
@@ -254,16 +255,21 @@ them on. A theme with `"userAssets": true` can name such files as `"user:<path>"
   write only there.
 - `webox --lint-ui` checks the manifest without reading the folder (as if nothing had been imported).
 
-**The Discord theme** is built in and fills its own folder: its font (gg sans), icons and sounds are Discord's, which Webox
-does not contain. While it is the active theme, on every start and whenever it is chosen, Webox looks at the folder on a
+**The Discord theme** is built in and fills its own folder: its font (gg sans), icons, sounds and default avatars are
+Discord's, which Webox does not contain. While it is the active theme, on every start and whenever it is chosen, Webox looks at the folder on a
 background thread (`src/extras/themes/import_discord.rs`): missing or incomplete files are fetched from Discord's public
 web client right away (a plain GET of `https://discord.com/app` and the files it names: no cookies, no account, no
 redirects, https to discord.com only, timeouts and size caps). Otherwise, at most once a day, it compares the client's
 bundle names with those of the last import (`import.json`) and imports again only when Discord changed them. The theme
 draws with what is there meanwhile (on the very first start Webox's own font and icons) and takes the new files without a
 restart. A failure is one log line; the next start tries again. Icons are found by their component's export name or by a
-signature of their shapes, sounds by their name in the client's module map, never by hashed file names. The theme's card
-offers **Re-import** and **Remove imported files**. Sample and screenshot runs never fetch anything.
+signature of their shapes, sounds by their name in the client's module map, never by hashed file names. The six default
+avatars come from Discord's documented CDN endpoint `https://cdn.discordapp.com/embed/avatars/{0..5}.png` ("Default User
+Avatar" under CDN Endpoints in Discord's [API reference](https://docs.discord.com/developers/reference)); those six URLs are
+the only ones off discord.com the importer may fetch, and each must be a square PNG (32 to 1024 px, 256 KB at most). Discord
+picks one as `(user_id >> 22) % 6` (legacy accounts: `discriminator % 5`); Webex ids are no Discord snowflakes, so the theme's
+`avatarFallback` picks by a hash of the Webex person id instead. The theme's card offers **Re-import** and **Remove imported
+files**. Sample and screenshot runs never fetch anything.
 
 ### Theme sounds
 

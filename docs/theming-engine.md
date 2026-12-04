@@ -989,7 +989,9 @@ Night Chat is called **WebCord** in the interface (its id and code names stay). 
 (`themes/discord`), is WebCord's layout in Discord's colours; its font, icons and sounds are user assets that Webox fetches
 from discord.com itself (`extras/themes/import_discord.rs`, docs/plugins.md "User assets"). Themes may replace sounds by
 Webox sound id (`"sounds"`, docs/plugins.md "Theme sounds"; `media/sounds.rs` `THEME_SOUNDS`), including call cues that
-are silent without a theme. WebCord's card offers a home icon for the server bar: the chat bubble, the Webex logo (from
+are silent without a theme. A theme's `"avatarFallback"` (a list of pictures) gives people without a profile picture one
+of them, picked by a stable hash of the person id (`assets/photos/fallback.rs`; `App::photo_for` returns it when there is
+no real picture); the Discord theme names Discord's six default avatars, imported like its icons. WebCord's card offers a home icon for the server bar: the chat bubble, the Webex logo (from
 `assets/cisco`, the one brand mark a build embeds, only for this setting) or the Discord logo (from the Discord theme's
 imported files, fetched when chosen).
 

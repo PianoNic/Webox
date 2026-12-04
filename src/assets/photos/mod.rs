@@ -2,6 +2,7 @@
 use eframe::egui;
 use std::collections::HashMap;
 
+pub mod fallback;
 pub mod round;
 mod round_measure;
 
@@ -258,6 +259,8 @@ pub struct Photos {
     collected: Option<u64>,
     /// Profile-picture textures replaced by new bytes: their round textures (round.rs) are dropped on the next `texture` call.
     forget_round: Vec<egui::TextureId>,
+    /// The active theme's default avatars (`avatarFallback`), decoded once.
+    pub fallback: fallback::Textures,
     /// The average colour of each decoded profile picture (made while decoding it), for banners without a cover.
     avg: HashMap<String, egui::Color32>,
     /// Profile details by person id, uuid and lower-case e-mail (`Resp::PersonInfo`), and the people already asked for.

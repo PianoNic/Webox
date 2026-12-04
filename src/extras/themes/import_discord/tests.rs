@@ -36,6 +36,13 @@ fn fonts_css() -> String {
     s
 }
 
+/// A made-up default avatar: a plain square PNG of `w` x `h` pixels.
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut b = vec![];
+    image::RgbaImage::from_pixel(w, h, image::Rgba([88, 101, 242, 255])).write_to(&mut std::io::Cursor::new(&mut b), image::ImageFormat::Png).unwrap();
+    b
+}
+
 /// A made-up client in memory; counts the requests.
 struct Fake { files: HashMap<String, Vec<u8>>, asked: Mutex<Vec<String>> }
 impl Fake {
@@ -48,6 +55,7 @@ impl Fake {
         for s in SOUNDS { files.insert(format!("{ORIGIN}/assets/snd{s}.mp3"), MP3.to_vec()); }
         files.insert(format!("{ORIGIN}/assets/web.abc.js"), main.into_bytes());
         files.insert(format!("{ORIGIN}/assets/1.js"), other.into_bytes());
+        for i in 0..AVATARS { files.insert(avatar_url(i), png(64, 64)); }
         Fake { files, asked: Default::default() }
     }
     fn count(&self, u: &str) -> usize { self.asked.lock().unwrap().iter().filter(|x| x.as_str() == u).count() }
@@ -76,6 +84,10 @@ fn the_page_gives_scripts_and_styles_on_discords_origin_only() {
     assert_eq!(css, [format!("{ORIGIN}/assets/a1.css"), format!("{ORIGIN}/assets/fonts.css")]);
     for bad in ["https://cdn.example/assets/x.js", "/assets/../x", "/assets/", "/app", "//evil.example/assets/x.js", "/assets/a b.js"] { assert_eq!(resolve(bad), None, "{bad}"); }
     for bad in ["http://discord.com/app", "https://discord.com.evil.example/x", "https://discord.com@evil.example/", "https://discord.com//x", "https://discord.comx/"] { assert!(!allowed(bad), "{bad}"); }
+    // On the CDN only the six default avatars.
+    assert!((0..AVATARS).all(|i| allowed(&avatar_url(i))));
+    assert_eq!(avatar_url(5), "https://cdn.discordapp.com/embed/avatars/5.png");
+    for bad in ["https://cdn.discordapp.com/embed/avatars/6.png", "https://cdn.discordapp.com/avatars/1/a.png", "http://cdn.discordapp.com/embed/avatars/0.png", "https://cdn.discordapp.com/embed/avatars/0.png?x", "https://cdn.discordapp.com.evil.example/embed/avatars/0.png"] { assert!(!allowed(bad), "{bad}"); }
     assert_eq!(fingerprint(PAGE), fingerprint(&PAGE.replacen("<script defer src=\"/assets/1.js\"></script>", "", 1)), "each file once, in any order");
     assert_ne!(fingerprint(PAGE), fingerprint(&PAGE.replace("web.abc", "web.abd")));
 }
@@ -122,7 +134,8 @@ fn an_import_writes_everything_and_only_when_needed() {
     let Done::Imported(o) = update(&f, &dir, false, 1_000, &no()) else { panic!() };
     assert_eq!((o.fonts, o.sounds), (FONTS.len(), SOUNDS.len() - 1));
     assert!(o.missing.contains(&"reconnect.mp3".to_string()) && o.missing.contains(&renamed.to_string()), "{:?}", o.missing);
-    assert_eq!(o.icons, ICONS.len() - 1);
+    assert_eq!((o.icons, o.avatars), (ICONS.len() - 1, AVATARS));
+    for i in 0..AVATARS { assert!(avatar_ok(&std::fs::read(dir.join(avatar_file(i))).unwrap()), "{i}"); }
     for (_, file) in FONTS { assert_eq!(&std::fs::read(dir.join(file)).unwrap()[..4], &[0, 1, 0, 0], "{file}: TrueType"); }
     assert!(dir.join(sound_file("message1")).is_file() && !dir.join(sound_file("reconnect")).exists());
     assert!(dir.join(ICONS[2].file).is_file(), "from the second script");
@@ -143,8 +156,29 @@ fn an_import_writes_everything_and_only_when_needed() {
     f2.files.insert(format!("{ORIGIN}/assets/a2.css"), b"".to_vec());
     assert!(matches!(update(&f2, &dir, false, 3 * CHECK_EVERY_MS, &no()), Done::Imported(_)));
     // Removing takes every file and the record.
-    assert_eq!(remove(&dir), FONTS.len() + ICONS.len() - 1 + SOUNDS.len() - 1, "the renamed icon went with the new import");
+    assert_eq!(remove(&dir), FONTS.len() + ICONS.len() - 1 + SOUNDS.len() - 1 + AVATARS, "the renamed icon went with the new import");
+    assert!(!dir.join("avatars").exists());
     assert_eq!(plan(&dir, 0), Plan::Import);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn default_avatars_must_be_square_pngs_and_a_bad_one_is_left_out() {
+    assert!(avatar_ok(&png(256, 256)));
+    assert!(!avatar_ok(&png(256, 128)), "not square");
+    assert!(!avatar_ok(&png(16, 16)), "too small");
+    assert!(!avatar_ok(b"<svg/>") && !avatar_ok(&png(64, 64)[..40]), "not a whole PNG");
+    let mut f = Fake::new(format!("e={{{}}};{}", all_icons(), sound_modules("")), String::new());
+    f.files.insert(avatar_url(2), b"GIF89a".to_vec());
+    f.files.remove(&avatar_url(4));
+    let dir = tmp("avatars");
+    // An older import had all six: the ones not usable now must not stay behind.
+    for i in 0..AVATARS { write(&dir, &avatar_file(i), &png(64, 64)).unwrap(); }
+    let Done::Imported(o) = update(&f, &dir, true, 1, &no()) else { panic!() };
+    assert_eq!(o.avatars, AVATARS - 2);
+    assert!(o.missing.contains(&avatar_file(2)) && o.missing.contains(&avatar_file(4)), "{:?}", o.missing);
+    assert!(!dir.join(avatar_file(2)).exists() && !dir.join(avatar_file(4)).exists() && dir.join(avatar_file(0)).is_file());
+    assert_eq!(plan(&dir, 2), Plan::Import, "incomplete: tried again on the next start");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -176,6 +210,7 @@ fn discord_live_import() {
     let Done::Imported(o) = d else { panic!("{d:?}") };
     assert!(o.missing.is_empty(), "{:?}", o.missing);
     for ic in ICONS { assert_eq!(signature(&std::fs::read_to_string(dir.join(ic.file)).unwrap()), ic.sig, "{}", ic.export); }
+    assert_eq!(o.avatars, AVATARS);
     for s in SOUNDS {
         let pcm = crate::media::sounds::decode_theme_sound(std::fs::read(dir.join(sound_file(s))).unwrap(), Some("mp3")).unwrap();
         println!("{s}: {:.2} s", pcm.len() as f32 / 48_000.0);
