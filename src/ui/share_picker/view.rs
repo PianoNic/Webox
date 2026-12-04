@@ -26,8 +26,15 @@ impl App {
     pub(super) fn share_picker_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, t: &Th, p: &mut Picker, r: Rect, own_window: bool) -> Act {
         let mut act = Act::None;
         let painter = ui.painter().clone();
-        vquad(&painter, r, t.at(tok!("theme-gradient-primary-0-background")), t.at(tok!("theme-gradient-primary-1-background")));
-        painter.rect_stroke(r, 8.0, Stroke::new(1.0f32, t.at(tok!("wx-searchInputBox-border"))), egui::StrokeKind::Inside);
+        // A theme's flat look (ui/menu/flat.rs): the dialogs' plain surface, square-ish buttons in the dialog colours.
+        let fl = crate::ui::menu::flat();
+        use crate::ui::theme::values::{C, L};
+        if fl { painter.rect_filled(r, L::DialogRadius.get(), t.c(C::DialogBackground)); }
+        else {
+            vquad(&painter, r, t.at(tok!("theme-gradient-primary-0-background")), t.at(tok!("theme-gradient-primary-1-background")));
+            painter.rect_stroke(r, 8.0, Stroke::new(1.0f32, t.at(tok!("wx-searchInputBox-border"))), egui::StrokeKind::Inside);
+        }
+        let btn_r = if fl { L::DialogButtonRadius.get() } else { 20.0 };
         // title bar
         let bar = Rect::from_min_size(r.min, Vec2::new(r.width(), TITLE_H));
         let drag = ui.interact(bar, ui.id().with("share-title"), Sense::click_and_drag());
@@ -50,16 +57,16 @@ impl App {
         let share_r = Rect::from_center_size(bottom.center(), Vec2::new(200.0, 40.0));
         let enabled = p.sel.is_some();
         let sr = ui.interact(share_r, ui.id().with("share-go"), if enabled { Sense::click() } else { Sense::hover() });
-        let (fill, fg) = if t.light { (hex(0x121212), Color32::WHITE) } else { (hex(0xF2F3F1), hex(0x121212)) };
-        let fill = if !enabled { alpha(fill, 0.2) } else if sr.hovered() { alpha(fill, 0.85) } else { fill };
-        painter.rect_filled(share_r, 20.0, fill);
+        let (fill, fg) = if fl { (t.c(C::DialogPrimary), t.c(C::DialogPrimaryText)) } else if t.light { (hex(0x121212), Color32::WHITE) } else { (hex(0xF2F3F1), hex(0x121212)) };
+        let fill = if !enabled { alpha(fill, if fl { 0.5 } else { 0.2 }) } else if sr.hovered() { if fl { t.c(C::DialogPrimaryHover) } else { alpha(fill, 0.85) } } else { fill };
+        painter.rect_filled(share_r, btn_r, fill);
         painter.text(share_r.center(), egui::Align2::CENTER_CENTER, crate::tr!("FileTabController", "Share"), F::Title.semibold(), if enabled { fg } else { alpha(fg, 0.6) });
         if sr.clicked() || (enabled && ctx.input(|i| i.key_pressed(Key::Enter))) { act = Act::Share; }
         let label = if p.options { crate::tr!("ShareDialogBottomView", "Hide sharing options") } else { crate::tr!("ShareDialogBottomView", "Show sharing options") };
         let tw = ui.fonts(|f| f.layout_no_wrap(label.to_string(), F::Body.semibold(), t.text1).size().x);
         let tog = Rect::from_min_size(pos2(bottom.right() - 16.0 - tw - 52.0, bottom.center().y - 20.0), Vec2::new(tw + 52.0, 40.0));
         let tr = ui.interact(tog, ui.id().with("share-opts"), Sense::click());
-        if tr.hovered() { painter.rect_filled(tog, 20.0, t.at(tok!("listItem-primary:hovered"))); }
+        if tr.hovered() { painter.rect_filled(tog, btn_r, t.at(tok!("listItem-primary:hovered"))); }
         self.icons.paint(ui, "side-panel-bold", Rect::from_center_size(pos2(tog.left() + 26.0, tog.center().y), Vec2::splat(18.0)), t.text1);
         painter.text(pos2(tog.left() + 42.0, tog.center().y), egui::Align2::LEFT_CENTER, label, F::Body.semibold(), t.text1);
         if tr.clicked() { p.options = !p.options; }

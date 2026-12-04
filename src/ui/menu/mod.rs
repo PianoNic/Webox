@@ -63,14 +63,30 @@ pub(crate) enum Align { Left, Center, Right }
 /// Whether a light theme is active (`t.light`).
 pub(crate) fn light(t: &Th) -> bool { t.light }
 
-struct Pal { bg: Color32, border: Color32, hover: Color32, pressed: Color32, text: Color32, text2: Color32, dim: Color32, sep: Color32, danger: Color32 }
+struct Pal { bg: Color32, border: Color32, hover: Color32, pressed: Color32, text: Color32, text2: Color32, dim: Color32, sep: Color32, danger: Color32,
+    /// The text of the hovered row, and the fill of a hovered destructive row.
+    hover_text: Color32, danger_hover: Color32 }
 /// menulistbackground-primary-* (#000000 / #FFFFFF, border 20 %), listitem-background hovered / pressed, label-primary / -secondary
-/// text. `danger`: #F55868 dark, #D43519 light.
-fn pal(t: &Th) -> Pal {
-    Pal { bg: t.at(tok!("menulistbackground-primary-background")), border: t.at(tok!("menulistbackground-primary-border")), hover: t.at(tok!("listitem-background:hovered")),
-          pressed: t.at(tok!("listitem-background:pressed")), text: t.at(tok!("label-primary-text")), text2: t.at(tok!("label-secondary-text")),
+/// text. `danger`: #F55868 dark, #D43519 light. In the flat look (`"popups": "flat"`) the `menu.*` values.
+fn pal(t: &Th) -> Pal { pal_for(t, flat()) }
+fn pal_for(t: &Th, flat: bool) -> Pal {
+    if flat {
+        let hover = t.c(C::MenuHover);
+        let text = t.c(C::MenuText);
+        return Pal { bg: t.c(C::MenuBackground), border: t.c(C::MenuBorder), hover, pressed: hover.gamma_multiply(0.85), text, text2: alpha(text, 0.75), dim: alpha(text, 0.45),
+            sep: t.c(C::MenuSeparator), danger: t.c(C::Danger), hover_text: t.c(C::MenuHoverText), danger_hover: t.c(C::MenuDangerHover) };
+    }
+    let text = t.at(tok!("label-primary-text"));
+    Pal { hover_text: text, danger_hover: t.at(tok!("listitem-background:hovered")), bg: t.at(tok!("menulistbackground-primary-background")), border: t.at(tok!("menulistbackground-primary-border")), hover: t.at(tok!("listitem-background:hovered")),
+          pressed: t.at(tok!("listitem-background:pressed")), text, text2: t.at(tok!("label-secondary-text")),
           dim: t.at(tok!("label-primary-text:disabled")), sep: t.at(tok!("menulistbackground-primary-border")), danger: t.c(C::Danger) }
 }
+
+/// Whether menus, tooltips and popovers draw in the flat look of a theme package with `"popups": "flat"` (ui/look.rs): a
+/// `menu.background` surface with `menu.radius` corners and `menu.padding`, no caret and no border, `menu.item.height` rows
+/// whose hover is the accent (`menu.item.background:hovered`) with white text (destructive rows: red text, red fill), icons
+/// at the right, thin separators.
+pub(crate) fn flat() -> bool { crate::ui::look::get().popups_flat }
 
 fn key(k: &str) -> egui::Id { egui::Id::new(("webex-menu-open", k)) }
 /// The balloon body (radius 10; without caret and shadow) the menu k was last drawn at: the tray menu window's shape without a compositor.
@@ -103,7 +119,12 @@ pub(crate) fn scroll_into_view(off: f32, row_top: f32, row_h: f32, view_h: f32, 
 }
 
 /// Item heights: 40, and 48 for two-line and avatar rows (Standard); the density table may lower both (ui/theme/density.rs).
-fn entry_h(e: &Entry) -> f32 { let dm = crate::ui::theme::density::m(); match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { dm.menu_item2_h } else { dm.menu_item_h }, Entry::Sep => SEP_H, Entry::Title(_) => TITLE_H,
+fn entry_h(e: &Entry, flat: bool) -> f32 {
+    if flat { // rows menu.item.height, two-line rows 12 more, separators 1 pt with 4 above and below
+        let ih = L::MenuItemHeight.get();
+        return match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { ih + 12.0 } else { ih }, Entry::Sep => 9.0, Entry::Title(_) => 28.0, Entry::Profile(_) => CARD_H - PAD + CARD_GAP };
+    }
+    let dm = crate::ui::theme::density::m(); match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { dm.menu_item2_h } else { dm.menu_item_h }, Entry::Sep => SEP_H, Entry::Title(_) => TITLE_H,
     Entry::Profile(_) => CARD_H - PAD + CARD_GAP } }
 
 /// A menu anchored at `anchor`. Returns the id of the picked item (the menu closes itself on a pick, Esc, or a click elsewhere).
@@ -114,15 +135,23 @@ pub(crate) fn webex_menu(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, 
 /// `width`: an exact menu width (a dropdown list is as wide as its field); None = 284 or wider when needed.
 pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k: &str, anchor: Rect, side: Side, align: Align, caret: bool, items: &[Entry], width: Option<f32>) -> Option<String> {
     if !menu_is_open(ctx, k) { return None; }
-    let p = pal(t);
+    // The tray menu's window is sized for the Webex rows (platform/notify/hub.rs): it keeps them in every theme.
+    let fl = flat() && k != "tray";
+    let p = pal_for(t, fl);
+    // The flat look: its own padding, no caret, no border.
+    let pad = if fl { L::MenuPad.get() } else { PAD };
+    let caret = caret && !fl;
     // A `dropdown-*` key is a combo box list, not a menu: 4 pt below the field, its width, padding 8, radius 12, rows 32 pt with
     // secondary text at margin 10 and radius 6, at most 180 high (= 5 rows) with a scroll bar; it opens scrolled to the current
     // entry, highlighted (white 7 % on #000000; track 16 pt wide 8 pt from the edge, thumb 8 pt wide).
     let combo = k.starts_with("dropdown-");
-    let eh = |e: &Entry| if combo { 32.0 } else { entry_h(e) };
+    // A select's list in the flat look: its own surface and border, taller rows.
+    let p = if fl && combo { Pal { bg: t.c(C::SelectList), border: t.c(C::SelectListBorder), ..p } } else { p };
+    let combo_row = if fl { L::SelectRowHeight.get() } else { 32.0 };
+    let eh = |e: &Entry| if combo { combo_row } else { entry_h(e, fl) };
     let sel_id = egui::Id::new(("webex-menu-sel", k));
     let mut sel: Option<usize> = ctx.data(|d| d.get_temp(sel_id));
-    let body_h = PAD * 2.0 + items.iter().map(eh).sum::<f32>();
+    let body_h = pad * 2.0 + items.iter().map(eh).sum::<f32>();
     // The tray menu is its own window (platform/notify/hub.rs), exactly the balloon: no screen margin, no caret strip, no shadow.
     let tray = k == "tray";
     let cd = if caret { CARET } else if tray { 0.0 } else { 4.0 };
@@ -131,20 +160,20 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
         Entry::Item(it) => {
             let lw = ctx.fonts(|f| f.layout_no_wrap(it.label.clone(), F::Title.font(), p.text).size().x);
             let sw = it.shortcut.as_ref().map_or(0.0, |s| ctx.fonts(|f| f.layout_no_wrap(s.clone(), F::Secondary.font(), p.text2).size().x) + 24.0);
-            PAD * 2.0 + 12.0 + if it.icon.is_some() || it.dot.is_some() || it.avatar.is_some() { 36.0 } else { 0.0 } + lw + sw.max(if it.checked || it.submenu { 36.0 } else { 8.0 }) + 8.0
+            pad * 2.0 + 12.0 + if it.icon.is_some() || it.dot.is_some() || it.avatar.is_some() { 36.0 } else { 0.0 } + lw + sw.max(if it.checked || it.submenu { 36.0 } else { 8.0 }) + 8.0
         }
         _ => 0.0,
     }).fold(0.0_f32, f32::max);
-    let (w, full_h) = (width.unwrap_or(WIDTH.max(need)), body_h + if side == Side::Right { 0.0 } else { cd });
+    let (w, full_h) = (width.unwrap_or(if fl { L::MenuWidth.get() } else { WIDTH }.max(need)), body_h + if side == Side::Right { 0.0 } else { cd });
     let screen = ctx.screen_rect();
     // A menu taller than the window scrolls (wheel / touch pad over it; the arrow keys bring the highlighted row into view).
     let h = full_h.min((screen.height() - if tray { 0.0 } else { 16.0 }).max(80.0));
-    let h = if combo { h.min(180.0 + cd) } else { h };
+    let h = if combo { h.min(if fl { L::SelectListMax.get() } else { 180.0 } + cd) } else { h };
     let overflow = full_h > h + 0.5;
     let (mut x, mut y) = match side {
         Side::Below => (match align { Align::Left => anchor.left(), Align::Center => anchor.center().x - w / 2.0, Align::Right => anchor.right() - w }, anchor.bottom() + if combo || tray { 0.0 } else { 2.0 }),
         Side::Above => (match align { Align::Left => anchor.left(), Align::Center => anchor.center().x - w / 2.0, Align::Right => anchor.right() - w }, anchor.top() - 2.0 - h),
-        Side::Right => (anchor.right() + cd, anchor.top() - PAD),
+        Side::Right => (anchor.right() + cd, anchor.top() - pad),
     };
     let m = if tray { 0.0 } else { 8.0 };
     x = x.clamp(m, (screen.right() - w - m).max(m));
@@ -154,8 +183,8 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
     let body = match side { Side::Below => Rect::from_min_max(pos2(x, y + cd), outer.max), Side::Above => Rect::from_min_max(outer.min, pos2(x + w, y + h - cd)), Side::Right => outer };
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(("webex-menu-body", k)), body)); // menu_body
 
-    let view_h = body.height() - 2.0 * PAD;
-    let max_off = (body_h - 2.0 * PAD - view_h).max(0.0);
+    let view_h = body.height() - 2.0 * pad;
+    let max_off = (body_h - 2.0 * pad - view_h).max(0.0);
     let mut moved = false;
     // On opening, the current entry becomes the list's top row as far as the list can scroll.
     let mut open_at: Option<usize> = None;
@@ -185,8 +214,12 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
         ui.allocate_exact_size(outer.size(), Sense::hover());
         let pt = ui.painter().clone();
         // Soft shadow, body, 1 px border and the caret; panel radius 10 (combo list 12).
-        let br = if combo { 12.0 } else { 10.0 };
-        if !tray { pt.add(egui::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(if light(t) { 40 } else { 140 }) }.as_shape(body, br)); }
+        let br = if fl && combo { L::SelectRadius.get() } else if fl { L::MenuRadius.get() } else if combo { 12.0 } else { 10.0 };
+        if !tray {
+            let sh = if fl { egui::Shadow { offset: [0, 8], blur: 16, spread: 0, color: Color32::from_black_alpha(if light(t) { 40 } else { 61 }) } }
+                     else { egui::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(if light(t) { 40 } else { 140 }) } };
+            pt.add(sh.as_shape(body, br));
+        }
         pt.rect_filled(body, br, p.bg);
         pt.rect_stroke(body, br, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
         if caret && side != Side::Right {
@@ -199,23 +232,24 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
         }
         let off_id = egui::Id::new(("webex-menu-off", k));
         let mut off: f32 = if overflow { ctx.data(|d| d.get_temp(off_id)).unwrap_or(0.0) } else { 0.0 };
-        if let (Some(c), true) = (open_at, overflow) { off = (c as f32 * 32.0).min(max_off); }
+        if let (Some(c), true) = (open_at, overflow) { off = (c as f32 * combo_row).min(max_off); }
         if overflow && ui.rect_contains_pointer(outer) { let d = ctx.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta.y)); off = wheel_offset(off, d, max_off); }
-        ui.set_clip_rect(if combo { body.shrink2(Vec2::new(0.0, PAD)) } else { body }); // the combo's list clips inside the padding
+        ui.set_clip_rect(if combo { body.shrink2(Vec2::new(0.0, pad)) } else { body }); // the combo's list clips inside the padding
         let pt = ui.painter().clone();
         let mut want_off = off;
-        let mut yy = body.top() + PAD - off;
+        let mut yy = body.top() + pad - off;
         for (i, e) in items.iter().enumerate() {
             let h = eh(e);
             // Combo with a scrollbar: the rows leave room for it (bar 16 + padding 8).
-            let row = Rect::from_min_size(pos2(body.left() + PAD, yy), Vec2::new(body.width() - PAD * 2.0 - if combo && overflow { 24.0 } else { 0.0 }, h));
-            let rr = if combo { 6.0 } else { 8.0 };
-            if overflow && moved && sel == Some(i) { want_off = scroll_into_view(off, yy + off - (body.top() + PAD), h, view_h, max_off); }
+            let bar_room = if !(combo && overflow) { 0.0 } else if fl { 8.0 } else { 24.0 };
+            let row = Rect::from_min_size(pos2(body.left() + pad, yy), Vec2::new(body.width() - pad * 2.0 - bar_room, h));
+            let rr = if fl { L::MenuItemRadius.get() } else if combo { 6.0 } else { 8.0 };
+            if overflow && moved && sel == Some(i) { want_off = scroll_into_view(off, yy + off - (body.top() + pad), h, view_h, max_off); }
             match e {
                 Entry::Sep => { pt.hline((row.left() + 4.0)..=(row.right() - 4.0), row.center().y, Stroke::new(1.0_f32, p.sep)); }
                 Entry::Title(s) => { pt.text(pos2(row.left() + 12.0, row.center().y), egui::Align2::LEFT_CENTER, s, F::Secondary.font(), p.text2); }
                 Entry::Profile(c) => { // the avatar menu's header card, edge to edge from the balloon top
-                    let card = Rect::from_min_size(pos2(body.left(), yy - PAD), Vec2::new(body.width(), CARD_H));
+                    let card = Rect::from_min_size(pos2(body.left(), yy - pad), Vec2::new(body.width(), CARD_H));
                     let banner = Rect::from_min_size(card.min, Vec2::new(card.width(), CARD_BANNER));
                     let cr = egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 };
                     match c.cover {
@@ -237,6 +271,21 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
                         pt.rect_stroke(fr, 1.5, Stroke::new(1.0_f32, p.text2), egui::StrokeKind::Outside);
                     }
                     pt.text(pos2(card.center().x, card.top() + 193.0), egui::Align2::CENTER_CENTER, &c.email, F::Body.font(), p.text2);
+                }
+                Entry::Item(it) if fl => {
+                    let resp = ui.interact(row, egui::Id::new(("webex-menu-item", k, i)), if it.enabled { Sense::click() } else { Sense::hover() });
+                    if resp.hovered() && it.enabled { sel = Some(i); ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+                    let down = resp.is_pointer_button_down_on() && it.enabled;
+                    let lit = it.enabled && (down || sel == Some(i));
+                    let fill = if !lit { None } else if combo { Some(t.c(C::SelectRowHover)) } else if it.danger { Some(p.danger_hover) } else if down { Some(p.pressed) } else { Some(p.hover) };
+                    if let Some(f) = fill { pt.rect_filled(row, rr, f); } else if it.boxed { pt.rect_filled(row, rr, alpha(p.text, 0.08)); }
+                    // A select's list keeps its text colour on hover (a lighter fill only); a menu's row turns white on the accent.
+                    let lit_text = lit && !combo;
+                    let col = if !it.enabled { p.dim } else if lit_text { p.hover_text } else if it.danger { p.danger } else if combo && (lit || it.checked) { t.c(C::SelectText) } else { p.text };
+                    let col2 = if lit_text { alpha(p.hover_text, 0.8) } else { p.text2 };
+                    flat_item(ui, icons, t, it, row, combo, col, col2);
+                    rects.push((it.id.clone(), row));
+                    if resp.clicked() { picked = Some(it.id.clone()); }
                 }
                 Entry::Item(it) => {
                     let resp = ui.interact(row, egui::Id::new(("webex-menu-item", k, i)), if it.enabled { Sense::click() } else { Sense::hover() });
@@ -273,11 +322,17 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
             yy += h;
         }
         if overflow { ctx.data_mut(|d| d.insert_temp(off_id, want_off)); if (want_off - off).abs() > 0.5 { ctx.request_repaint(); } }
-        if combo && overflow { // track white 11 %, thumb white 46 %, 16 / 8 pt wide
-            let track = Rect::from_min_max(pos2(body.right() - PAD - 16.0, body.top() + PAD), pos2(body.right() - PAD, body.bottom() - PAD));
+        if combo && overflow && fl { // the thin bar: a 4 pt thumb in `scroll.thumb`, no track
+            let track = Rect::from_min_max(pos2(body.right() - 2.0 - 4.0, body.top() + 4.0), pos2(body.right() - 2.0, body.bottom() - 4.0));
+            let content = (body_h - 2.0 * pad).max(1.0);
+            let th = (track.height() * view_h / content).max(16.0);
+            let ty = track.top() + (track.height() - th) * if max_off > 0.0 { off / max_off } else { 0.0 };
+            pt.rect_filled(Rect::from_min_size(pos2(track.left(), ty), Vec2::new(4.0, th)), 2.0, t.c(C::ScrollThumb));
+        } else if combo && overflow { // track white 11 %, thumb white 46 %, 16 / 8 pt wide
+            let track = Rect::from_min_max(pos2(body.right() - pad - 16.0, body.top() + pad), pos2(body.right() - pad, body.bottom() - pad));
             let base = if light(t) { Color32::BLACK } else { Color32::WHITE };
             pt.rect_filled(track, 0.0, alpha(base, 0.11));
-            let content = (body_h - 2.0 * PAD).max(1.0);
+            let content = (body_h - 2.0 * pad).max(1.0);
             let th = (track.height() * view_h / content).max(16.0);
             let ty = track.top() + (track.height() - th) * if max_off > 0.0 { off / max_off } else { 0.0 };
             pt.rect_filled(Rect::from_min_size(pos2(track.center().x - 4.0, ty), Vec2::new(8.0, th)), 4.0, alpha(base, 0.46));
@@ -292,6 +347,48 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
     ctx.data_mut(|d| match sel { Some(s) => d.insert_temp(sel_id, s), None => d.remove::<usize>(sel_id) });
     if close { menu_close(ctx, k); ctx.data_mut(|d| d.remove::<usize>(sel_id)); }
     picked
+}
+
+/// One row of a flat-look menu in `row`: an avatar or presence dot at the left, the label (and its second line), and at the
+/// right the shortcut, the check, the submenu chevron or the icon, as Discord's menus place them. A select's list (`combo`)
+/// marks its current row with a filled round accent check.
+#[allow(clippy::too_many_arguments)]
+fn flat_item(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, it: &Item, row: Rect, combo: bool, col: Color32, col2: Color32) {
+    let pt = ui.painter().clone();
+    let mut tx = row.left() + if combo { 12.0 } else { 8.0 };
+    if let Some((nm, ph)) = &it.avatar {
+        let r = Rect::from_center_size(pos2(row.left() + 8.0 + 12.0, row.center().y), Vec2::splat(24.0));
+        let mut ac = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        super::widgets::avatar_photo(&mut ac, icons, t, nm, 24.0, false, None, None, *ph);
+        tx = r.right() + 8.0;
+    }
+    if let Some(c) = it.dot { pt.circle_filled(pos2(row.left() + 8.0 + 5.0, row.center().y), 5.0, c); tx = row.left() + 8.0 + 10.0 + 8.0; }
+    // The right end: shortcut text, else the check, the chevron or the icon (18 pt).
+    let mut rx = row.right() - if combo { 12.0 } else { 8.0 };
+    if let Some(sc) = &it.shortcut {
+        let r = pt.text(pos2(rx, row.center().y), egui::Align2::RIGHT_CENTER, sc, F::Secondary.font(), col2);
+        rx = r.left() - 8.0;
+    }
+    let slot = |rx: f32| Rect::from_center_size(pos2(rx - 9.0, row.center().y), Vec2::splat(18.0));
+    if it.checked && combo { round_check(ui, icons, t, slot(rx).center(), 10.0); rx -= 20.0 + 8.0; }
+    else if it.checked { icons.paint(ui, "check-bold", slot(rx).shrink(1.0), col); rx -= 18.0 + 8.0; }
+    else if it.submenu { icons.paint(ui, "arrow-right-regular", slot(rx).shrink(3.0), col); rx -= 18.0 + 8.0; }
+    if !combo { if let Some(ic) = it.icon { icons.paint(ui, ic, slot(rx), col); rx -= 18.0 + 8.0; } }
+    let fw = (rx + 8.0 - tx - 4.0).max(0.0);
+    let font = if combo { F::Title.font() } else { F::Body.font() };
+    match &it.sub {
+        Some(s) => {
+            super::chrome::fit_text(&pt, tx, row.center().y - 8.0, &it.label, font, col, fw);
+            super::chrome::fit_text(&pt, tx, row.center().y + 9.0, s, F::Caption.font(), col2, fw);
+        }
+        None => { super::chrome::fit_text(&pt, tx, row.center().y, &it.label, font, col, fw); }
+    }
+}
+
+/// Discord's selected mark: a filled accent circle of radius `r` with a white tick.
+pub(crate) fn round_check(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, c: egui::Pos2, r: f32) {
+    ui.painter().circle_filled(c, r, t.c(C::MenuHover));
+    icons.paint(ui, "check-bold", Rect::from_center_size(c, Vec2::splat(r * 1.2)), Color32::WHITE);
 }
 
 #[derive(Clone)]
@@ -323,5 +420,6 @@ mod combo_tests;
 
 mod dialog;
 pub(crate) mod footer_dialog;
+pub(crate) mod flat;
 #[allow(unused_imports)]
 pub(crate) use dialog::*;

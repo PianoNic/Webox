@@ -122,6 +122,34 @@ pub(crate) fn popup_pos(caret_top: egui::Pos2, screen: Rect) -> egui::Pos2 {
     pos2(x, y)
 }
 
+/// The compact popup's rows (`conversation` variant `mentions: compact`): the emoji at 22 pt, then ":name:".
+pub(crate) const COMPACT_ROW_H: f32 = 36.0;
+
+/// The compact popup's content height for `n` results: padding, the header, the rows.
+pub(crate) fn compact_h(n: usize) -> f32 { 2.0 * super::mention_popup::C_PAD + super::mention_popup::C_HEADER_H + n as f32 * COMPACT_ROW_H }
+
+/// The compact popup (`mentions: compact`, WebCord and Discord): the @mention popup's surface over the whole message box, a
+/// header "EMOJI MATCHING :<query>", rows with the emoji and ":name:", the current or hovered row a rounded lighter fill.
+/// Returns the index of a clicked row; `scroll` brings the current row into view.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn popup_compact(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, pl: super::mention_popup::Placement, items: &[&Item], sel: usize, scroll: bool, query: &str) -> Option<usize> {
+    let mut clicked = None;
+    super::mention_popup::compact_surface(ctx, t, "emoji-autocomplete", pl, |ui| {
+        super::mention_popup::compact_header(ui, t, &crate::trq!("Emoji matching"), &format!(":{query}"));
+        for (i, it) in items.iter().enumerate() {
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), COMPACT_ROW_H), Sense::click());
+            if scroll && i == sel { ui.scroll_to_rect(r, None); }
+            if resp.hovered() || i == sel { ui.painter().rect_filled(r.shrink2(Vec2::new(8.0, 2.0)), 4.0, t.c(super::theme::values::C::MentionPopupSelected)); }
+            icons.emoji(ui, &it.ch, Rect::from_center_size(pos2(r.left() + 16.0 + 11.0, r.center().y), Vec2::splat(22.0)));
+            let tx = r.left() + 16.0 + 22.0 + 10.0;
+            super::chrome::fit_text(ui.painter(), tx, r.center().y, &format!(":{}:", it.code), F::Subtitle.font(), t.text1, (r.right() - 16.0 - tx).max(0.0));
+            if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+            if resp.clicked() { clicked = Some(i); }
+        }
+    });
+    clicked
+}
+
 /// Draws the popup; returns the index of a clicked row. `sel` is the current row (keyboard), `scroll` brings it into view.
 pub(crate) fn popup(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, pos: egui::Pos2, items: &[&Item], sel: usize, scroll: bool) -> Option<usize> {
     let light = super::menu::light(t);

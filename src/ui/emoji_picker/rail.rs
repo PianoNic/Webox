@@ -18,9 +18,14 @@ enum R { Head(usize, String), Cells(Vec<usize>) }
 /// at its top. Returns the index of a clicked pill.
 pub(crate) fn popout_frame(ui: &mut egui::Ui, t: &Th, rect: Rect, tabs: &[(String, bool)]) -> Option<usize> {
     let p = ui.painter().clone();
-    p.add(egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if t.light { 40 } else { 110 }) }.as_shape(rect, 8.0));
+    // A theme's flat look (ui/menu/flat.rs): the menus' shadow, no border, smaller tab corners.
+    let fl = crate::ui::menu::flat();
+    let shadow = if fl { egui::Shadow { offset: [0, 8], blur: 16, spread: 0, color: Color32::from_black_alpha(if t.light { 40 } else { 61 }) } }
+                 else { egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if t.light { 40 } else { 110 }) } };
+    p.add(shadow.as_shape(rect, 8.0));
     p.rect_filled(rect, 8.0, t.c(C::Popout));
-    p.rect_stroke(rect, 8.0, Stroke::new(1.0_f32, t.sep), egui::StrokeKind::Inside);
+    if !fl { p.rect_stroke(rect, 8.0, Stroke::new(1.0_f32, t.sep), egui::StrokeKind::Inside); }
+    let tab_r = if fl { 4.0 } else { 8.0 };
     let mut x = rect.left() + 12.0;
     let mut hit = None;
     for (i, (label, on)) in tabs.iter().enumerate() {
@@ -28,7 +33,7 @@ pub(crate) fn popout_frame(ui: &mut egui::Ui, t: &Th, rect: Rect, tabs: &[(Strin
         let tw = p.layout_no_wrap(label.clone(), font.clone(), t.text1).size().x;
         let tr = Rect::from_min_size(pos2(x, rect.top() + 9.0), Vec2::new(tw + 24.0, 28.0));
         let resp = ui.interact(tr, egui::Id::new(("popout-tab", i)), Sense::click());
-        if *on { p.rect_filled(tr, 8.0, t.selected); } else if resp.hovered() { p.rect_filled(tr, 8.0, t.hover); }
+        if *on { p.rect_filled(tr, tab_r, t.selected); } else if resp.hovered() { p.rect_filled(tr, tab_r, t.hover); }
         p.text(tr.center(), egui::Align2::CENTER_CENTER, label, font, if *on { t.text1 } else { t.text2 });
         if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
         if resp.clicked() { hit = Some(i); }

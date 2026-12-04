@@ -36,7 +36,7 @@ pub(crate) fn banner_tint(avg: Color32) -> Color32 {
 }
 
 /// The uv rectangle that crops a picture of `size` to fill `r`.
-fn fill_uv([w, h]: [usize; 2], r: Rect) -> Rect {
+pub(crate) fn fill_uv([w, h]: [usize; 2], r: Rect) -> Rect {
     let (ia, ra) = (w as f32 / h.max(1) as f32, r.width() / r.height().max(1.0));
     if ia > ra { let u = ra / ia; Rect::from_min_max(pos2((1.0 - u) / 2.0, 0.0), pos2((1.0 + u) / 2.0, 1.0)) }
     else { let v = ia / ra; Rect::from_min_max(pos2(0.0, (1.0 - v) / 2.0), pos2(1.0, (1.0 + v) / 2.0)) }
@@ -53,13 +53,13 @@ impl App {
     }
 
     /// The banner colour for a person without a cover: from their picture, else the initials' background.
-    fn banner_color(&mut self, ctx: &egui::Context, t: &Th, p: &Person) -> Color32 {
+    pub(crate) fn banner_color(&mut self, ctx: &egui::Context, t: &Th, p: &Person) -> Color32 {
         let _ = self.photo_for(ctx, &p.id, &p.email); // decodes the picture, which notes its average colour
         [p.id.as_str(), p.email.as_str()].into_iter().find_map(|k| self.photos.avg_color(k)).map_or(t.avatar, banner_tint)
     }
 
     /// What Webex's directory said about `p` (asked once, the first time the panel shows them).
-    fn person_details(&mut self, p: &Person) -> cloud::PersonInfo {
+    pub(crate) fn person_details(&mut self, p: &Person) -> cloud::PersonInfo {
         let keys = [p.id.clone(), p.email.to_lowercase()];
         if let Some(i) = keys.iter().filter(|k| !k.is_empty()).find_map(|k| self.photos.person_info.get(k)) { return i.clone() }
         let key = if p.id.is_empty() { p.email.to_lowercase() } else { p.id.clone() };

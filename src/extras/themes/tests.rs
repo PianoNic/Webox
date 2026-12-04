@@ -491,7 +491,11 @@ fn both_chat_themes_draw_dialogs_in_the_footer_look_with_their_own_colours() {
     let colour = |p: &package::Package, name: &str| p.dark.values.iter().find(|v| v.0 == name).map(|v| v.1);
     for id in [NIGHT_CHAT, DISCORD] {
         let p = pkg(id);
-        assert!(p.dialog_footer && p.scroll_thin, "{id}");
+        assert!(p.dialog_footer && p.scroll_thin && p.popups_flat, "{id}");
+        for name in ["menu.background", "menu.item.background:hovered", "menu.separator", "tooltip.background", "select.background", "select.list.background"] {
+            let v = p.dark.values.iter().find(|v| v.0 == name).map(|v| v.1).unwrap_or_else(|| panic!("{id}: {name}"));
+            assert!(set(name, v), "{id}: {name} is a known colour value");
+        }
         for name in ["dialog.background", "dialog.footer.background", "dialog.backdrop", "dialog.input.background", "dialog.button.primary.background", "dialog.button.danger.background", "scroll.thumb", "mention_popup.background"] {
             let v = colour(p, name).unwrap_or_else(|| panic!("{id}: {name}"));
             assert!(set(name, v), "{id}: {name} is a known colour value");

@@ -36,6 +36,11 @@ impl App {
         let (bg, border, text, text2, dim) = if light { (Color32::WHITE, alpha(Color32::BLACK, 0.2), alpha(Color32::BLACK, 0.95), alpha(Color32::BLACK, 0.7), alpha(Color32::BLACK, 0.4)) }
             else { (hex(0x000000), alpha(Color32::WHITE, 0.2), alpha(Color32::WHITE, 0.95), alpha(Color32::WHITE, 0.7), alpha(Color32::WHITE, 0.4)) }; // modal-primary-* of MomentumDark
         let hover = if light { alpha(Color32::BLACK, 0.07) } else { alpha(Color32::WHITE, 0.07) };
+        // A theme's flat look (ui/menu/flat.rs): the popover surface, a filled square-ish field, the select list's row hover.
+        use crate::ui::theme::values::{C, L};
+        let fl = crate::ui::menu::flat();
+        let (text, hover, field, field_r, row_r) = if fl { (t.c(C::SelectText), t.c(C::SelectRowHover), t.c(C::SelectBackground), L::SelectRadius.get(), L::MenuItemRadius.get().max(4.0)) }
+            else { (text, hover, if light { alpha(Color32::BLACK, 0.07) } else { alpha(Color32::WHITE, 0.11) }, 18.0, 8.0) };
         let items = candidates(&self.sc.popup.q, &self.sc.res);
         let n = items.len();
         if self.sc.popup.sel >= n { self.sc.popup.sel = n.saturating_sub(1); }
@@ -47,13 +52,14 @@ impl App {
 
         let mut outer = Rect::NOTHING;
         let area = egui::Area::new(egui::Id::new("sc-search")).anchor(egui::Align2::CENTER_TOP, [0.0, 64.0]).order(egui::Order::Foreground).show(ctx, |ui| {
-            egui::Frame::default().fill(bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(12.0).inner_margin(12)
-                .shadow(egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if light { 50 } else { 170 }) })
+            crate::ui::menu::flat::popover_frame(t, 12).unwrap_or_else(|| egui::Frame::default().fill(bg).stroke(Stroke::new(1.0_f32, border)).corner_radius(12.0).inner_margin(12)
+                .shadow(egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(if light { 50 } else { 170 }) }))
                 .show(ui, |ui| {
+                    if fl { crate::ui::look::thin_scroll(ui); }
                     ui.set_width(W - 24.0);
                     // Search field with the search icon.
                     let (fr, _) = ui.allocate_exact_size(Vec2::new(W - 24.0, 36.0), Sense::hover());
-                    ui.painter().rect_filled(fr, 18.0, if light { alpha(Color32::BLACK, 0.07) } else { alpha(Color32::WHITE, 0.11) });
+                    ui.painter().rect_filled(fr, field_r, field);
                     self.icons.paint(ui, "search-regular", Rect::from_center_size(pos2(fr.left() + 20.0, fr.center().y), Vec2::splat(16.0)), text2);
                     let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(fr.left() + 36.0, fr.top()), pos2(fr.right() - 12.0, fr.bottom()))).layout(egui::Layout::left_to_right(egui::Align::Center)));
                     let r = fui.add(egui::TextEdit::singleline(&mut self.sc.popup.q).id(egui::Id::new("sc-search-field")).frame(false).margin(Vec2::ZERO).desired_width(f32::INFINITY)
@@ -74,7 +80,7 @@ impl App {
                             let (rr, resp) = ui.allocate_exact_size(Vec2::new(W - 24.0, ROW), Sense::click());
                             let on = pos == self.sc.popup.sel;
                             if resp.hovered() { if ctx.input(|i| i.pointer.delta() != Vec2::ZERO) { self.sc.popup.sel = pos; } ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
-                            if on { ui.painter().rect_filled(rr, 8.0, hover); if self.sc.popup.scroll_to { ui.scroll_to_rect(rr, None); } }
+                            if on { ui.painter().rect_filled(rr, row_r, hover); if self.sc.popup.scroll_to { ui.scroll_to_rect(rr, None); } }
                             let stub = matches!(c.kind, Kind::Stub);
                             let key = self.sc.res.get(i).and_then(|r| r.key).map(|k| k.display()).unwrap_or_default();
                             let kw = if key.is_empty() { 0.0 } else { ui.fonts(|f| f.layout_no_wrap(key.clone(), FontId::proportional(13.0), text2).size().x) + 16.0 };
