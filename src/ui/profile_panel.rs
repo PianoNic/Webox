@@ -58,8 +58,9 @@ impl App {
         let keys = [p.id.clone(), p.email.to_lowercase()];
         if let Some(i) = keys.iter().filter(|k| !k.is_empty()).find_map(|k| self.photos.person_info.get(k)) { return i.clone() }
         let key = if p.id.is_empty() { p.email.to_lowercase() } else { p.id.clone() };
-        if !key.is_empty() && self.photos.info_asked.insert(key) {
-            if let Some(c) = &self.client { c.req(Req::PersonInfo { id: p.id.clone(), email: p.email.clone() }); }
+        // Asked only while signed in, so an offline start asks again once connected.
+        if let Some(c) = self.client.as_ref().filter(|_| !key.is_empty()) {
+            if self.photos.info_asked.insert(key) { c.req(Req::PersonInfo { id: p.id.clone(), email: p.email.clone() }); }
         }
         cloud::PersonInfo::default()
     }
