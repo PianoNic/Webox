@@ -149,13 +149,7 @@ impl App {
         let esc = ui.input(|i| i.key_pressed(Key::Escape));
         if ready && (mresp.clicked() || enter) {
             let title = name.trim().to_string();
-            // One create request carrying the chosen people, or a team space inside the team; with sample data a local space
-            // (nothing leaves the process).
-            let known: Vec<String> = self.spaces.iter().map(|s| s.id.clone()).collect();
-            match self.create_space_with(&title, &d.people, d.team.as_deref(), d.public) {
-                None => ui.data_mut(|m| m.insert_temp(egui::Id::new("create-pending"), Pending { title, known, emails: vec![] })),
-                Some(sid) => { self.open_space(sid); self.toast(tr("Space created (sample data)"), now); }
-            }
+            self.create_space_now(ui.ctx(), &title, &d.people, d.team.as_deref(), d.public, now);
             self.new_space = None;
             ui.data_mut(|m| m.remove::<Draft>(id));
             return;
@@ -169,8 +163,21 @@ impl App {
         ui.data_mut(|m| m.insert_temp(id, d));
     }
 
-    /// "Create a space for this team": opens this pane with the team preset.
+    /// Creates the space `title` with `people` (in `team`) and opens it: one create request carrying the chosen people, or a
+    /// team space inside the team, opened once the list has it; with sample data a local space, opened at once (nothing
+    /// leaves the process).
+    pub(crate) fn create_space_now(&mut self, ctx: &egui::Context, title: &str, people: &[Person], team: Option<&str>, public: bool, now: f64) {
+        let known: Vec<String> = self.spaces.iter().map(|s| s.id.clone()).collect();
+        match self.create_space_with(title, people, team, public) {
+            None => ctx.data_mut(|m| m.insert_temp(egui::Id::new("create-pending"), Pending { title: title.to_string(), known, emails: vec![] })),
+            Some(sid) => { self.open_space(sid); self.toast(tr("Space created (sample data)"), now); }
+        }
+    }
+
+    /// "Create a space for this team": opens this pane with the team preset (in a theme's flat look the "Create a space"
+    /// dialog, ui/create_dm.rs).
     pub(crate) fn create_space_in_team(&mut self, ctx: &egui::Context, team: &str) {
+        if super::create_dm::on() { return self.create_server_open(ctx, Some(team.to_string())); }
         ctx.data_mut(|m| m.insert_temp(egui::Id::new("create-space-draft"), Draft { team: Some(team.to_string()), init: true, ..Default::default() }));
         self.tab = Tab::Messaging;
         self.team_sel = Some(team.to_string());

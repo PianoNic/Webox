@@ -166,6 +166,13 @@ $Scenes = [ordered]@{
     # the matching conversations and people with "jo".
     'night_chat_switcher'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_SEARCH = '1' }
     'discord_switcher'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_SEARCH = 'jo' }
+    # "Select Friends" under the + next to "Direct messages": one person chosen (a DM), three (a group with its name field and
+    # "Make public"); and the server bar's "Create a space" dialog.
+    'night_chat_select_friends_1' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SELECT_FRIENDS = '1' }
+    'night_chat_select_friends_3' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_SELECT_FRIENDS = '3' }
+    'discord_select_friends_1'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SELECT_FRIENDS = '1' }
+    'discord_select_friends_3'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SELECT_FRIENDS = '3' }
+    'discord_create_server'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_CREATE_SERVER = '1' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

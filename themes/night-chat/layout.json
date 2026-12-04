@@ -87,7 +87,7 @@
       { "row": [
           { "text": "{t('Direct messages')}", "font": 14, "weight": "semibold", "color": "text2", "grow": true },
           { "stack": [{ "icon": "plus-bold", "size": 16, "color": "text2", "hover_color": "text1" }], "w": 16, "h": 16,
-            "action": "space.new", "tooltip": "{t('New message')}" } ],
+            "action": "space.new", "tooltip": "{t('Create DM')}" } ],
         "h": 24, "pad": [16, 0, 16, 4], "when": "list.team == ''" } ] },
 
     "chat_header": { "stack": [

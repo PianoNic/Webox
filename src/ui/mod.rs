@@ -16,6 +16,7 @@ pub(crate) mod closed; // read-only notice of a closed chat
 pub(crate) mod external; // external chats of plugins
 pub(crate) mod welcome; // empty-chat welcome item
 pub(crate) mod create_space;
+pub(crate) mod create_dm; // Discord's "Select Friends" popout and "Create a space" dialog (a theme's flat look)
 pub(crate) mod header_plus;
 pub(crate) mod new_message;
 pub(crate) mod invite;

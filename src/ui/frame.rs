@@ -193,7 +193,7 @@ impl eframe::App for App {
         }
 
         // Global search popup + contact-card popup.
-        if !self.need_login { self.nav_card_popup(ctx, &t, now); self.global_search_popup(ctx, &t, now); }
+        if !self.need_login { self.nav_card_popup(ctx, &t, now); self.global_search_popup(ctx, &t, now); self.create_dm_frame(ctx, &t, now); }
         self.call_overlay(ctx, &t, now);
         self.share_picker_frame(ctx, &t); // the share dialog while it is open (ui/share_picker/)
         self.notify_update(ctx, &t, now); // toast windows, tray, taskbar
