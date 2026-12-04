@@ -104,8 +104,12 @@ const SPECS: [Spec; 13] = [
             ("profile_panel", &["none", "side"]),
             // System rows (calls, joins, renames ...): Webex's centred info rows, or chat-app lines with an icon in the avatar
             // column and the people's names in bold (ui/messages/sysrow.rs).
-            ("system", &["centred", "line"])],
-        parts: &["chat_header", "space_tabs", "message_list", "composer", "profile_panel"] },
+            ("system", &["centred", "line"]),
+            // The message search: the header's search field with its result menu and the results in the list column (`menu`),
+            // or a search box at the right end of the chat header with a suggestion popover and the results in a panel at the
+            // right of the conversation (`side`, ui/chat_search.rs).
+            ("search", &["menu", "side"])],
+        parts: &["chat_header", "space_tabs", "message_list", "composer", "profile_panel", "search_panel"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
         slots: &[], variants: &[("style", &["tree", "groups"]), ("icons", &["none", "leading"])], parts: &["row", "header", "search"] },
     // `frame: overlay` draws Settings as a layer over the whole window below the header (such a layout leaves the rail out of

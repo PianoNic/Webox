@@ -18,7 +18,9 @@ pub(crate) const DELAY: Duration = Duration::from_millis(1300);
 const GIVE_UP: Duration = Duration::from_secs(20);
 
 type Hit = (String, Message);
-type Key = (String, Vec<Mod>, bool);
+/// What is searched: the text, the modifiers, only messages with files, only messages sent before this day ("YYYY-MM-DD",
+/// "" = any).
+pub(crate) type Key = (String, Vec<Mod>, bool, String);
 
 /// The current message search: what is searched, the running request, what the service found so far.
 #[derive(Default)]
@@ -41,11 +43,12 @@ fn sort_key(m: &Message) -> (i64, &str, &str) { (m.published_ms, m.date.as_str()
 
 /// Whether `m` in `space` matches the text and the modifiers (several of one kind: any of them).
 fn matches(space: &str, m: &Message, key: &Key) -> bool {
-    let (q, mods, files) = key;
+    let (q, mods, files, before) = key;
     let any = |k: Kind, f: &dyn Fn(&Mod) -> bool| { let mut l = mods.iter().filter(|x| x.kind == k).peekable(); l.peek().is_none() || l.any(f) };
     m.notice.is_empty() && m.deleted == 0 && (!*files || !m.files.is_empty() || !m.images.is_empty())
         && any(Kind::In, &|x| x.id == space)
         && any(Kind::From, &|x| (!x.email.is_empty() && x.email.eq_ignore_ascii_case(&m.email)) || x.label == m.author)
+        && (before.is_empty() || (!m.date.is_empty() && m.date.as_str() < before.as_str()))
         && (q.is_empty() || gs::hit(&[&m.text], q))
 }
 
@@ -59,7 +62,7 @@ impl App {
     }
 
     /// Runs the message search for `key` (starts it when due) and returns what is known, newest first, and whether more may come.
-    fn message_search(&mut self, ctx: &egui::Context, key: &Key) -> (Vec<Hit>, bool) {
+    pub(crate) fn message_search(&mut self, ctx: &egui::Context, key: &Key) -> (Vec<Hit>, bool) {
         let local = self.local_hits(key);
         let online = self.client.is_some();
         // An empty text with "In:" lists the space's newest messages: enough of them loaded = nothing to ask for.
@@ -85,11 +88,14 @@ impl App {
     fn send_search(&self, key: &Key, rid: String, before: String) {
         let ids = |k: Kind| key.1.iter().filter(|m| m.kind == k).map(|m| m.id.clone()).collect::<Vec<_>>();
         let Some(c) = &self.client else { return };
-        c.req(Req::SearchMessages(SearchQuery { rid, text: key.0.clone(), spaces: ids(Kind::In), from: ids(Kind::From), files: key.2, before }));
+        c.req(Req::SearchMessages(SearchQuery { rid, text: key.0.clone(), spaces: ids(Kind::In), from: ids(Kind::From), files: key.2, before: earlier(&key.3, before) }));
     }
 
+    /// Whether the search for `key` has asked for everything there is (no next page).
+    pub(crate) fn search_at_end(&self, key: &Key) -> bool { with(|f| f.key.as_ref() == Some(key) && f.done && f.end) }
+
     /// The end of the list is in view: the next 20, older than the oldest found.
-    fn search_more(&self, key: &Key) {
+    pub(crate) fn search_more(&self, key: &Key) {
         let next = with(|f| {
             if !f.done || f.end || f.key.as_ref() != Some(key) { return None; }
             let oldest = f.hits.iter().map(|h| h.1.published_ms).filter(|t| *t > 0).min()?;
@@ -100,7 +106,7 @@ impl App {
     }
 
     /// Opens `space` at `msg`; a message older than what is loaded is loaded first (`search_goto_tick`).
-    fn open_hit(&mut self, ctx: &egui::Context, space: &str, m: &Message) {
+    pub(crate) fn open_hit(&mut self, ctx: &egui::Context, space: &str, m: &Message) {
         self.team_sel = None;
         if self.messages.get(space).is_some_and(|l| l.iter().any(|x| x.id == m.id)) { self.goto_message(ctx, space, &m.id); return; }
         self.open_space(space.to_string());
@@ -129,6 +135,8 @@ impl App {
     /// the list column keeps the search bar in the conversation.
     pub(crate) fn find_in_space(&mut self, ctx: &egui::Context, id: &str) {
         self.conv_tab = ConvTab::Messages;
+        // Discord's search (`search: side`): the cursor goes into the chat header's box.
+        if self.chat_search_side() { return super::chat_search::focus(ctx); }
         if self.layout.rect(crate::ui::layout::Component::SpaceList).is_none() { return super::space_tabs::find_toggle(ctx, id); }
         let Some(title) = self.spaces.iter().find(|s| s.id == id).map(|s| s.title.clone()) else { return };
         gs::open_in(ctx, Mod { kind: Kind::In, id: id.to_string(), label: title, email: String::new() });
@@ -138,6 +146,8 @@ impl App {
     pub(crate) fn search_results(&mut self, ui: &mut egui::Ui, t: &Th) -> bool {
         let ctx = ui.ctx().clone();
         let mut g = gs::get(&ctx);
+        // A layout with Discord's search never replaces the list (its results have their own panel).
+        if self.chat_search_side() { return false; }
         let Some(mut tab) = g.full else { return false };
         let start = g.clone();
         let q = g.q.trim().to_string();
@@ -179,7 +189,7 @@ impl App {
                 }
             }
             Full::Messages | Full::Files => {
-                let key: Key = (q.clone(), g.mods.clone(), tab == Full::Files);
+                let key: Key = (q.clone(), g.mods.clone(), tab == Full::Files, String::new());
                 let (hits, more) = self.message_search(&ctx, &key);
                 let (enter, moved) = gs::list_keys(&ctx, focused, &mut g.sel, hits.len());
                 if hits.is_empty() { note(ui, &mut self.icons, t, more, if tab == Full::Files { "We can't find any messages with files that match your search." } else { "We can't find any messages that match your search." }); }
@@ -252,6 +262,14 @@ impl App {
 
 fn goto_id() -> egui::Id { egui::Id::new("search-goto") }
 
+/// The service's `endDate`: the page's limit (an ISO time, "" = none) or the start of the day of a "before:" filter
+/// ("YYYY-MM-DD", "" = none), whichever is earlier.
+fn earlier(day: &str, page: String) -> String {
+    if day.is_empty() { return page; }
+    let d = format!("{day}T00:00:00.000Z");
+    if page.is_empty() || d < page { d } else { page }
+}
+
 /// One selectable row; a click goes to `pick`.
 fn row(ui: &mut egui::Ui, i: usize, h: f32, on: bool, moved: bool, t: &Th, pick: &mut Option<usize>) -> Rect {
     let (full, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
@@ -299,7 +317,7 @@ mod tests {
     #[test]
     fn modifiers_and_words_narrow_the_messages() {
         let a = msg("1", "the quarterly budget", "ann@example.com", 1);
-        let key = |q: &str, mods: Vec<Mod>| (q.to_string(), mods, false);
+        let key = |q: &str, mods: Vec<Mod>| (q.to_string(), mods, false, String::new());
         assert!(matches("s1", &a, &key("bud", vec![])));
         assert!(matches("s1", &a, &key("budget quart", vec![])), "every word, in any order");
         assert!(!matches("s1", &a, &key("get", vec![])), "words match from their start");
@@ -307,8 +325,8 @@ mod tests {
         assert!(!matches("s1", &a, &key("", vec![m(Kind::In, "s2")])));
         assert!(matches("s1", &a, &key("", vec![m(Kind::In, "s2"), m(Kind::In, "s1")])), "any of several spaces");
         assert!(!matches("s1", &a, &key("bud", vec![m(Kind::In, "s1"), m(Kind::From, "bob@example.com")])));
-        assert!(!matches("s1", &a, &(String::new(), vec![], true)), "no file");
-        assert!(matches("s1", &Message { files: vec![Default::default()], ..a.clone() }, &(String::new(), vec![], true)));
+        assert!(!matches("s1", &a, &(String::new(), vec![], true, String::new())), "no file");
+        assert!(matches("s1", &Message { files: vec![Default::default()], ..a.clone() }, &(String::new(), vec![], true, String::new())));
     }
 
     #[test]
@@ -319,6 +337,20 @@ mod tests {
         assert_eq!(with(|f| (f.hits.len(), f.done)), (1, false));
         found("r", vec![], true);
         assert_eq!(with(|f| (f.hits.len(), f.done, f.end)), (1, true, true));
+    }
+
+    #[test]
+    fn a_before_filter_limits_the_day() {
+        let a = Message { date: "2026-03-02".into(), ..msg("1", "budget", "ann@example.com", 1) };
+        let key = |d: &str| ("bud".to_string(), vec![], false, d.to_string());
+        assert!(matches("s1", &a, &key("")));
+        assert!(matches("s1", &a, &key("2026-03-03")));
+        assert!(!matches("s1", &a, &key("2026-03-02")), "the day itself is not before it");
+        assert!(!matches("s1", &Message { date: String::new(), ..a.clone() }, &key("2026-03-03")), "an undated message is left out");
+        assert_eq!(earlier("", "2026-01-01T10:00:00.000Z".into()), "2026-01-01T10:00:00.000Z");
+        assert_eq!(earlier("2026-03-03", String::new()), "2026-03-03T00:00:00.000Z");
+        assert_eq!(earlier("2026-03-03", "2026-01-01T10:00:00.000Z".into()), "2026-01-01T10:00:00.000Z", "a later page stays older");
+        assert_eq!(earlier("2026-01-01", "2026-03-03T10:00:00.000Z".into()), "2026-01-01T00:00:00.000Z");
     }
 
     #[test]

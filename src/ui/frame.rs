@@ -290,6 +290,7 @@ impl eframe::App for App {
                     }
                 }
                 if let Ok(q) = std::env::var("WEBOX_SHOT_SEARCH") { super::global_search::shot_open(ctx, if q == "1" { "" } else { &q }); }
+                self.chat_search_shot(ctx); // WEBOX_SHOT_CHAT_SEARCH(_RUN): Discord's search box, popover and results (ui/chat_search.rs)
                 if std::env::var("WEBOX_SHOT_CARD").is_ok() { if let Some(p) = self.people.first().cloned() { Self::contact_card_open(ctx, &p); } }
             }
             self.spaces_shot(ctx, now); // WEBOX_SHOT_SPACES_* (ui/spaces_ext/)
