@@ -342,7 +342,8 @@ impl App {
                         }
                         // Round S buttons (28 pt) on the hovered / selected row: chat (an address only), call, video call.
                         let btns: &[(&str, u8, &str)] = match row {
-                            Row::Person(_) if on => &[("handset-bold", 2, "Call"), ("video-bold", 3, "Video call")],
+                            Row::Person(p) if on && self.person_callable(p) => &[("handset-bold", 2, "Call"), ("video-bold", 3, "Video call")],
+                            Row::Call(a) if on && !self.person_callable(&Person { email: a.clone(), ..Default::default() }) => &[("chat-bold", 1, "Chat")],
                             Row::Call(_) if on => &[("chat-bold", 1, "Chat"), ("handset-bold", 2, "Call"), ("video-bold", 3, "Video call")],
                             _ => &[],
                         };
