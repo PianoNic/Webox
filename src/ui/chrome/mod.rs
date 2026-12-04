@@ -9,7 +9,7 @@ const ROW_INSET_R: f32 = 4.0;
 pub(crate) fn header_h() -> f32 { crate::ui::theme::density::m().header_h }
 /// Collapsed rail width (pt); the selected 40 pt circle spans x 4.8-44.8 (centre 24.8), vertical centre 72.4.
 pub(crate) const RAIL_NARROW: f32 = 60.8;
-mod server_bar;
+pub(crate) mod server_bar;
 /// Margin around all content while the window is not maximised (pt): the window background shows through, it is the resize
 /// border. Every edge offset of the maximised layout grows by this much.
 pub(crate) const EDGE_INSET: f32 = 6.0;
@@ -437,7 +437,8 @@ impl App {
             let given = crate::ui::view::Given { key: &salt, avatar: Some(crate::ui::view::Pic { name: title, space, bg: av_bg, status, photo }), vals: vec![
                 V::Str(Cow::Borrowed(&salt)), V::Str(Cow::Borrowed(title)), V::Str(Cow::Borrowed(&sub)), V::Color(sub_color), V::Bool(selected), V::Bool(unread),
                 V::Bool(ui.rect_contains_pointer(r)), V::Bool(resp.is_pointer_button_down_on()), V::Bool(self.row_draft), V::Bool(!salt.is_empty() && !cloud::is_external(&salt)),
-                V::Bool(!space), V::Bool(space && self.team_sel.is_some())] };
+                V::Bool(!space), V::Bool(space && self.team_sel.is_some()),
+                V::Bool(self.team_sel.is_none() && self.spaces.iter().any(|s| s.id == salt && s.favorite))] };
             self.draw_view(ui, t, &v, r, Some(&given));
             return resp;
         }

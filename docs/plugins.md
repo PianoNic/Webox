@@ -1416,13 +1416,13 @@ unread state, drag to reorder favourites, the row menu and scrolling stay in Web
   team the list shows, "" for the conversations, and `list.page`), `row.trailing`, `footer` (a view under the rows, e.g. a
   self panel), `row` (a view that draws each row; it gets the row as `row`: `row.id`, `row.title`, `row.sub`,
   `row.sub_color`, `row.selected`, `row.unread`, `row.hovered`, `row.pressed`, `row.draft`, `row.menu`, `row.direct` (a 1:1
-  conversation), `row.channel` (a group space listed under its team), and `{"avatar": "{row}"}` draws its picture),
+  conversation), `row.channel` (a group space listed under its team), `row.pinned` (a favourite in the list of conversations, no team shown), and `{"avatar": "{row}"}` draws its picture),
   `footer_top` (a view above the `footer`, as high as it wants and nothing while its root's `when` hides it, e.g. a voice
   panel reading `call.active`, `call.state`, `call.name` and `call.space`).
 - Variants: `row`: `two_line`, `one_line` (the compact view). `style`: `card` (a rounded card, inset rows), `flat` (a list
   with a 1 pt border and a rounded top-left corner, full-width 42 pt rows, a thin scroll bar that shows on hover, no gap
   to the conversation). `header`: `title`, `none` (no title row, filter, tabs or recommended messages). `sections`:
-  `favorites`, `flat`. `home`: `all`, `no_teams` (a team's spaces only under the team).
+  `favorites`, `flat`. `home`: `all`, `no_teams` (Discord's DMs: a team's spaces only under the team in the server bar, the list of conversations has the rest with favourites pinned on top).
 - Parts: `row`, `row.avatar`, `row.unread`. Values: `space_list.width`, `space_list.width.min`, `space_list.width.max`,
   `space_list.corner`, `space_list.footer.height`, `space_list.footer.inset`.
 
