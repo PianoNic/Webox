@@ -52,6 +52,10 @@ pub(crate) fn open(ctx: &egui::Context) { let g = get(ctx); set(ctx, Gs { on: tr
 /// The full search with a modifier ("Search in space").
 pub(crate) fn open_in(ctx: &egui::Context, m: Mod) { set(ctx, Gs { on: true, focus: true, mods: vec![m], full: Some(Full::Messages), ..Default::default() }); }
 fn end(ctx: &egui::Context) { set(ctx, Gs::default()); ctx.memory_mut(|m| m.surrender_focus(input_id())); ctx.request_repaint(); }
+/// Ends the search (the quick switcher closing).
+pub(crate) fn close(ctx: &egui::Context) { end(ctx) }
+/// The text was changed (the quick switcher): the directory search waits for the typing to pause, the selection starts over.
+pub(crate) fn typed(g: &mut Gs, now: f64) { g.since = now; g.sel = None; g.more = None; }
 /// The header pill's rect (the field's place).
 pub(crate) fn set_pill(ctx: &egui::Context, r: Rect) { ctx.data_mut(|d| d.insert_temp(pill_key(), r)); }
 /// `WEBOX_SHOT_SEARCH=<query>` (screenshots only): the search with that query typed; `WEBOX_SHOT_SEARCH_FULL=people|spaces|messages|files`
@@ -100,7 +104,7 @@ fn typed_modifier(q: &str) -> Option<(Kind, String, String)> {
 }
 
 /// An e-mail address (a row of its own: call / chat).
-fn address(q: &str) -> Option<String> {
+pub(crate) fn address(q: &str) -> Option<String> {
     let (user, host) = q.split_once('@')?;
     let ok = !user.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !q.contains(char::is_whitespace) && !host.contains('@');
     ok.then(|| q.to_string())
@@ -237,6 +241,8 @@ impl App {
         self.search_goto_tick(ctx, now);
         let mut g = get(ctx);
         if !g.on && g.full.is_none() { return; }
+        // Discord's Quick Switcher (`header` variant `search: switcher`) instead of the field and its menu.
+        if self.quick_switch_on() { return self.quick_switcher(ctx, t, now, g); }
         let start = g.clone();
         let screen = ctx.screen_rect();
         let pill: Rect = ctx.data(|d| d.get_temp(pill_key())).unwrap_or(Rect::from_center_size(pos2(screen.center().x, 18.0), Vec2::new(354.0, 28.0)));
