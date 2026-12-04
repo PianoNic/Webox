@@ -7573,6 +7573,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "webkit2gtk",
+ "webox-assets",
  "webpki-roots 0.26.11",
  "webrtc",
  "webview2-com",
@@ -7583,6 +7584,10 @@ dependencies = [
  "zbus 5.19.0",
  "zvariant 5.15.1",
 ]
+
+[[package]]
+name = "webox-assets"
+version = "0.1.0"
 
 [[package]]
 name = "webpki-roots"

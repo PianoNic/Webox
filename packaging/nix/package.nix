@@ -76,6 +76,7 @@ let
       ../../assets
       ../../examples
       ../../plugin-api
+      ../../crates # workspace crates (crates/assets embeds assets/)
       ../../plugins
       ../../themes # built-in theme packages (src/extras/themes embeds them)
       ../../packaging/linux

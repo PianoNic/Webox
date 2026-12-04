@@ -1,6 +1,6 @@
 [workspace]
-members = [".", "plugin-api", "plugins/slash-commands", "plugins/pride-theme"]
-default-members = [".", "plugins/slash-commands", "plugins/pride-theme"]
+members = [".", "plugin-api", "plugins/slash-commands", "plugins/pride-theme", "crates/assets"]
+default-members = [".", "plugins/slash-commands", "plugins/pride-theme", "crates/assets"]
 resolver = "2"
 
 [package]
@@ -18,6 +18,9 @@ profile-mem = []
 
 [dependencies]
 collabhost-plugin-api = { path = "plugin-api" }
+# The embedded icon, emoji, assets/cisco and translation tables (crates/assets): a crate of their own, so a source edit does
+# not expand their ~7,500 include_bytes! again.
+webox-assets = { path = "crates/assets" }
 eframe = "0.31"
 serde_json = "1"
 ureq = { version = "2", features = ["json"] }
