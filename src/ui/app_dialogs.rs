@@ -132,7 +132,7 @@ impl App {
         let people = self.people.clone();
         let mut changed = false;
         let mut body = |ui: &mut egui::Ui| {
-            ui.add(egui::TextEdit::singleline(&mut q).hint_text(tr("Add by name, number, or email")).desired_width(f32::INFINITY)); // the header "+" pane's hint
+            ui.add(egui::TextEdit::singleline(&mut q).margin(menu::footer_dialog::input_margin()).hint_text(tr("Add by name, number, or email")).desired_width(f32::INFINITY)); // the header "+" pane's hint
             ui.add_space(6.0);
             let ql = q.to_lowercase();
             let hits: Vec<&Person> = people.iter().filter(|p| !ql.is_empty() && (p.name.to_lowercase().contains(&ql) || p.email.to_lowercase().contains(&ql))).take(6).collect();
@@ -243,7 +243,7 @@ impl App {
             let mut body = |ui: &mut egui::Ui| match page {
                 DevPage::List => { ui.label(RichText::new(tr("No devices found")).size(15.0).color(t.text2)); }
                 DevPage::Search => {
-                    ui.add(egui::TextEdit::singleline(&mut q).hint_text(tr("Search for a room or device")).desired_width(f32::INFINITY));
+                    ui.add(egui::TextEdit::singleline(&mut q).margin(menu::footer_dialog::input_margin()).hint_text(tr("Search for a room or device")).desired_width(f32::INFINITY));
                     ui.add_space(8.0);
                     ui.label(RichText::new(tr("No devices found")).size(14.0).color(t.text2));
                     ui.add_space(8.0);
@@ -254,7 +254,7 @@ impl App {
                 DevPage::Code => {
                     ui.label(RichText::new(tr("Enter the 9-character code shown on the Webex device.")).size(14.0).color(t.text1));
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| { for c in code.iter_mut() { ui.add(egui::TextEdit::singleline(c).char_limit(3).desired_width(60.0)); } });
+                    ui.horizontal(|ui| { for c in code.iter_mut() { ui.add(egui::TextEdit::singleline(c).margin(menu::footer_dialog::input_margin()).char_limit(3).desired_width(60.0)); } });
                 }
                 DevPage::Failed => { ui.label(RichText::new(tr("Couldn't connect automatically")).size(15.0).color(t.text1)); }
             };

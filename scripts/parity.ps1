@@ -115,6 +115,12 @@ $Scenes = [ordered]@{
     'night_chat_call_group' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's6'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_CALL_PEOPLE = '1' }
     'night_chat_call_video' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CALL_VIDEO = '1' }
     'night_chat_call_voice' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's3' }
+    # Dialogs in the footer look of both chat themes (WebCord, and Discord without its downloaded font): a confirmation with a
+    # destructive action and a text-input dialog.
+    'night_chat_dialog_confirm' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_DIALOG = 'leave' }
+    'night_chat_dialog_input'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_DIALOG = 'rename' }
+    'discord_dialog_confirm'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_DIALOG = 'leave' }
+    'discord_dialog_input'      = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_DIALOG = 'rename' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

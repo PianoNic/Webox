@@ -147,6 +147,9 @@ impl crate::App {
             flat_list: m.chooses(Component::SpaceList, "style", "flat"),
             composer_box: m.chooses(Component::Conversation, "composer", "box"),
             presence_dots: self.themes.active_pkg().is_some_and(|p| p.presence_dots),
+            dialog_footer: self.themes.active_pkg().is_some_and(|p| p.dialog_footer),
+            mentions_compact: m.chooses(Component::Conversation, "mentions", "compact"),
+            scroll_thin: self.themes.active_pkg().is_some_and(|p| p.scroll_thin),
         });
         self.layout = m;
     }

@@ -46,6 +46,11 @@ registry! {
     Banner = "font.banner" => 20.0,
     Display = "font.display" => 22.0,
     Hero = "font.hero" => 26.0,
+    /// The title of a dialog in the `"dialog": "footer"` look (theme manifest).
+    DialogTitle = "font.dialog_title" => 20.0,
+    /// Body text and buttons of a dialog in the `"dialog": "footer"` look.
+    DialogBody = "font.dialog_body" => 16.0,
+    DialogButton = "font.dialog_button" => 14.0,
 }
 
 impl F {
@@ -82,6 +87,15 @@ registry! {
     IconButton = "icon_button.size" => 32.0,
     IconButtonIcon = "icon_button.icon" => 20.0,
     IconButtonGap = "icon_button.gap" => 8.0,
+    /// Dialogs in the `"dialog": "footer"` look (theme manifest): corner radius, the small width (confirmations), the padding
+    /// of header, body and footer, the buttons' height, radius and smallest width, the text fields' radius.
+    DialogRadius = "dialog.radius" => 8.0,
+    DialogWidth = "dialog.width" => 440.0,
+    DialogPad = "dialog.padding" => 16.0,
+    DialogButtonHeight = "dialog.button.height" => 38.0,
+    DialogButtonRadius = "dialog.button.radius" => 3.0,
+    DialogButtonMin = "dialog.button.width.min" => 96.0,
+    DialogInputRadius = "dialog.input.radius" => 3.0,
 }
 
 impl L {
@@ -163,6 +177,21 @@ registry! {
     DialogPrimary = "dialog.button.primary.background" => Def::LightDark(0x121212, 0xF2F3F1),
     DialogPrimaryHover = "dialog.button.primary.background:hovered" => Def::LightDark(0x2B2B2B, 0xDCDDDB),
     DialogPrimaryText = "dialog.button.primary.text" => Def::LightDark(0xFFFFFF, 0x121212),
+    /// The `"dialog": "footer"` look (theme manifest): the dimmed window behind, the card, its footer strip, title, text,
+    /// the close X (and hovered), the text-style secondary button, and the filled text fields inside.
+    DialogBackdrop = "dialog.backdrop" => Def::Alpha(0x000000, 0.7),
+    DialogBackground = "dialog.background" => Def::LightDark(0xFFFFFF, 0x313338),
+    DialogFooter = "dialog.footer.background" => Def::LightDark(0xF2F3F5, 0x2B2D31),
+    DialogTitle = "dialog.title.text" => Def::LightDark(0x060607, 0xF2F3F5),
+    DialogText = "dialog.body.text" => Def::LightDark(0x4E5058, 0xB5BAC1),
+    DialogClose = "dialog.close.icon" => Def::LightDark(0x5C5E66, 0xB5BAC1),
+    DialogCloseHover = "dialog.close.icon:hovered" => Def::LightDark(0x2E3035, 0xDBDEE1),
+    DialogLinkText = "dialog.button.secondary.text" => Def::LightDark(0x313338, 0xFFFFFF),
+    DialogInput = "dialog.input.background" => Def::LightDark(0xE3E5E8, 0x1E1F22),
+    DialogInputText = "dialog.input.text" => Def::LightDark(0x313338, 0xDBDEE1),
+    /// The compact @mention popup (`conversation` variant `mentions: compact`): its surface, and the selected or hovered row.
+    MentionPopup = "mention_popup.background" => Def::LightDark(0xF2F3F5, 0x2B2D31),
+    MentionPopupSelected = "mention_popup.row.background:selected" => Def::LightDark(0xE0E1E5, 0x35373C),
     /// Borders and dividers of the composer's popups (mentions, actions).
     ComposerPopupBorder = "composer.popup.border" => Def::LightDark(0xEDEDED, 0x3B3B3B),
     /// The outline of the send button group.
@@ -178,6 +207,9 @@ registry! {
     SpinnerCursor = "spinner.cursor" => Def::Rgb(0x64B4FA),
     /// The thumb of the thin scroll bar (Night Chat's side lists, views' lists with `"scrollbar": "thin"`).
     ScrollThinHandle = "scroll.thin.handle" => Def::Rgb(0x5F606A),
+    /// The thumb of the message list's bar in a theme with `"scrollbars": "thin"` (no track, no arrows), and under the pointer.
+    ScrollThumb = "scroll.thumb" => Def::Rgb(0x1A1B1E),
+    ScrollThumbHover = "scroll.thumb:hovered" => Def::Rgb(0x2B2D31),
     /// Presence dots (a theme with `"presence": "dots"`): available, away / inactive, do not disturb.
     PresenceOnline = "presence.online" => Def::Rgb(0x45A366),
     PresenceIdle = "presence.idle" => Def::Rgb(0xFFC04E),

@@ -9,10 +9,31 @@
   "extends": "MomentumDark",
   "density": "compact",
   "presence": "dots",
+  "dialog": "footer",
+  "scrollbars": "thin",
   "values": {
     "card.radius": 0,
     "space_list.width": 303, "space_list.width.min": 192, "space_list.width.max": 360,
-    "conversation.width.min": 480
+    "conversation.width.min": 480,
+    "mention_popup.background": "#202024",
+    "mention_popup.row.background:selected": "#2C2D32",
+    "scroll.thumb": "#2C2D32",
+    "scroll.thumb:hovered": "#393A40",
+    "dialog.backdrop": "#000000B3",
+    "dialog.background": "#242429",
+    "dialog.footer.background": "#1D1D21",
+    "dialog.title.text": "#EFEFF1",
+    "dialog.body.text": "#ACADB4",
+    "dialog.close.icon": "#96979E",
+    "dialog.close.icon:hovered": "#EFEFF1",
+    "dialog.button.secondary.text": "#EFEFF1",
+    "dialog.button.primary.background": "#6E7BF2",
+    "dialog.button.primary.background:hovered": "#5A67DE",
+    "dialog.button.primary.text": "#FFFFFF",
+    "dialog.button.danger.background": "#DA3E44",
+    "dialog.button.danger.background:hovered": "#B3363B",
+    "dialog.input.background": "#121214",
+    "dialog.input.text": "#EFEFF1"
   },
   "dark": {
     "roles": {

@@ -181,7 +181,22 @@ impl App {
                 }
             }
             // "Close calling dock?" (dialog 402 wide, border modal-primary-border).
-            if self.call.win.dock_confirm {
+            if self.call.win.dock_confirm && crate::ui::menu::footer_dialog::on() { // a theme's footer-look dialog
+                let mut chk = self.call.win.dock_chk;
+                let hint = crate::shortcuts::native_hint(tr("You can use Ctrl + Shift + X to reopen it instantly."));
+                let mut body = |ui: &mut egui::Ui| { ui.checkbox(&mut chk, tr("Don't ask me again")); };
+                let res = crate::ui::menu::webex_dialog(vctx, t, "dock-confirm", tr("Close calling dock?"), &hint, Some(&mut body),
+                    &[crate::ui::menu::Button::secondary("cancel", tr("Cancel")), crate::ui::menu::Button::primary("close", tr("Close"))]);
+                self.call.win.dock_chk = chk;
+                match res.as_deref() {
+                    Some("close") => {
+                        if self.call.win.dock_chk { self.settings["dock_dont_ask"] = json!(true); if self.persist_ok() { system::save_settings(&self.cfg, &self.settings); } }
+                        self.dock_close_now();
+                    }
+                    Some(_) => self.call.win.dock_confirm = false,
+                    None => {}
+                }
+            } else if self.call.win.dock_confirm {
                 ui.painter().rect_filled(full, 0.0, Color32::from_black_alpha(120));
                 let w = 402.0_f32.min(full.width() - 24.0);
                 egui::Area::new(egui::Id::new("dock-confirm")).order(egui::Order::Foreground).fixed_pos(full.center() - Vec2::new(w / 2.0, 80.0)).show(vctx, |ui| {

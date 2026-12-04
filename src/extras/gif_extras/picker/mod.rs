@@ -233,7 +233,7 @@ impl Plugin {
                 let cats: &[Category] = st.cats.as_deref().unwrap_or(&[]);
                 let tl = home_tiles(cats.len());
                 let mut gui = ui.new_child(egui::UiBuilder::new().max_rect(grid));
-                gui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+                gui.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
                 crate::ui::widgets::vscroll().id_salt(("gif-home-scroll", sticker)).auto_shrink([false; 2]).show_viewport(&mut gui, |ui, vp| {
                     let (area, _) = ui.allocate_exact_size(Vec2::new(geo.content_w(), geo.home_h(tl.len())), Sense::hover());
                     for (i, tile) in tl.iter().enumerate() {
@@ -297,7 +297,7 @@ impl Plugin {
                 p.galley(pos2(centre.x - g2.size().x / 2.0, centre.y + 20.0), g2, pal.text2);
             } else {
                 let mut gui = ui.new_child(egui::UiBuilder::new().max_rect(grid));
-                gui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+                gui.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 1.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
                 let mut sa = crate::ui::widgets::vscroll().id_salt(("gif-scroll-extras", st.view as u8, sticker)).auto_shrink([false; 2]);
                 if st.sel.is_none() && st.scroll_to_sel { sa = sa.vertical_scroll_offset(0.0); st.scroll_to_sel = false; }
                 let so = sa.show_viewport(&mut gui, |ui, vp| {

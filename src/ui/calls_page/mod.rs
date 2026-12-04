@@ -176,7 +176,7 @@ impl App {
         }
         let log = self.call_log();
         let nowms = super::chrome::now_ms();
-        ui.spacing_mut().scroll = egui::style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() };
+        ui.spacing_mut().scroll = crate::ui::autoscroll::themed_scroll(egui::style::ScrollStyle { bar_width: 10.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, ..egui::style::ScrollStyle::solid() });
         let mut menu_req: Option<(String, Rect)> = None;
         let mut call_now: Option<CallLogEntry> = None;
         crate::ui::widgets::vscroll().auto_shrink([false; 2]).show(ui, |ui| {

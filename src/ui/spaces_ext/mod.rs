@@ -330,7 +330,7 @@ impl App {
                 let people: Vec<Person> = self.people.iter().filter(|p| ql.is_empty() || p.name.to_lowercase().contains(&ql) || p.email.to_lowercase().contains(&ql)).cloned().collect();
                 let mut picks: Vec<Person> = vec![];
                 let mut body = |ui: &mut egui::Ui| {
-                    ui.add(egui::TextEdit::singleline(&mut q).hint_text(tr("Search for new team members")).desired_width(f32::INFINITY));
+                    ui.add(egui::TextEdit::singleline(&mut q).margin(menu::footer_dialog::input_margin()).hint_text(tr("Search for new team members")).desired_width(f32::INFINITY));
                     ui.add_space(6.0);
                     crate::ui::widgets::vscroll().max_height(260.0).show(ui, |ui| {
                         for p in &people {

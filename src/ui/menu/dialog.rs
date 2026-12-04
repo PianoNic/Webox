@@ -4,6 +4,7 @@ use super::*;
 /// [`webex_dialog`] with the card fill overridden (`None` = modal-primary-background).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn webex_dialog_bg(ctx: &egui::Context, t: &Th, k: &str, title: &str, body: &str, content: Option<&mut dyn FnMut(&mut egui::Ui)>, buttons: &[Button], fill: Option<Color32>) -> Option<String> {
+    if super::footer_dialog::on() { return super::footer_dialog::show(ctx, t, k, title, body, content, buttons); }
     let light = light(t);
     let (bg, border, text, text2) = if light { (Color32::WHITE, alpha(Color32::BLACK, 0.2), alpha(Color32::BLACK, 0.95), alpha(Color32::BLACK, 0.7)) }
         else { (hex(0x000000), alpha(Color32::WHITE, 0.2), alpha(Color32::WHITE, 0.95), alpha(Color32::WHITE, 0.7)) }; // modal-primary-* of MomentumDark
@@ -88,9 +89,14 @@ pub(crate) fn dropdown(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, id: 
     let p = ui.painter();
     // Hovered wins over open (white 7 %); normal #000000.
     let fill = if !enabled { Color32::TRANSPARENT } else if resp.is_pointer_button_down_on() { alpha(base, 0.11) } else if resp.hovered() { alpha(base, 0.07) } else if open { alpha(base, 0.11) } else if lt { Color32::WHITE } else { Color32::BLACK };
-    p.rect_filled(r, 8.0, fill);
-    p.rect_stroke(r, 8.0, Stroke::new(1.0_f32, alpha(base, border_a)), egui::StrokeKind::Inside);
-    let col = alpha(base, text_a);
+    let col = if super::footer_dialog::in_body() { // a dialog in the footer look: the filled, borderless field
+        p.rect_filled(r, L::DialogInputRadius.get(), t.c(C::DialogInput));
+        alpha(t.c(C::DialogInputText), if enabled { 1.0 } else { 0.5 })
+    } else {
+        p.rect_filled(r, 8.0, fill);
+        p.rect_stroke(r, 8.0, Stroke::new(1.0_f32, alpha(base, border_a)), egui::StrokeKind::Inside);
+        alpha(base, text_a)
+    };
     super::super::chrome::fit_text(p, r.left() + 12.0, r.center().y, options.get(*selected).map_or("", |s| s.as_str()), F::Subtitle.font(), col, r.width() - 12.0 - 34.0);
     // The chevron points up while the list is open.
     icons.paint(ui, if open { "arrow-up-regular" } else { "arrow-down-regular" }, Rect::from_center_size(pos2(r.right() - 17.0, r.center().y), Vec2::splat(16.0)), col);

@@ -62,7 +62,18 @@ pub(crate) struct Mention { pub id: String, pub name: String, pub all: bool }
 
 impl Mention {
     /// The text the mention has in the box.
-    pub(crate) fn label(&self) -> String { format!("@{}", self.name) }
+    /// The all-mention reads "@everyone" with the compact mention popup (`mentions: compact`); it is still sent as Webex's @all.
+    pub(crate) fn label(&self) -> String {
+        if self.all && crate::ui::look::get().mentions_compact { format!("@{}", crate::ui::mention_popup::EVERYONE) } else { format!("@{}", self.name) }
+    }
+}
+
+/// The text to send: a shown "@everyone" becomes the "@all" the mention is sent as (the same `groupMention` as Webex's list).
+pub(crate) fn sendable(text: String, ms: &[Mention]) -> String {
+    match ms.iter().find(|m| m.all) {
+        Some(m) if m.label() != format!("@{}", m.name) => text.replacen(&m.label(), &format!("@{}", m.name), 1),
+        _ => text,
+    }
 }
 
 /// `@` trigger: the `@` must start the text or follow whitespace; the query is the text up to the cursor (no line break, ≤ 40 chars).
@@ -296,6 +307,23 @@ mod tests {
         assert!(live_mentions("nichts", &[m]).is_empty());
         let all = Mention { id: String::new(), name: "all".into(), all: true };
         assert!(to_content_html("@all hi", &[all]).contains("groupMention"));
+    }
+
+    #[test]
+    fn the_compact_popup_shows_everyone_and_sends_webex_s_all_mention() {
+        let all = Mention { id: String::new(), name: "all".into(), all: true };
+        assert_eq!((all.label(), sendable("@all hi".into(), &[all.clone()])), ("@all".into(), "@all hi".into()));
+        crate::ui::look::set(crate::ui::look::Look { mentions_compact: true, ..Default::default() });
+        let (t, _) = insert_mention("hi @ev", 3, 6, &all);
+        assert_eq!(t, "hi @everyone ");
+        assert_eq!(live_mentions(&t, &[all.clone()]).len(), 1);
+        let sent = sendable(t.clone(), &[all.clone()]);
+        assert_eq!(sent, "hi @all ");
+        // The same groupMention as Webex's @all, with the same text inside.
+        let r = crate::richtext::render(&sent, false, &[crate::richtext::MentionRef { id: String::new(), name: all.name.clone(), all: true }]);
+        assert!(r.html.contains("data-group-type=\"all\">all</spark-mention>"), "{}", r.html);
+        assert!(to_content_html(&t, &[all]).contains("data-group-type=\"all\">all</spark-mention>"));
+        crate::ui::look::set(crate::ui::look::Look::default());
     }
 
     #[test]

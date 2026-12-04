@@ -103,7 +103,7 @@ impl App {
             let mut enter = false;
             let mut field = |ui: &mut egui::Ui| {
                 ui.label(RichText::new(tr("Space name")).size(13.0));
-                let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY).hint_text(tr("Space name")));
+                let r = ui.add(egui::TextEdit::singleline(&mut name).margin(menu::footer_dialog::input_margin()).desired_width(f32::INFINITY).hint_text(tr("Space name")));
                 r.request_focus();
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) { enter = true; }
             };
@@ -123,7 +123,7 @@ impl App {
             let people: Vec<Person> = self.people.iter().filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.email.to_lowercase().contains(&q)).cloned().collect();
             let mut filter = std::mem::take(&mut self.people_filter);
             let mut body = |ui: &mut egui::Ui| {
-                ui.add(egui::TextEdit::singleline(&mut filter).hint_text(tr("Name or email address")).desired_width(f32::INFINITY));
+                ui.add(egui::TextEdit::singleline(&mut filter).margin(menu::footer_dialog::input_margin()).hint_text(tr("Name or email address")).desired_width(f32::INFINITY));
                 ui.add_space(6.0);
                 crate::ui::widgets::vscroll().max_height(260.0).show(ui, |ui| {
                     for p in &people {

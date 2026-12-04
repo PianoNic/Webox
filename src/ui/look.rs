@@ -13,9 +13,16 @@ pub(crate) struct Look {
     pub composer_box: bool,
     /// A theme package with `"presence": "dots"`: presence as plain coloured dots with a cut-out ring.
     pub presence_dots: bool,
+    /// A theme package with `"dialog": "footer"`: dialogs with a strong backdrop, a borderless card, a left-aligned large title,
+    /// a footer strip with text-style secondary buttons and square filled primary buttons (ui/menu/dialog.rs, `dialog.*`).
+    pub dialog_footer: bool,
+    /// `conversation` variant `mentions: compact`: the compact @mention popup over the message box, "@everyone" for @all.
+    pub mentions_compact: bool,
+    /// A theme package with `"scrollbars": "thin"`: thin bars without track or arrows (ui/autoscroll.rs `thin_bar`, `thin_style`).
+    pub scroll_thin: bool,
 }
 
-thread_local! { static LOOK: Cell<Look> = const { Cell::new(Look { flat_list: false, composer_box: false, presence_dots: false }) }; }
+thread_local! { static LOOK: Cell<Look> = const { Cell::new(Look { flat_list: false, composer_box: false, presence_dots: false, dialog_footer: false, mentions_compact: false, scroll_thin: false }) }; }
 
 pub(crate) fn get() -> Look { LOOK.with(Cell::get) }
 pub(crate) fn set(l: Look) { LOOK.with(|c| c.set(l)) }
@@ -45,6 +52,23 @@ pub(crate) fn thin_scroll(ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thin_scroll_bars_follow_the_theme_switch() {
+        use crate::ui::autoscroll::{thin_style, thin_thumb, themed_scroll};
+        let own = egui::style::ScrollStyle::solid();
+        assert_eq!(themed_scroll(own), own);
+        set(Look { scroll_thin: true, ..Look::default() });
+        assert_eq!(themed_scroll(own), thin_style());
+        assert_eq!((thin_style().bar_width, thin_style().dormant_background_opacity), (8.0, 0.0));
+        // The message list's thumb: 8 wide, 4 in from the right edge, at the top / bottom of the 4 pt inset track.
+        let track = egui::Rect::from_min_max(egui::pos2(984.0, 100.0), egui::pos2(1000.0, 600.0));
+        let (len, top) = thin_thumb(track, 0.0, 500.0, 500.0);
+        assert_eq!((len, top.width(), top.right(), top.top()), (246.0, 8.0, 996.0, 104.0));
+        let (_, end) = thin_thumb(track, 500.0, 500.0, 500.0);
+        assert_eq!(end.bottom(), 596.0);
+        set(Look::default());
+    }
 
     #[test]
     fn flat_rows_follow_the_switch() {
