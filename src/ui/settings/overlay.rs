@@ -99,6 +99,8 @@ impl App {
         lui.spacing_mut().item_spacing.y = 0.0;
         let mut edit_profile = false;
         let mut sign = false;
+        // `icons: leading`: a monochrome icon in front of every row, in the label's colour.
+        let icons = self.layout.variant(crate::ui::layout::Component::SettingsNav, "icons") == "leading";
         crate::ui::widgets::vscroll().id_salt("settings-nav-groups").auto_shrink([false, false]).show(&mut lui, |ui| {
             ui.set_width(iw);
             for (gi, (header, rows)) in nav::GROUPS.iter().enumerate() {
@@ -110,11 +112,11 @@ impl App {
                     match *row {
                         Row::EditProfile => {
                             let label = crate::tr!("ApplicationMenuController", "Edit profile");
-                            if nav_row(ui, t, &label, false, 0.0, None, iw).clicked() { edit_profile = true; }
+                            if nav_row(ui, &mut self.icons, t, &label, icons.then_some("user-regular"), false, 0.0, None, iw).clicked() { edit_profile = true; }
                         }
                         Row::Page(p) => {
-                            self.nav_page_row(ui, t, s, p, 0.0, iw);
-                            if s.open.contains(&p) { for c in nav::children(p) { self.nav_page_row(ui, t, s, c, 14.0, iw); } }
+                            self.nav_page_row(ui, t, s, p, 0.0, iw, icons);
+                            if s.open.contains(&p) { for c in nav::children(p) { self.nav_page_row(ui, t, s, c, 14.0, iw, icons); } }
                         }
                     }
                 }
@@ -122,7 +124,8 @@ impl App {
             nav_divider(ui, t);
             let signed_in = self.client.is_some();
             let label = if signed_in { tr("Sign Out") } else { tr("Sign In") };
-            if nav_row(ui, t, label, false, 0.0, signed_in.then(|| t.c(C::Danger)), iw).clicked() { sign = true; }
+            let sign_icon = icons.then_some(if signed_in { "sign-out-regular" } else { "sign-in-regular" });
+            if nav_row(ui, &mut self.icons, t, label, sign_icon, false, 0.0, signed_in.then(|| t.c(C::Danger)), iw).clicked() { sign = true; }
             nav_divider(ui, t);
             // The version block: small and dimmed.
             let dim = alpha(t.text2, 0.8);
@@ -140,26 +143,36 @@ impl App {
     }
 
     /// One page row (`indent` for a sub-page); a click selects the page and opens or closes its sub-pages.
-    fn nav_page_row(&mut self, ui: &mut egui::Ui, t: &Th, s: &mut SUi, p: Page, indent: f32, iw: f32) {
-        if nav_row(ui, t, nav::title(p), s.page == p, indent, None, iw).clicked() {
+    fn nav_page_row(&mut self, ui: &mut egui::Ui, t: &Th, s: &mut SUi, p: Page, indent: f32, iw: f32, icons: bool) {
+        let icon = icons.then(|| nav::row_icon(p)).filter(|i| !i.is_empty());
+        if nav_row(ui, &mut self.icons, t, nav::title(p), icon, s.page == p, indent, None, iw).clicked() {
             s.page = p;
             if nav::has_children(p) { if let Some(i) = s.open.iter().position(|x| *x == p) { s.open.remove(i); } else { s.open.push(p); } }
         }
     }
 }
 
-/// A navigation row: 32 high, 2 below it, radius 4, 16 px text at 10 (+ indent).
-fn nav_row(ui: &mut egui::Ui, t: &Th, label: &str, sel: bool, indent: f32, color: Option<Color32>, iw: f32) -> egui::Response {
+/// A navigation row: 32 high, 2 below it, radius 4, 16 px text at 10 (+ indent); with an icon, a 20 px icon there in the
+/// label's colour and the text 8 after it.
+#[allow(clippy::too_many_arguments)]
+fn nav_row(ui: &mut egui::Ui, ic: &mut icons::Icons, t: &Th, label: &str, icon: Option<&'static str>, sel: bool, indent: f32, color: Option<Color32>, iw: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::new(iw, 32.0), Sense::click());
     ui.add_space(2.0);
     let hot = resp.hovered();
     if sel { ui.painter().rect_filled(r, 4.0, t.c(C::SettingsNavSelected)); } else if hot { ui.painter().rect_filled(r, 4.0, t.c(C::SettingsNavHover)); }
     if hot { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
     let col = color.unwrap_or(if sel || hot { t.text1 } else { t.text2 });
-    let x = r.left() + 10.0 + indent;
+    let mut x = r.left() + 10.0 + indent;
+    if let Some(i) = icon {
+        ic.paint(ui, i, Rect::from_min_size(pos2(x, r.center().y - 10.0), Vec2::splat(20.0)), col);
+        x += NAV_ICON_STEP;
+    }
     crate::ui::chrome::fit_text(ui.painter(), x, r.center().y, label, if sel { F::Title.semibold() } else { F::Title.font() }, col, r.right() - x - 6.0);
     resp
 }
+
+/// How far an icon moves a row's text to the right: the 20 px icon and 8 after it.
+pub(super) const NAV_ICON_STEP: f32 = 28.0;
 
 /// The divider between navigation groups: 1 px, 8 above and below, inset 10.
 fn nav_divider(ui: &mut egui::Ui, t: &Th) {

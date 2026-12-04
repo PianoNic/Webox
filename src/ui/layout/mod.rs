@@ -102,7 +102,7 @@ const SPECS: [Spec; 13] = [
             ("mentions", &["list", "compact"])],
         parts: &["chat_header", "space_tabs", "message_list", "composer"] },
     Spec { id: "settings_nav", version: 1, need: Need::RequiredReachable, min: [200.0, 300.0], reads: &[], emits: &["settings.open"],
-        slots: &[], variants: &[("style", &["tree", "groups"])], parts: &["row", "header", "search"] },
+        slots: &[], variants: &[("style", &["tree", "groups"]), ("icons", &["none", "leading"])], parts: &["row", "header", "search"] },
     // `frame: overlay` draws Settings as a layer over the whole window below the header (such a layout leaves the rail out of
     // its settings case; the close button and Esc lead back); `controls: pill` gives the pages' controls the switch look.
     Spec { id: "settings_page", version: 1, need: Need::Required, min: [360.0, 300.0], reads: &[], emits: &["nav.back"], slots: &[],

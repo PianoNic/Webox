@@ -52,6 +52,19 @@ pub(crate) const NAV: [(Page, &str, &str, u8); 27] = [
     (Page::Themes, "Themes", "colour-palette-regular", 0),
 ];
 
+/// The icon in front of a page's row in the grouped navigation with `icons: leading`: the page's own icon, and one for each
+/// sub-page (which the tree navigation shows without an icon).
+pub(crate) fn row_icon(p: Page) -> &'static str {
+    match p {
+        Page::MeetJoin => "enter-room-regular",
+        Page::MeetLayout => "layout-side-by-side-vertical-regular",
+        Page::MeetLobby => "waiting-room-regular",
+        Page::CallDock => "dock-window-regular",
+        Page::CallBlock => "blocked-regular",
+        _ => NAV.iter().find(|n| n.0 == p).map_or("", |n| n.2),
+    }
+}
+
 /// A row of the grouped navigation (`settings_nav` variant `style: groups`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Row {
@@ -218,6 +231,17 @@ mod tests {
         }
         assert_eq!(by_name("sidebar"), Some(Page::Customize));
         assert_eq!(by_name("customize"), Some(Page::Customize));
+    }
+
+    #[test]
+    fn every_page_has_a_row_icon_that_exists() {
+        for (p, t, _, _) in NAV {
+            let i = row_icon(p);
+            assert!(!i.is_empty() && crate::icons::known(i), "{t}: {i}");
+        }
+        for i in ["user-regular", "sign-out-regular", "sign-in-regular"] { assert!(crate::icons::known(i), "{i}"); }
+        // The tree navigation keeps sub-pages without an icon.
+        assert!(NAV.iter().filter(|n| n.3 == 1 && n.0 != Page::SmartAudio && !matches!(n.0, Page::NotifMessages | Page::NotifCalls | Page::NotifMeetings)).all(|n| n.2.is_empty()));
     }
 
     #[test]
