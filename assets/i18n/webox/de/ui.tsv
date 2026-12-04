@@ -575,3 +575,6 @@ Result	Ergebnis
 Results	Ergebnisse
 Jump	Springen
 Load more	Mehr laden
+
+# The floating hover toolbar of a message (ui/messages/hover_bar.rs, conversation variant toolbar: float)
+React with {{0}}	Mit {{0}} reagieren

@@ -180,6 +180,7 @@ pub(crate) use video::poster as video_poster;
 pub(crate) use video::Hosted;
 use video::is_video;
 mod interact;
+mod hover_bar;
 mod ctx_menu;
 pub(crate) use ctx_menu::{plugin_entries, tidy as tidy_menu};
 mod reactors;

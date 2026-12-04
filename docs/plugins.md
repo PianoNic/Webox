@@ -1480,7 +1480,11 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   a leave or removal, grey pencil for a rename, else a grey info icon, asked for by the names `handset-filled`,
   `arrow-right-bold`, `arrow-left-bold` (without a theme's own: Momentum's `arrow-tail-down-bold` turned), `edit-filled`, `info-circle-regular` so a theme can draw its own; the sentence in
   the muted text colour with each person's own name in bold in the primary text colour (a click opens their profile), the
-  time at the end in a smaller font ("today at 19:54"); the row has the hover fill and ends a group of messages).
+  time at the end in a smaller font ("today at 19:54"); the row has the hover fill and ends a group of messages). `toolbar`: `bar` (Webex's hover toolbar), `float` (Discord's: a bar
+  16 pt from the message's right edge, half over its top edge, radius 8, a 1 pt border and a soft shadow; the three most
+  recently used reactions (filled up with 👍 ❤️ 😂), a separator, then Add reaction, Edit on my own messages, Reply, Forward
+  and More, 32 pt buttons with 20 pt icons named `reactions-regular`, `edit-regular`, `reply-regular`,
+  `forward-message-regular`, `more-regular`; colours `message_list.toolbar.*`).
   `search`: `menu` (the header's search field with its result menu; the full search's results replace the space list),
   `side` (a 240 pt search box at the right end of the chat header, a little wider while it has the focus, "Search <chat
   name>", the magnifier at its right and a clear button once something is typed; Ctrl+F and "Search in space" put the cursor

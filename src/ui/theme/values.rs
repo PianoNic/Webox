@@ -265,6 +265,11 @@ registry! {
     ReactionBg = "message_list.reaction.background" => Def::LightDark(0xEBEBED, 0x232327),
     ReactionBgHover = "message_list.reaction.background:hovered" => Def::LightDark(0xE0E0E3, 0x2A2A2F),
     ReactionBorder = "message_list.reaction.border" => Def::Alpha(0x97979F, 0.12),
+    /// The floating hover toolbar of a message (`conversation` variant `toolbar: float`): surface, border and a button under
+    /// the pointer.
+    ToolbarBg = "message_list.toolbar.background" => Def::LightDark(0xFFFFFF, 0x2B2D31),
+    ToolbarBorder = "message_list.toolbar.border" => Def::LightDark(0xE1E2E4, 0x1E1F22),
+    ToolbarButtonHover = "message_list.toolbar.button:hovered" => Def::LightDark(0xEBEBED, 0x393A41),
     /// Popouts of the layout variants (the header's `profile: card`, the conversation's `pickers: tabs`): their surface, the
     /// cards and tiles inside them and their hover.
     Popout = "popout.background" => Def::LightDark(0xFFFFFF, 0x1E1E22),

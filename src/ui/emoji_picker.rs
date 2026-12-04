@@ -77,7 +77,11 @@ impl App {
         self.settings["emoji_recents"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
     }
 
-    fn emoji_record(&mut self, ch: &str) {
+    /// The emoji offered as quick reactions (the hover toolbar, the message menu): the `n` most recently used (the picker's
+    /// "Recently used"), filled up with 👍 ❤️ 😂 🔥. See [`recent_reactions_from`].
+    pub(crate) fn recent_reactions(&self, n: usize) -> Vec<String> { recent_reactions_from(&self.emoji_recents(), n) }
+
+    pub(crate) fn emoji_record(&mut self, ch: &str) {
         let mut r = self.emoji_recents();
         r.retain(|x| x != ch);
         r.insert(0, ch.to_string());
@@ -319,8 +323,36 @@ impl App {
 }
 
 
+/// The fallback quick reactions, in order, when fewer emoji were used recently.
+pub(crate) const QUICK_FALLBACK: [&str; 4] = ["👍", "❤️", "😂", "🔥"];
+
+/// `n` quick reactions from `recents` (newest first): each emoji once (with or without the U+FE0F variation selector counts
+/// as the same), then the fallback ones that are not there yet.
+pub(crate) fn recent_reactions_from(recents: &[String], n: usize) -> Vec<String> {
+    let bare = |s: &str| s.replace('\u{fe0f}', "");
+    let mut out: Vec<String> = Vec::with_capacity(n);
+    for e in recents.iter().map(String::as_str).chain(QUICK_FALLBACK) {
+        if out.len() == n { break; }
+        if !e.trim().is_empty() && !out.iter().any(|o| bare(o) == bare(e)) { out.push(e.to_string()); }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn quick_reactions_are_the_recent_ones_then_the_fallback() {
+        use super::recent_reactions_from as pick;
+        let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(pick(&[], 3), v(&["👍", "❤️", "😂"]), "nothing used yet");
+        assert_eq!(pick(&v(&["🎉", "🤔", "🚀", "👀"]), 3), v(&["🎉", "🤔", "🚀"]), "the newest first");
+        assert_eq!(pick(&v(&["🎉"]), 3), v(&["🎉", "👍", "❤️"]), "filled up");
+        // ❤ without the variation selector is the fallback's ❤️: not twice.
+        assert_eq!(pick(&v(&["\u{2764}", "👍"]), 4), v(&["\u{2764}", "👍", "😂", "🔥"]));
+        assert_eq!(pick(&v(&["", " ", "🎉", "🎉"]), 2), v(&["🎉", "👍"]), "blank and repeated entries are skipped");
+        assert_eq!(pick(&v(&["🎉"]), 0), Vec::<String>::new());
+    }
+
     use super::*;
 
     fn norm(s: &str) -> String { s.chars().filter(|c| *c != '\u{fe0f}').map(|c| format!("{:x}", c as u32)).collect::<Vec<_>>().join("-") }

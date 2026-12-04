@@ -226,10 +226,25 @@ impl App {
     /// Hover toolbar above the top right of the hovered message: 24 pt high, 32 pt per button, background
     /// wx-menuList-background, border wx-default-border, a divider after every button; 👍 😀 … favourites, add reaction,
     /// edit (yours), reply in thread, forward, and "···" for the rest. Position: right = box right - 2*radius,
-    /// top = box top - 9 (with a header) or - 20 (grouped).
+    /// top = box top - 9 (with a header) or - 20 (grouped). With `conversation` variant `toolbar: float` the chat-app bar
+    /// instead (hover_bar.rs).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn message_toolbar(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, id: &str, m: &Message, boxr: Rect, head: bool, bar_key: Id, list_top: f32) {
         let k_more = format!("msg-more-{}", m.id);
+        let more_rect = if self.float_toolbar() { self.message_toolbar_float(ui, t, id, m, boxr, bar_key, list_top, &k_more) }
+            else { self.message_toolbar_bar(ui, c, id, m, boxr, head, bar_key, list_top, &k_more) };
+        let ctx = ui.ctx().clone();
+        // The "···" menu (shared menu toolkit): drawn every frame while open, anchored at the button.
+        if [k_more.clone(), super::ctx_menu::remind_key(&k_more), super::ctx_menu::react_key(&k_more)].iter().any(|x| menu::menu_is_open(&ctx, x)) {
+            let items = self.message_entries(&ctx, id, m);
+            if let Some(a) = self.message_menu_show(&ctx, t, id, m, &k_more, more_rect, menu::Side::Below, menu::Align::Right, true, items, true) { self.message_do(&ctx, id, m, &a, None); }
+        }
+    }
+
+    /// Webex's toolbar (see `message_toolbar`); the "···" button's rect.
+    #[allow(clippy::too_many_arguments)]
+    fn message_toolbar_bar(&mut self, ui: &mut egui::Ui, c: &Mc, id: &str, m: &Message, boxr: Rect, head: bool, bar_key: Id, list_top: f32, k_more: &str) -> Rect {
+        let k_more = k_more.to_string();
         let mut more_rect = Rect::NOTHING;
         // Settings > Customize the interface hides buttons; "···" (all actions) always stays.
         let g = &crate::ui::customize::MSG_BAR;
@@ -283,11 +298,7 @@ impl App {
             // Border: drawn last so the hover fills don't cover it.
             ui.painter().rect_stroke(bar.shrink(0.5), half, Stroke::new(1.0_f32, c.pill_border), StrokeKind::Inside);
         });
-        // The "···" menu (shared menu toolkit): drawn every frame while open, anchored at the button.
-        if [k_more.clone(), super::ctx_menu::remind_key(&k_more), super::ctx_menu::react_key(&k_more)].iter().any(|x| menu::menu_is_open(&ctx, x)) {
-            let items = self.message_entries(&ctx, id, m);
-            if let Some(a) = self.message_menu_show(&ctx, t, id, m, &k_more, more_rect, menu::Side::Below, menu::Align::Right, true, items, true) { self.message_do(&ctx, id, m, &a, None); }
-        }
+        more_rect
     }
 
     /// Entries shared by the "···" menu and the right-click menu (ui/msg_actions.rs).

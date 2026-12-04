@@ -124,6 +124,12 @@ $Scenes = [ordered]@{
     'night_chat_system'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8' }
     'night_chat_system_hover' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8'; WEBOX_SHOT_POINTER = '900,420' }
     'discord_system'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's8' }
+    # The floating hover toolbar (recent reactions, add reaction, reply, forward, more; Edit on my own) on someone else's
+    # message and on mine, whose header shows my name.
+    'night_chat_bar_other'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_HOVER_MSG = '9' }
+    'night_chat_bar_own'      = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_HOVER_MSG = '7' }
+    'discord_bar_other'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_HOVER_MSG = '9' }
+    'discord_bar_own'         = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_HOVER_MSG = '7' }
     # WebCord's call inside the conversation (made-up call, nothing is called): a 1:1 audio call, a group call of three, a video
     # call, and the voice panel over the self panel while another conversation is open.
     'night_chat_call'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2' }

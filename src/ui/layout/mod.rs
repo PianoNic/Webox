@@ -105,6 +105,9 @@ const SPECS: [Spec; 13] = [
             // System rows (calls, joins, renames ...): Webex's centred info rows, or chat-app lines with an icon in the avatar
             // column and the people's names in bold (ui/messages/sysrow.rs).
             ("system", &["centred", "line"]),
+            // The hover toolbar of a message: Webex's bar, or the chat-app floating bar with the recent reactions
+            // (ui/messages/hover_bar.rs).
+            ("toolbar", &["bar", "float"]),
             // The message search: the header's search field with its result menu and the results in the list column (`menu`),
             // or a search box at the right end of the chat header with a suggestion popover and the results in a panel at the
             // right of the conversation (`side`, ui/chat_search.rs).
