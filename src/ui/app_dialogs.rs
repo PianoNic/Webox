@@ -28,6 +28,7 @@ enum DevPage { #[default] List, Search, Code, Failed }
 
 impl App {
     pub(crate) fn appwide_dialogs(&mut self, ctx: &egui::Context, t: &Th, now: f64) {
+        self.hosted_tick(ctx, t, now); // a video link a plugin supplies (ui/messages/video/hosted.rs), under the dialogs
         self.edit_profile_dialog(ctx, t);
         self.health_dialog(ctx, t);
         self.feedback_dialog(ctx, t);
@@ -37,6 +38,7 @@ impl App {
         self.sessions_dialog(ctx, t);
         self.hide_from_dialog(ctx, t);
         self.plugin_confirm_dialog(ctx, t);
+        self.plugin_tasks(ctx, t); // ui/plugin_tasks.rs
         self.plugin_dialog(ctx, t);
     }
 
@@ -91,7 +93,13 @@ impl App {
         let Some((id, title, text, ok, cancel)) = self.plugins.confirm_shown() else { return };
         let k = format!("plugin-confirm-{id}");
         if !menu::menu_is_open(ctx, &k) { menu::menu_open(ctx, &k); }
-        if let Some(b) = menu::webex_dialog(ctx, t, &k, &title, &text, None, &[Button::secondary("no", &cancel), Button::primary("yes", &ok)]) {
+        let (options, mut picked) = self.plugins.confirm_options(id);
+        let mut body = |ui: &mut egui::Ui| {
+            let w = ui.available_width();
+            if menu::dropdown(ui, &mut self.icons, t, &k, &mut picked, &options, w).changed() { self.plugins.confirm_pick(id, picked); }
+        };
+        let content: Option<&mut dyn FnMut(&mut egui::Ui)> = if options.is_empty() { None } else { Some(&mut body) };
+        if let Some(b) = menu::webex_dialog(ctx, t, &k, &title, &text, content, &[Button::secondary("no", &cancel), Button::primary("yes", &ok)]) {
             self.plugins.confirm_answer(id, b == "yes");
             menu::menu_close(ctx, &k);
         }

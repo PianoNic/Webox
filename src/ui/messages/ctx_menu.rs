@@ -135,10 +135,17 @@ pub(crate) fn plugin_entries(plugin: &[PluginItem]) -> Vec<menu::Entry> {
     v
 }
 
+/// The link the right-click menu `k` of `m` was opened on (none for the "···" menu).
+fn menu_link(ctx: &egui::Context, m: &Message, k: &str) -> Option<String> {
+    if k != ctx_key(&m.id) { return None; }
+    match ctx.data(|d| d.get_temp::<Hit>(Id::new(("msg-ctx-target", &m.id))))? { Hit::Text { link } => link, Hit::Link(u) => Some(u), _ => None }
+}
+
 impl App {
     /// The menu `k` of message `m` (in space `id`) was just opened: asks the plugins for their entries, once per opening.
     pub(super) fn message_menu_opened(&mut self, ctx: &egui::Context, id: &str, m: &Message, k: &str) {
-        let payload = json!({ "space": id, "id": m.id, "deleted": m.deleted != 0, "edited": m.edited || !m.history.is_empty() || m.edit_tag, "mine": m.mine });
+        let mut payload = json!({ "space": id, "id": m.id, "deleted": m.deleted != 0, "edited": m.edited || !m.history.is_empty() || m.edit_tag, "mine": m.mine });
+        if let Some(u) = menu_link(ctx, m, k) { payload["link"] = u.into(); }
         let items = self.plugins.message_menu(&payload);
         ctx.data_mut(|d| d.insert_temp(plug_id(k), items));
     }
@@ -161,7 +168,7 @@ impl App {
                 "react" => { menu::menu_open(ctx, k); menu::menu_close(ctx, &kr); menu::menu_open(ctx, &kx); }
                 "remind" => { menu::menu_open(ctx, k); menu::menu_close(ctx, &kx); menu::menu_open(ctx, &kr); }
                 p if p.starts_with("plug:") => {
-                    if let Some(it) = p["plug:".len()..].parse::<usize>().ok().and_then(|i| plug.get(i)) { self.plugins.message_menu_action(&it.plugin, id, &m.id, &it.id); }
+                    if let Some(it) = p["plug:".len()..].parse::<usize>().ok().and_then(|i| plug.get(i)) { let u = menu_link(ctx, m, k); self.plugins.message_menu_action(&it.plugin, id, &m.id, &it.id, u.as_deref()); }
                 }
                 _ => out = Some(a),
             }

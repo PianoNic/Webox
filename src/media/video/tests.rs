@@ -195,3 +195,55 @@ fn playlists_are_not_played() {
     assert!(e.contains("not a known video container"), "{e}");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+/// A picture file and a sound file as one video: both tracks in time order, and a seek moves both.
+#[test]
+fn a_picture_and_its_sound_in_two_files_play_as_one() {
+    struct Fake { video: bool, at: f64 }
+    impl Source for Fake {
+        fn read(&mut self) -> Result<Option<Packet>, String> {
+            if self.at >= 1.0 { return Ok(None); }
+            let pts = self.at;
+            self.at += if self.video { 0.1 } else { 0.04 };
+            Ok(Some(if self.video { Packet::Video(Frame { pts, w: 1, h: 1, rgba: vec![0; 4] }) } else { Packet::Audio { pts, rate: 100, ch: 1, data: vec![0.0; 4] } }))
+        }
+        fn seek(&mut self, secs: f64) -> Result<(), String> { self.at = secs; Ok(()) }
+    }
+    let mut p = Pair { v: Box::new(Fake { video: true, at: 0.0 }), a: Box::new(Fake { video: false, at: 0.0 }), vnext: None, anext: None, v_end: false, a_end: false };
+    let run = |p: &mut Pair| { let mut v = vec![]; while let Some(x) = p.read().unwrap() { v.push((matches!(x, Packet::Video(_)), pts_of(&x))); } v };
+    let all = run(&mut p);
+    assert!(all.windows(2).all(|w| w[0].1 <= w[1].1 + 1e-9), "{all:?}");
+    assert!(all.iter().filter(|x| x.0).count() >= 10 && all.iter().filter(|x| !x.0).count() >= 25);
+    p.seek(0.5).unwrap();
+    assert!(run(&mut p).iter().all(|x| x.1 >= 0.5 - 1e-9));
+    // A sound file that holds pictures too is refused (where this machine has an encoder).
+    let Some(path) = synthetic() else { return };
+    assert!(open_tracks(&path, Some(&path)).err().unwrap().contains("sound only"));
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+/// By hand: `WEBOX_TEST_VIDEO` (and `WEBOX_TEST_SOUND`, its sound track) name local files; prints what comes before and after seeks.
+#[test]
+#[ignore]
+fn local_files_play_and_seek() {
+    let Ok(v) = std::env::var("WEBOX_TEST_VIDEO") else { return };
+    let a = std::env::var("WEBOX_TEST_SOUND").ok();
+    let (mut s, info) = open_tracks(Path::new(&v), a.as_deref().map(Path::new)).unwrap();
+    eprintln!("{info:?}");
+    let first = |s: &mut Box<dyn Source>| {
+        let (mut fv, mut fa) = (None, None);
+        for _ in 0..4000 {
+            match s.read().unwrap() { Some(Packet::Video(f)) => { fv.get_or_insert(f.pts); } Some(Packet::Audio { pts, .. }) => { fa.get_or_insert(pts); } None => break }
+            if fv.is_some() && fa.is_some() { break; }
+        }
+        (fv, fa)
+    };
+    eprintln!("start: {:?}", first(&mut s));
+    for to in [0.0, 60.0, 5.0] {
+        s.seek(to).unwrap();
+        let (fv, fa) = first(&mut s);
+        eprintln!("seek {to}: picture {fv:?} sound {fa:?}");
+        // before the target is fine (the player drops what lies before it), after it is not
+        assert!(fv.unwrap() <= to + 0.1 && fa.unwrap() <= to + 0.1);
+    }
+}

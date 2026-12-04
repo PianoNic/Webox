@@ -199,6 +199,15 @@ fn ui_confirm_waits_for_the_answer_and_never_blocks_the_ui_thread() {
     assert_eq!((title.as_str(), ok.as_str(), cancel.as_str()), ("Reader", "OK", &*crate::trq!("Cancel")));
     p.confirm_answer(id, false);
     assert_eq!(t.join().unwrap(), json!({ "ok": false }));
+    // With options: the picked one comes back, only when confirmed.
+    for yes in [true, false] {
+        let t = ask(json!({ "text": "Quality?", "options": ["1080p", "720p"] }));
+        let id = shown(&p).0;
+        assert_eq!(p.confirm_options(id), (vec!["1080p".to_string(), "720p".to_string()], 0));
+        p.confirm_pick(id, 1);
+        p.confirm_answer(id, yes);
+        assert_eq!(t.join().unwrap(), if yes { json!({ "ok": true, "option": 1 }) } else { json!({ "ok": false }) });
+    }
     // Nobody answers: no after the timeout, and the dialog goes.
     assert_eq!(ask(json!({ "text": "x", "timeout": 1 })).join().unwrap(), json!({ "ok": false, "timeout": true }));
     assert!(p.confirm_shown().is_none());

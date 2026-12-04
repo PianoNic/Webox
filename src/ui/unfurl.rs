@@ -229,6 +229,27 @@ fn get(url: &str, accept: &str) -> Option<(String, ureq::Response)> {
     None
 }
 
+/// An https address of a public host name: what a plugin may name for Webox to fetch.
+pub(crate) fn https_address(u: &str) -> Option<url::Url> { checked(u).filter(|p| p.scheme() == "https") }
+
+/// GET of an https file that the caller streams: checked like a preview (every redirect, public addresses only, no proxy, no
+/// cookies or token), but https throughout and without an overall time limit (a read that stalls for 30 s fails).
+pub(crate) fn https_get(url: &str) -> Result<ureq::Response, String> {
+    let refused = || crate::trq!("this address is not allowed").into_owned();
+    let agent = ureq::AgentBuilder::new().tls_config(crate::cloud::tls::config()).timeout_connect(std::time::Duration::from_secs(10))
+        .timeout_read(std::time::Duration::from_secs(30)).redirects(0).resolver(public_addrs).user_agent("Webox").build();
+    let mut at = https_address(url).ok_or_else(refused)?;
+    for _ in 0..=MAX_REDIRECTS {
+        let r = agent.get(at.as_str()).call().map_err(|e| match e {
+            ureq::Error::Status(c, _) => crate::trq!("the server answered %1", c),
+            ureq::Error::Transport(_) => crate::trq!("the server can't be reached").into_owned(),
+        })?;
+        if !(300..400).contains(&r.status()) { return Ok(r); }
+        at = r.header("Location").and_then(|l| at.join(l).ok()).and_then(|u| https_address(u.as_str())).ok_or_else(refused)?;
+    }
+    Err(refused())
+}
+
 /// The page behind `url` (following redirects, html only, at most MAX_PAGE): (final URL, html).
 fn fetch_page(url: &str) -> Option<(String, String)> {
     let (fin, r) = get(url, "text/html,application/xhtml+xml")?;
@@ -349,6 +370,17 @@ mod tests {
         for loc in ["http://169.254.169.254/", "http://localhost:8080/", "//10.0.0.1/x", "file:///etc/passwd", "https://u@example.com/"] {
             assert!(at.join(loc).ok().and_then(|u| checked(u.as_str())).is_none(), "{loc}");
         }
+    }
+
+    /// What a plugin names is fetched over https only, from public host names, and a redirect can't leave that.
+    #[test]
+    fn plugin_addresses_are_https_to_public_hosts() {
+        assert!(https_address("https://media.example.com/a?b=c").is_some());
+        for no in ["http://media.example.com/a", "https://127.0.0.1/", "https://localhost/", "https://u:p@example.com/", "ftp://example.com/"] {
+            assert!(https_address(no).is_none() && https_get(no).is_err(), "{no}");
+        }
+        let at = https_address("https://media.example.com/a").unwrap();
+        for loc in ["http://media.example.com/b", "//10.0.0.1/x", "https://nas.local/"] { assert!(at.join(loc).ok().and_then(|u| https_address(u.as_str())).is_none(), "{loc}"); }
     }
 
     const DESC: &str = "A small made-up tool that copies files between two example machines over the network";

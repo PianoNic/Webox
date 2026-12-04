@@ -62,19 +62,40 @@ impl App {
         if ghost(self, ui, fs_r, if viewer { "fullscreen-exit-regular" } else { "fullscreen-regular" }, &fs_tip, "fs").clicked() {
             ACTIVE.with(|s| if let Some(x) = s.borrow_mut().as_mut() { x.viewer = !viewer; });
         }
-        let att = Attachment { key: key.clone(), name: name.clone(), ..Default::default() };
-        let shown = shown_file(&att);
-        if ghost(self, ui, dl_r, if shown.is_some() { "open-in-folder-regular" } else { "download-regular" }, if shown.is_some() { crate::ui::widgets::tr("Show in folder") } else { crate::ui::widgets::tr("Download") }, "dl").clicked() {
-            match shown { Some(f) => fs_::show_in_folder(&f), None => { let now = ui.input(|i| i.time); self.video_download(&ctx, &att, now); } }
+        // A plugin's video (hosted.rs): its buttons and the quality instead of "Download"; what is pressed goes back to it.
+        let ext = ACTIVE.with(|s| s.borrow().as_ref().and_then(|x| x.ext.as_ref().map(|e| (e.quality.clone(), e.buttons.clone()))));
+        let mut left = dl_r.left();
+        if let Some((quality, buttons)) = ext {
+            let mut clicked = None;
+            let mut x = fs_r.left();
+            for b in &buttons {
+                x -= GHOST_S;
+                let r = cell(x);
+                if ghost(self, ui, r, crate::assets::icons::static_name(&b.icon).unwrap_or("more-regular"), &b.label, &b.id).clicked() { clicked = Some((format!("plug:{}", b.id), r)); }
+            }
+            let g = p.layout_no_wrap(quality, FontId::proportional(SECOND), fg);
+            let qr = Rect::from_min_max(pos2(x - g.size().x - 12.0, cy - GHOST_S / 2.0), pos2(x - 2.0, cy + GHOST_S / 2.0));
+            let rs = ui.interact(qr, Id::new(("video-bar", "quality", viewer)), Sense::click());
+            if rs.hovered() { p.rect_filled(qr, 6.0, wa(Color32::WHITE, 0.15 * alpha)); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+            p.galley(pos2(qr.center().x - g.size().x / 2.0, cy - g.size().y / 2.0), g, fg);
+            if rs.on_hover_text(crate::trq!("Quality")).clicked() { clicked = Some(("quality".to_string(), qr)); }
+            left = qr.left();
+            if clicked.is_some() { ACTIVE.with(|s| if let Some(e) = s.borrow_mut().as_mut().and_then(|x| x.ext.as_mut()) { e.clicked = clicked; }); }
+        } else {
+            let att = Attachment { key: key.clone(), name: name.clone(), ..Default::default() };
+            let shown = shown_file(&att);
+            if ghost(self, ui, dl_r, if shown.is_some() { "open-in-folder-regular" } else { "download-regular" }, if shown.is_some() { crate::ui::widgets::tr("Show in folder") } else { crate::ui::widgets::tr("Download") }, "dl").clicked() {
+                match shown { Some(f) => fs_::show_in_folder(&f), None => { let now = ui.input(|i| i.time); self.video_download(&ctx, &att, now); } }
+            }
         }
         // time label and seek slider
         let shown_pos = scrub.unwrap_or(pos);
         let tg = p.layout_no_wrap(format::position_text(shown_pos, dur), FontId::proportional(SECOND), fg);
-        let room = dl_r.left() - 6.0 - (play_r.right() + 6.0);
+        let room = left - 6.0 - (play_r.right() + 6.0);
         let with_time = room - tg.size().x - 12.0 >= 60.0;
-        let time_x = dl_r.left() - 6.0 - tg.size().x;
+        let time_x = left - 6.0 - tg.size().x;
         if with_time { p.galley(pos2(time_x, cy - tg.size().y / 2.0), tg, fg); }
-        let sl = Rect::from_min_max(pos2(play_r.right() + 6.0, cy - 8.0), pos2(if with_time { time_x - 12.0 } else { dl_r.left() - 6.0 }, cy + 8.0));
+        let sl = Rect::from_min_max(pos2(play_r.right() + 6.0, cy - 8.0), pos2(if with_time { time_x - 12.0 } else { left - 6.0 }, cy + 8.0));
         if let Some(to) = slider(ui, t, sl, if dur > 0.0 { (shown_pos / dur) as f32 } else { 0.0 }, alpha, Id::new(("video-seek", viewer))) {
             let target = to as f64 * dur;
             ACTIVE.with(|s| if let Some(x) = s.borrow_mut().as_mut() { match to_release(ui) { true => { x.player.seek(target); x.scrub = None; } false => x.scrub = Some(target) } });
