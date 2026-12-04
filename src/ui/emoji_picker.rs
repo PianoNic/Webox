@@ -289,7 +289,10 @@ impl App {
                 if on { p.rect_filled(Rect::from_min_size(tr.min, Vec2::new(tw, 4.0)), 0.0, t.at(tok!("wx-emojiPickerCategory-border-top:checked"))); }
                 else if enabled && resp.hovered() { p.rect_filled(Rect::from_min_size(tr.min, Vec2::new(tw, 4.0)), 0.0, t.at(tok!("wx-emojiPickerCategory-border-top:hovered"))); }
                 self.icons.paint(ui, TAB_ICONS[tab], Rect::from_center_size(tr.center() + Vec2::new(0.0, 2.0), Vec2::splat(20.0)), if enabled || !q.is_empty() && tab != 0 { t.at(tok!("wx-emojiPickerCategory-icon")) } else { t.at(tok!("wx-emojiPickerCategory-icon:disabled")) });
-                if enabled { if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); } if resp.on_hover_text(crate::ui::widgets::tr(TITLES[tab])).clicked() { st.jump = target; } }
+                if enabled {
+                    if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
+                    if resp.on_hover_text(crate::ui::widgets::tr(TITLES[tab])).clicked() { st.jump = target; }
+                }
             }
 
             // Skin-tone chooser under the search field.

@@ -272,8 +272,7 @@ mod tests {
     fn keys_zoom_and_fit() {
         let ctx = egui::Context::default();
         let key = |k| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
-        let mut input = egui::RawInput::default();
-        input.events = vec![key(egui::Key::Equals), key(egui::Key::Plus), key(egui::Key::Minus), key(egui::Key::Num0)];
+        let input = egui::RawInput { events: vec![key(egui::Key::Equals), key(egui::Key::Plus), key(egui::Key::Minus), key(egui::Key::Num0)], ..Default::default() };
         ctx.begin_pass(input);
         assert_eq!(take_keys(&ctx, false), [KeyAct::In, KeyAct::In, KeyAct::Out, KeyAct::Fit]);
         assert!(take_keys(&ctx, false).is_empty(), "taken: the text size shortcut doesn't see them");

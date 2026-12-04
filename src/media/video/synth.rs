@@ -72,7 +72,7 @@ pub fn write(path: &Path, spec: Spec, paint: &dyn Fn(u32, &mut [u8])) -> Result<
             let mut rgba = vec![0u8; (width * height * 4) as usize];
             for i in 0..frames {
                 paint(i, &mut rgba);
-                let px: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect(); // RGB32 = B G R X
+                let px: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], 255]).collect(); // RGB32 = B G R X
                 w.WriteSample(vs, &sample(&px, i as i64 * fd, fd)?).map_err(e)?;
                 let n = rate / fps;
                 let pcm: Vec<u8> = (0..n).flat_map(|k| {

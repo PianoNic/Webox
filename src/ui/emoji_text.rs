@@ -6,6 +6,7 @@
 //!   2. when the set doesn't have it (newer emoji): the system emoji font - Segoe UI Emoji on Windows, text-style (egui can't
 //!      draw colour fonts) - or
 //!   3. nothing (hidden) when neither has it - never a box, never somebody else's glyph.
+//!
 //! Text outside emoji clusters loses its invisible format characters (variation selectors, ZWJ/ZWNJ/ZWSP, bidi marks, word
 //! joiner, BOM, tags, ...: Unicode Default_Ignorable_Code_Point), which Qt's text engine never draws; egui's fonts lack them and
 //! would show a box (e.g. a stray U+FE0F after ":D"). A lone skin-tone modifier is an emoji of its own (Twemoji has them).

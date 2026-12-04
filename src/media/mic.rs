@@ -173,7 +173,7 @@ mod tests {
     fn stage_delay(mut p: AudioProcessing, x: &[f32]) -> (usize, f32) {
         let mut y = vec![];
         let mut out = [0f32; NN_FRAME];
-        for f in x.chunks_exact(NN_FRAME) { p.process_capture_f32(&[f], &mut [&mut out]).unwrap(); y.extend_from_slice(&out); }
+        for f in x.as_chunks::<NN_FRAME>().0.iter() { p.process_capture_f32(&[f], &mut [&mut out]).unwrap(); y.extend_from_slice(&out); }
         y.resize(x.len() + 48_000, 0.0);
         crate::media::denoise::tests::exact_lag(x, &y)
     }
@@ -202,7 +202,7 @@ mod tests {
         let (mut aec, mut agc) = (echo_canceller(), gain_control());
         let (mut t_aec, mut t_agc) = (vec![], vec![]);
         let mut out = [0f32; NN_FRAME];
-        for (f, m) in far.chunks_exact(NN_FRAME).zip(mic.chunks_exact(NN_FRAME)) {
+        for (f, m) in far.as_chunks::<NN_FRAME>().0.iter().zip(mic.as_chunks::<NN_FRAME>().0.iter()) {
             let t = Instant::now();
             aec.process_render_f32(&[f], &mut [&mut out]).unwrap();
             aec.process_capture_f32(&[m], &mut [&mut out]).unwrap();

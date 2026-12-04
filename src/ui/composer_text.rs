@@ -179,7 +179,7 @@ fn line_span(text: &str, a: usize, b: usize) -> (usize, usize) {
 
 fn strip_prefix_of_line(line: &str) -> (&str, &str) {
     let t = line.trim_start();
-    for p in ["### ", "## ", "# ", "> ", "* ", "- "] { if t.starts_with(p) { return (&line[..line.len() - t.len()], &t[p.len()..]); } }
+    for p in ["### ", "## ", "# ", "> ", "* ", "- "] { if let Some(rest) = t.strip_prefix(p) { return (&line[..line.len() - t.len()], rest); } }
     let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
     if digits > 0 && t[digits..].starts_with(". ") { return (&line[..line.len() - t.len()], &t[digits + 2..]); }
     (&line[..line.len() - t.len()], t)
@@ -197,8 +197,7 @@ fn line_prefix(text: &str, a: usize, b: usize, kind: &str) -> Edit {
     let mut out_lines = Vec::new();
     for (i, l) in lines.iter().enumerate() {
         let (ind, body) = strip_prefix_of_line(l);
-        let body_clean = if has(l) || kind.starts_with('#') { body } else { l.trim_start() };
-        let body = if kind.starts_with('#') || has(l) { body_clean } else { body_clean };
+        let body = if has(l) || kind.starts_with('#') { body } else { l.trim_start() };
         if all_have { out_lines.push(format!("{ind}{body}")); }
         else if kind == "num" { out_lines.push(format!("{ind}{}. {body}", i + 1)); }
         else { out_lines.push(format!("{ind}{kind}{body}")); }
@@ -302,7 +301,7 @@ mod tests {
         let m = Mention { id: "p1".into(), name: "Mara Lind".into(), all: false };
         let (t, c) = insert_mention("hallo @To", 6, 9, &m);
         assert_eq!(t, "hallo @Mara Lind "); assert_eq!(c, 17);
-        let html = to_content_html("hallo @Mara Lind <b>\nok", &[m.clone()]);
+        let html = to_content_html("hallo @Mara Lind <b>\nok", std::slice::from_ref(&m));
         assert_eq!(html, "hallo <spark-mention data-object-type=\"person\" data-object-id=\"p1\">Mara Lind</spark-mention> &lt;b&gt;<br>ok");
         assert!(live_mentions("nichts", &[m]).is_empty());
         let all = Mention { id: String::new(), name: "all".into(), all: true };
@@ -312,12 +311,12 @@ mod tests {
     #[test]
     fn the_compact_popup_shows_everyone_and_sends_webex_s_all_mention() {
         let all = Mention { id: String::new(), name: "all".into(), all: true };
-        assert_eq!((all.label(), sendable("@all hi".into(), &[all.clone()])), ("@all".into(), "@all hi".into()));
+        assert_eq!((all.label(), sendable("@all hi".into(), std::slice::from_ref(&all))), ("@all".into(), "@all hi".into()));
         crate::ui::look::set(crate::ui::look::Look { mentions_compact: true, ..Default::default() });
         let (t, _) = insert_mention("hi @ev", 3, 6, &all);
         assert_eq!(t, "hi @everyone ");
-        assert_eq!(live_mentions(&t, &[all.clone()]).len(), 1);
-        let sent = sendable(t.clone(), &[all.clone()]);
+        assert_eq!(live_mentions(&t, std::slice::from_ref(&all)).len(), 1);
+        let sent = sendable(t.clone(), std::slice::from_ref(&all));
         assert_eq!(sent, "hi @all ");
         // The same groupMention as Webex's @all, with the same text inside.
         let r = crate::richtext::render(&sent, false, &[crate::richtext::MentionRef { id: String::new(), name: all.name.clone(), all: true }]);

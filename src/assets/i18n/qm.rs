@@ -69,12 +69,12 @@ pub fn parse_qm(d: &[u8]) -> Result<Qm, String> {
                     cur.translations.push(None);
                 } else {
                     let b = m.get(p..p + len as usize).ok_or("truncated translation")?;
-                    let u: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                    let u: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
                     cur.translations.push(Some(String::from_utf16_lossy(&u)));
                     p += len as usize;
                 }
             }
-            6 | 7 | 8 => {
+            6..=8 => {
                 let b = m.get(p..p + len as usize).ok_or("truncated string")?;
                 let s = String::from_utf8_lossy(b).into_owned();
                 match tag {

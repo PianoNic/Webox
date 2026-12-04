@@ -53,7 +53,7 @@ pub fn decode_wav(b: &[u8]) -> Result<Pcm, String> {
     }
     let ((tag, ch, rate, bits), data) = (fmt.ok_or("no fmt chunk")?, data.ok_or("no data chunk")?);
     if tag != 1 || bits != 16 || ch == 0 { return Err(format!("unsupported WAV (format {tag}, {bits} bit)")); }
-    Ok(Pcm { rate, channels: ch, data: data.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect() })
+    Ok(Pcm { rate, channels: ch, data: data.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]])).collect() })
 }
 
 /// 48 kHz mono, which is what the audio engine plays.
@@ -97,7 +97,7 @@ pub fn decode_any(bytes: Vec<u8>, ext: Option<&str>) -> Result<Pcm, String> {
             Ok(buf) => {
                 let spec = *buf.spec();
                 rate = spec.rate; ch = spec.channels.count();
-                if sb.as_ref().map_or(true, |s| s.capacity() < buf.capacity() * ch) { sb = Some(SampleBuffer::<i16>::new(buf.capacity() as u64, spec)); }
+                if sb.as_ref().is_none_or(|s| s.capacity() < buf.capacity() * ch) { sb = Some(SampleBuffer::<i16>::new(buf.capacity() as u64, spec)); }
                 if let Some(s) = sb.as_mut() { s.copy_interleaved_ref(buf); data.extend_from_slice(s.samples()); }
             }
             Err(Error::DecodeError(_)) => continue,

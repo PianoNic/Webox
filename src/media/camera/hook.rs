@@ -97,7 +97,7 @@ impl Chain {
     fn remove(&self, owner: &str, ctx: Option<usize>) {
         let gone: Vec<Arc<Filter>> = {
             let mut l = lock(&self.list);
-            let (gone, keep) = l.drain(..).partition(|f| f.owner == owner && ctx.map_or(true, |c| c == f.ctx));
+            let (gone, keep) = l.drain(..).partition(|f| f.owner == owner && ctx.is_none_or(|c| c == f.ctx));
             *l = keep;
             self.active.store(l.len(), Ordering::SeqCst);
             gone
@@ -166,7 +166,7 @@ impl Filter {
 
 fn black(w: usize, h: usize) -> Vec<u8> {
     let mut v = vec![0u8; w * h * 4];
-    for p in v.chunks_exact_mut(4) { p[3] = 255; }
+    for p in v.as_chunks_mut::<4>().0 { p[3] = 255; }
     v
 }
 
@@ -180,13 +180,13 @@ pub fn to_rgba(raw: Raw) -> Vec<u8> {
         let row = &d[y * s..];
         match raw.pix {
             Pix::Rgba => o.copy_from_slice(&row[..w * 4]),
-            Pix::Bgra => for (o, p) in o.chunks_exact_mut(4).zip(row.chunks_exact(4)) { o[0] = p[2]; o[1] = p[1]; o[2] = p[0]; },
-            Pix::Rgb24 => for (o, p) in o.chunks_exact_mut(4).zip(row.chunks_exact(3)) { o[..3].copy_from_slice(p); },
+            Pix::Bgra => for (o, p) in o.as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks::<4>().0.iter()) { o[0] = p[2]; o[1] = p[1]; o[2] = p[0]; },
+            Pix::Rgb24 => for (o, p) in o.as_chunks_mut::<4>().0.iter_mut().zip(row.as_chunks::<3>().0.iter()) { o[..3].copy_from_slice(p); },
             // two pixels share one chroma pair: its terms are worked out once
-            Pix::Yuyv => for (o, p) in o.chunks_exact_mut(8).zip(row.chunks_exact(4)) { yuv2(o, p[0], p[2], p[1], p[3]); },
+            Pix::Yuyv => for (o, p) in o.as_chunks_mut::<8>().0.iter_mut().zip(row.as_chunks::<4>().0.iter()) { yuv2(o, p[0], p[2], p[1], p[3]); },
             Pix::Nv12 => {
                 let c = &d[raw.uv_off + (y / 2) * s..];
-                for ((o, l), uv) in o.chunks_exact_mut(8).zip(row.chunks_exact(2)).zip(c.chunks_exact(2)) { yuv2(o, l[0], l[1], uv[0], uv[1]); }
+                for ((o, l), uv) in o.as_chunks_mut::<8>().0.iter_mut().zip(row.as_chunks::<2>().0.iter()).zip(c.as_chunks::<2>().0.iter()) { yuv2(o, l[0], l[1], uv[0], uv[1]); }
                 if w % 2 == 1 { let k = w - 1; o[k * 4..k * 4 + 3].copy_from_slice(&super::yuv(row[k], c[k & !1], c[(k & !1) + 1])); }
             }
             Pix::Mjpg => {}
@@ -212,7 +212,7 @@ fn yuv2(o: &mut [u8], y0: u8, y1: u8, u: u8, v: u8) {
     let (d, e) = (u as i32 - 128, v as i32 - 128);
     let (r, g, b) = (409 * e + 128, -100 * d - 208 * e + 128, 516 * d + 128);
     let cl = |x: i32| (x >> 8).clamp(0, 255) as u8;
-    for (o, y) in o.chunks_exact_mut(4).zip([y0, y1]) {
+    for (o, y) in o.as_chunks_mut::<4>().0.iter_mut().zip([y0, y1]) {
         let c = (y as i32 - 16).max(0) * 298;
         o[0] = cl(c + r); o[1] = cl(c + g); o[2] = cl(c + b);
     }
@@ -344,7 +344,9 @@ pub fn open_source(path: &Path, max_h: u32) -> Result<Box<dyn Source>, Fail> {
 
 // --- media.open / media.read / media.close --------------------------------------------------------------------------------
 
-static CLIPS: Mutex<Vec<(u64, String, Arc<Mutex<Clip>>)>> = Mutex::new(Vec::new());
+/// (handle, path, the open clip)
+type OpenClip = (u64, String, Arc<Mutex<Clip>>);
+static CLIPS: Mutex<Vec<OpenClip>> = Mutex::new(Vec::new());
 static NEXT_CLIP: AtomicU64 = AtomicU64::new(1);
 /// Clips one plugin may hold open.
 const CLIPS_MAX: usize = 4;
@@ -370,7 +372,7 @@ pub fn media_read(owner: &str, id: u64, dst: &mut [u8], w: usize, h: usize, stri
     Ok(c.pts)
 }
 
-pub fn media_close(owner: &str, id: Option<u64>) { lock(&CLIPS).retain(|c| !(c.1 == owner && id.map_or(true, |i| i == c.0))); }
+pub fn media_close(owner: &str, id: Option<u64>) { lock(&CLIPS).retain(|c| !(c.1 == owner && id.is_none_or(|i| i == c.0))); }
 
 /// Everything a plugin set up here goes when it stops or unloads: its filter (waiting for a running call), its source, its clips.
 pub fn release(owner: &str) {
@@ -392,7 +394,7 @@ mod tests {
     extern "C" fn invert(_: *mut c_void, f: *mut VideoFrame) -> i32 {
         let f = unsafe { &mut *f };
         let d = unsafe { std::slice::from_raw_parts_mut(f.data, (f.stride * f.height) as usize) };
-        for p in d.chunks_exact_mut(4) { for c in &mut p[..3] { *c = 255 - *c; } }
+        for p in d.as_chunks_mut::<4>().0.iter_mut() { for c in &mut p[..3] { *c = 255 - *c; } }
         CALLS.fetch_add(1, Ordering::SeqCst);
         1
     }
@@ -401,7 +403,7 @@ mod tests {
         let n = unsafe { &*(ctx as *const AtomicU32) }.fetch_add(1, Ordering::SeqCst);
         let f = unsafe { &mut *f };
         let d = unsafe { std::slice::from_raw_parts_mut(f.data, (f.stride * f.height) as usize) };
-        for p in d.chunks_exact_mut(4) { p[0] = 200; }
+        for p in d.as_chunks_mut::<4>().0.iter_mut() { p[0] = 200; }
         if n > 0 { std::thread::sleep(Duration::from_millis(1500)); }
         1
     }
@@ -490,7 +492,7 @@ mod tests {
         let a = to_rgba(Raw { pix: Pix::Nv12, w, h, stride: 4, uv_off: 8, data: nv });
         let b = to_rgba(Raw { pix: Pix::Yuyv, w, h, stride: 8, uv_off: 0, data: [126u8, 128].repeat(8) });
         assert_eq!(a, b);
-        assert!(a.chunks_exact(4).all(|p| p == [128, 128, 128, 255]), "{:?}", &a[..4]);
+        assert!(a.as_chunks::<4>().0.iter().all(|p| *p == [128, 128, 128, 255]), "{:?}", &a[..4]);
         // a frame big enough to be converted in bands: every pixel as the reference conversion has it
         let (w, h) = (642usize, 362usize);
         let data: Vec<u8> = (0..w * h * 3 / 2).map(|i| (i * 7919 % 251) as u8).collect();
@@ -515,7 +517,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("bg.png");
         image::RgbaImage::from_pixel(64, 36, image::Rgba([0, 200, 0, 255])).save(&p).unwrap();
-        let mut s = open_source(&p, 360).ok().expect("opens");
+        let mut s = open_source(&p, 360).expect("opens");
         let m = s.mode();
         assert_eq!((m.w, m.h, m.pix), (640, 360, Pix::Rgba));
         let f = s.next().unwrap().unwrap();

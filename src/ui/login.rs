@@ -35,7 +35,7 @@ impl App {
         let ctl = |ui: &mut egui::Ui, id: &str, rect: Rect, hover: Color32, glyph: &dyn Fn(&egui::Painter, Rect)| {
             let resp = ui.interact(rect, egui::Id::new(id), Sense::click());
             if resp.hovered() { ui.painter().rect_filled(rect, 0.0, hover); }
-            glyph(&ui.painter(), rect);
+            glyph(ui.painter(), rect);
             resp.clicked()
         };
         let cr = Rect::from_min_size(pos2(full.right() - 46.0, full.top()), Vec2::new(46.0, 32.0));

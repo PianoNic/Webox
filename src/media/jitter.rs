@@ -92,12 +92,13 @@ impl Jitter {
         let transit = at.saturating_duration_since(t0).as_secs_f64() * 1000.0 - e as f64 * SLOT_MS;
         if let Some(p) = self.transit.replace(transit) { self.jitter += ((transit - p).abs() - self.jitter) / 16.0; }
         let n = *self.next.get_or_insert(e);
-        if e < n && !self.started { self.next = Some(e); }
-        // concealing with nothing buffered, and the packet's timestamp is further on than its number says: the sender
-        // was silent (DTX: it skipped packets, not numbers), this one starts a new talkspurt here instead of counting as
-        // late. A merely late packet (timestamp one slot per number) stays late.
-        else if e < n && self.lost_row > 0 && self.pkts.is_empty()
-            && self.played.is_some_and(|(p, t)| e > p && ts.wrapping_sub(t) > SLOT_TS.wrapping_mul((e - p) as u32)) { self.next = Some(e); }
+        // An earlier packet before playback starts moves the start back. So does one while concealing with nothing
+        // buffered whose timestamp is further on than its number says: the sender was silent (DTX: it skipped packets,
+        // not numbers), this one starts a new talkspurt here instead of counting as late. A merely late packet (timestamp
+        // one slot per number) stays late.
+        let talkspurt = || self.lost_row > 0 && self.pkts.is_empty()
+            && self.played.is_some_and(|(p, t)| e > p && ts.wrapping_sub(t) > SLOT_TS.wrapping_mul((e - p) as u32));
+        if e < n && (!self.started || talkspurt()) { self.next = Some(e); }
         else if e < n { return false; }
         if self.pkts.contains_key(&e) { return false; }
         self.pkts.insert(e, payload);

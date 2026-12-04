@@ -85,7 +85,7 @@ mod tests {
         assert!(picked_ok(now, picked_ms(now, 3600, 0, 24)));
         assert!(!picked_ok(now, now + 10 * 60_000)); // under 30 minutes
         assert!(!picked_ok(now, now + 31 * DAY_MS)); // over 30 days
-        assert_eq!(ttl_secs(now, now + 1800_000), 1800);
+        assert_eq!(ttl_secs(now, now + 1_800_000), 1800);
         // Late evening: the first slot moves to tomorrow.
         assert_eq!(first_slot(ms("2026-11-16T22:50:00.000Z"), 3600), (1, 1)); // local 23:50 → 00:30 tomorrow
     }

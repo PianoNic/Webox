@@ -89,7 +89,7 @@ impl Session {
             let time = Some(st(rp, "lastAckDate")).filter(|t| !t.is_empty()).unwrap_or_else(|| st(rp, "lastSeenActivityDate"));
             let key = if email.is_empty() { id.clone() } else { email.clone() };
             let marks = self.read_marks.entry(space.to_string()).or_default();
-            if marks.get(&key).map_or(true, |m| m.time <= time) { marks.insert(key, ReadMark { person: id, email, activity, time }); n += 1; }
+            if marks.get(&key).is_none_or(|m| m.time <= time) { marks.insert(key, ReadMark { person: id, email, activity, time }); n += 1; }
         }
         dbg_verbose(&format!("read marks: {n} people for a space"));
         let list: Vec<ReadMark> = self.read_marks.get(space).map(|m| m.values().cloned().collect()).unwrap_or_default();

@@ -480,7 +480,7 @@ pub fn vtable<T: Plugin>() -> *const PluginVTable {
         let leak = |s: &str| cs(s).into_raw() as *const c_char;
         Box::into_raw(Box::new(PluginVTable {
             abi: ABI_VERSION,
-            instance: Box::into_raw(Box::new(T::default())) as *mut c_void,
+            instance: Box::into_raw(Box::<T>::default()) as *mut c_void,
             name: leak(T::NAME), author: leak(T::AUTHOR), version: leak(T::VERSION),
             description: leak(T::DESCRIPTION), commands: leak(T::COMMANDS),
             start: Some(start_shim::<T>), stop: Some(stop_shim::<T>), on_send: Some(send_shim::<T>), on_message: Some(msg_shim::<T>),

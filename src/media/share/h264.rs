@@ -81,7 +81,10 @@ pub fn sps_size(sps: &[u8]) -> Option<(u32, u32)> {
 
 fn skip_scaling(r: &mut Bits, n: usize) -> Option<()> {
     let (mut last, mut next) = (8i32, 8i32);
-    for _ in 0..n { if next != 0 { next = (last + r.se()? + 256) % 256; } if next != 0 { last = next; } }
+    for _ in 0..n {
+        if next != 0 { next = (last + r.se()? + 256) % 256; }
+        if next != 0 { last = next; }
+    }
     Some(())
 }
 

@@ -152,7 +152,7 @@ fn notices() {
             {"email": "me@example.com", "id": "me-uuid", "isInitiator": init_me, "state": "LEFT"},
             {"email": "a@example.com", "id": "a-uuid", "isInitiator": !init_me, "state": "LEFT", "person": {"displayName": "Anna Beispiel"}}]}},
         "target": {"tags": ["ONE_ON_ONE"]}});
-    let acts = vec![
+    let acts = [
         call("c1", "16:11:00", 0, true), call("c2", "16:20:00", 0, false), call("c3", "16:30:00", 125, true),
         json!({"id": "l", "verb": "leave", "published": "2026-01-01T17:00:00.000Z", "actor": {"id": "t", "entryUUID": "t"}, "object": {"objectType": "person", "id": "t", "displayName": "Tom Muster"}, "target": {"tags": []}}),
         json!({"id": "cr", "verb": "create", "published": "2026-01-01T09:00:00.000Z", "actor": {"displayName": "Zoe"}, "object": {"objectType": "conversation"}}),

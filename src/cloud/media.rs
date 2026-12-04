@@ -291,6 +291,8 @@ fn settings(net: Net, dtls: Arc<super::ice_socket::DtlsCount>) -> Result<Setting
     // a short network gap only disconnects (and recovers); Failed, the media gone for good, after a minute without checks
     s.set_ice_timeouts(Some(Duration::from_secs(5)), Some(Duration::from_secs(60)), Some(Duration::from_secs(1)));
     s.set_ice_multicast_dns_mode(MulticastDnsMode::Disabled); // the default binds 0.0.0.0:5353; Webex never sends mDNS names
+    // Outside the tests `Net` has only `Route`; the test build adds the loopback variants, so this stays a match.
+    #[allow(clippy::infallible_destructuring_match)]
     let keep: Option<IpAddr> = match net {
         Net::Route(ip) => ip,
         #[cfg(test)]
@@ -547,7 +549,7 @@ impl Media {
         let registry = register_default_interceptors(Registry::new(), &mut m).map_err(|e| e.to_string())?;
         let dtls = Arc::new(super::ice_socket::DtlsCount::new(role.name()));
         let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(settings(net, dtls.clone())?).build();
-        let ice_servers = turn.filter(|t| !t.url.is_empty()).map(|t| vec![RTCIceServer { urls: vec![t.url], username: t.username, credential: t.password, ..Default::default() }]).unwrap_or_default();
+        let ice_servers = turn.filter(|t| !t.url.is_empty()).map(|t| vec![RTCIceServer { urls: vec![t.url], username: t.username, credential: t.password }]).unwrap_or_default();
         let pc = Arc::new(api.new_peer_connection(RTCConfiguration { ice_servers, ..Default::default() }).await.map_err(|e| e.to_string())?);
         let (state, keyframe) = (Arc::new(AtomicU8::new(0)), Arc::new(AtomicBool::new(false)));
         let (s2, k2, t0, name) = (state.clone(), keyframe.clone(), Instant::now(), role.name());

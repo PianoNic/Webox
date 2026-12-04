@@ -36,7 +36,7 @@ mod ts;
 mod tests;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -178,7 +178,7 @@ pub struct ShareStream { rx: Receiver<AccessUnit>, ctl: Arc<Ctl>, thread: Option
 impl ShareStream {
     /// The next access unit (None after `timeout`, or when the share has ended; see `status`).
     pub fn recv(&self, timeout: Duration) -> Option<AccessUnit> {
-        match self.rx.recv_timeout(timeout) { Ok(au) => Some(au), Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None }
+        self.rx.recv_timeout(timeout).ok()
     }
     /// Everything queued right now, without waiting.
     pub fn drain(&self) -> Vec<AccessUnit> { self.rx.try_iter().collect() }

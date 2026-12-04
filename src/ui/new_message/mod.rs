@@ -9,6 +9,7 @@
 //!   list that match your search."; the keyboard row has a blue focus ring (#64B4FA);
 //! - the normal composer below with "Write a message" and no AI button; Esc does not close the pane, "Cancel" does and
 //!   re-selects the previous conversation.
+//!
 //! Behaviour: a picked person becomes a chip (several allowed); the conversation with exactly the chosen people is looked up
 //! and shown in the pane, the send goes there; without one the user's own Send creates it: one person = `Req::Direct`,
 //! several = `Req::Group` (named via the pencil, if a name was entered). A space pick opens the space. People come from the

@@ -15,7 +15,7 @@ impl Session {
         list.sort_by(|a, b| b.last.cmp(&a.last));
         let mut people: Vec<Person> = people.into_values().collect();
         // Statuses are filled in below, once the full set of people to ask about is known.
-        people.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        people.sort_by_key(|a| a.name.to_lowercase());
         dbg_conn(&format!("spaces: {} loaded", list.len()));
         let _ = self.out.send(Resp::Spaces(list));
         let _ = self.out.send(Resp::Teams(teams.into_values().collect()));

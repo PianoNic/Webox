@@ -18,32 +18,6 @@ pub(crate) fn big_emoji_source(text: &str) -> Option<String> {
     crate::ui::emoji_text::emoji_only(text).map(|e| format!("# {e}"))
 }
 
-#[cfg(test)]
-mod markdown_tests {
-    #[test]
-    fn markdown_is_on_by_default_like_the_original() {
-        assert!(super::markdown_default(None, None), "new install: the developer default markdown-enabled = true");
-        assert!(!super::markdown_default(None, Some(false)), "the account's USER toggle");
-        assert!(super::markdown_default(None, Some(true)));
-        assert!(!super::markdown_default(Some(false), Some(true)), "switched off here");
-        // '# 😀' with markdown on goes out as a heading (displayName the plain text, content the HTML).
-        let r = crate::richtext::render("# 😀", super::markdown_default(None, None), &[]);
-        assert_eq!((r.plain.as_str(), r.html.as_str()), ("😀", "<h1>😀</h1>"));
-    }
-
-    #[test]
-    fn emoji_only_messages_are_sent_as_a_heading() {
-        // The body that goes out (markdown forced on, whatever the composer's mode): the same as typing '# 😆'.
-        let body = |s: &str| super::big_emoji_source(s).map(|src| { let r = crate::richtext::render(&src, true, &[]); (r.html, r.plain) });
-        assert_eq!(body("😆"), Some(("<h1>😆</h1>".into(), "😆".into())));
-        assert_eq!(body(" 👨‍👩‍👧 🇨🇭\n1️⃣ "), Some(("<h1>👨‍👩‍👧 🇨🇭 1️⃣</h1>".into(), "👨‍👩‍👧 🇨🇭 1️⃣".into())));
-        assert_eq!(body("❤️❤️"), Some(("<h1>❤️❤️</h1>".into(), "❤️❤️".into())));
-        assert_eq!(body("😆 hi"), None);
-        assert_eq!(body("😆😆😆😆"), None);
-        assert_eq!(body(":)"), None);
-    }
-}
-
 impl App {
     pub(crate) fn send_text(&mut self, text: String, now: f64) { self.send_text_with(text, vec![], now) }
 
@@ -213,7 +187,7 @@ impl App {
     /// entitlement / user toggles from the device registration, kept current by mercury `featureToggle_update`, else a device
     /// policy such as `ucf-giphy-rating`. `None` offline (sample) or when the account doesn't have the key.
     pub(crate) fn feature(&self, key: &str) -> Option<crate::cloud::features::FeatureValue> {
-        if self.client.is_none() { return None }
+        self.client.as_ref()?;
         crate::cloud::features::feature(key)
     }
 
@@ -253,5 +227,31 @@ impl App {
             if !s.participants.iter().any(|x| x.id == p.id) { s.participants.push(p.clone()); }
         }
         if let Some(c) = &self.client { c.req(Req::AddPerson(id.to_string(), p.id.clone())); }
+    }
+}
+
+#[cfg(test)]
+mod markdown_tests {
+    #[test]
+    fn markdown_is_on_by_default_like_the_original() {
+        assert!(super::markdown_default(None, None), "new install: the developer default markdown-enabled = true");
+        assert!(!super::markdown_default(None, Some(false)), "the account's USER toggle");
+        assert!(super::markdown_default(None, Some(true)));
+        assert!(!super::markdown_default(Some(false), Some(true)), "switched off here");
+        // '# 😀' with markdown on goes out as a heading (displayName the plain text, content the HTML).
+        let r = crate::richtext::render("# 😀", super::markdown_default(None, None), &[]);
+        assert_eq!((r.plain.as_str(), r.html.as_str()), ("😀", "<h1>😀</h1>"));
+    }
+
+    #[test]
+    fn emoji_only_messages_are_sent_as_a_heading() {
+        // The body that goes out (markdown forced on, whatever the composer's mode): the same as typing '# 😆'.
+        let body = |s: &str| super::big_emoji_source(s).map(|src| { let r = crate::richtext::render(&src, true, &[]); (r.html, r.plain) });
+        assert_eq!(body("😆"), Some(("<h1>😆</h1>".into(), "😆".into())));
+        assert_eq!(body(" 👨‍👩‍👧 🇨🇭\n1️⃣ "), Some(("<h1>👨‍👩‍👧 🇨🇭 1️⃣</h1>".into(), "👨‍👩‍👧 🇨🇭 1️⃣".into())));
+        assert_eq!(body("❤️❤️"), Some(("<h1>❤️❤️</h1>".into(), "❤️❤️".into())));
+        assert_eq!(body("😆 hi"), None);
+        assert_eq!(body("😆😆😆😆"), None);
+        assert_eq!(body(":)"), None);
     }
 }

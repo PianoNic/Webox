@@ -27,7 +27,7 @@ fn spec() -> synth::Spec { synth::Spec { w: W, h: H, fps: FPS, frames: FRAMES, r
 
 #[cfg(windows)]
 fn make(path: &std::path::Path) -> Result<(), String> {
-    synth::write(path, spec(), &|i, rgba| { let [r, g, b] = want(i as f64 / FPS as f64); for p in rgba.chunks_exact_mut(4) { p.copy_from_slice(&[r, g, b, 255]); } })
+    synth::write(path, spec(), &|i, rgba| { let [r, g, b] = want(i as f64 / FPS as f64); for p in rgba.as_chunks_mut::<4>().0.iter_mut() { p.copy_from_slice(&[r, g, b, 255]); } })
 }
 
 #[cfg(target_os = "linux")]
@@ -109,7 +109,7 @@ fn file_source_loops() {
     assert!(colours[blue..].iter().any(|c| near(*c, [255, 0, 0])), "{colours:?}");
 
     use crate::media::camera::hook;
-    let mut s = hook::open_source(&path, 360).ok().expect("camera source");
+    let mut s = hook::open_source(&path, 360).expect("camera source");
     assert_eq!((s.mode().w, s.mode().h), (640, 360));
     let t = std::time::Instant::now();
     let mut n = 0;

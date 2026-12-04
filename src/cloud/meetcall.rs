@@ -73,7 +73,7 @@ pub fn parse_user_sessions(v: &Value) -> Vec<CallRecord> {
             session_type: st(s, "sessionType"), conversation_url: st(&s["links"], "conversationUrl"),
         }
     }).collect();
-    out.sort_by(|a, b| b.start_ms.cmp(&a.start_ms));
+    out.sort_by_key(|m| std::cmp::Reverse(m.start_ms));
     out
 }
 

@@ -6,6 +6,7 @@
 //! * `App::shortcuts_frame`: per-frame dispatch.
 //! * `popup.rs`: "Open keyboard shortcut search" (Ctrl+/). `commands.rs`: the commands implemented here.
 //! * `global.rs`: global hotkeys (Windows RegisterHotKey on a message-loop thread; `global_linux.rs`, `global_macos.rs`).
+//!
 //! The settings page lives in `ui/settings_shortcuts.rs`.
 use crate::*;
 use std::sync::Mutex;

@@ -93,7 +93,7 @@ impl App {
         if q.is_empty() {
             let rec: Vec<usize> = self.emoji_recents().iter().filter_map(|r| all.iter().position(|e| &e.ch == r)).collect();
             push(&mut rows, &mut flat, 0, tr(TITLES[0]).to_string(), rec, st.collapsed & 1 == 0);
-            for g in 1..=7usize { push(&mut rows, &mut flat, g, tr(TITLES[g]).to_string(), (0..all.len()).filter(|i| all[*i].group as usize == g).collect(), st.collapsed & (1 << g) == 0); }
+            for (g, title) in TITLES.iter().enumerate().take(8).skip(1) { push(&mut rows, &mut flat, g, tr(title).to_string(), (0..all.len()).filter(|i| all[*i].group as usize == g).collect(), st.collapsed & (1 << g) == 0); }
         } else {
             let hits: Vec<usize> = (0..all.len()).filter(|i| all[*i].hay.contains(&q)).collect();
             push(&mut rows, &mut flat, 0, crate::trq!("%1 search results", hits.len()), hits, true);

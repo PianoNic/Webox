@@ -48,15 +48,6 @@ pub(crate) fn answer_look(video: bool) -> (&'static str, &'static str) {
     if video { ("video-regular", tr("Answer (video on)")) } else { ("handset-regular", tr("Answer")) }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_answer_button_shows_how_the_call_is_answered() {
-        assert_eq!(super::answer_look(true).0, "video-regular", "Answer calls with my video on");
-        assert_eq!(super::answer_look(false), ("handset-regular", crate::ui::widgets::tr("Answer")));
-    }
-}
-
 impl App {
     /// Shows (or fades out) the toast window; returns what the user pressed. Called once per frame while a call rings.
     pub(crate) fn incoming_toast_window(&mut self, ctx: &egui::Context, t: &Th, now: f64, v: &CallView) -> CallActions {
@@ -149,7 +140,7 @@ impl App {
             if replies {
                 // Quick replies, then the custom message (declines and opens the chat) and Cancel (back to the buttons).
                 let mut y = 8.0 + 32.0 + 8.0;
-                let rows = QUICK_REPLIES.iter().map(|r| (tr(*r), 0u8)).chain([(tr("Write a custom message."), 1), (tr("Cancel"), 2)]);
+                let rows = QUICK_REPLIES.iter().map(|r| (tr(r), 0u8)).chain([(tr("Write a custom message."), 1), (tr("Cancel"), 2)]);
                 for (i, (text, kind)) in rows.enumerate() {
                     let r = Rect::from_min_size(at(8.0, y), Vec2::new(CONTENT_W - 16.0, REPLY_ROW_H));
                     let resp = ui.interact(r, ui.id().with(("reply", i)), Sense::click());
@@ -234,5 +225,14 @@ pub(crate) fn call_note_frame(ctx: &egui::Context) {
     match n.sent.get() {
         None => ctx.request_repaint_after(std::time::Duration::from_millis(100)), // still being sent: close it once it has an id
         Some(id) => { if let Some(id) = id { crate::platform::linux::notifications::close(*id); } *g = None; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_answer_button_shows_how_the_call_is_answered() {
+        assert_eq!(super::answer_look(true).0, "video-regular", "Answer calls with my video on");
+        assert_eq!(super::answer_look(false), ("handset-regular", crate::ui::widgets::tr("Answer")));
     }
 }

@@ -237,7 +237,7 @@ pub(crate) mod tests {
             let t = i as f32 / FS;
             let syl = (t * 4.0) as usize;
             let env = (0.5 - 0.5 * (t * 4.0 * std::f32::consts::TAU).cos()).powf(0.7);
-            let f0 = 120.0 + 25.0 * (t * 4.0 * std::f32::consts::PI).sin() * if syl % 2 == 0 { 1.0 } else { -1.0 };
+            let f0 = 120.0 + 25.0 * (t * 4.0 * std::f32::consts::PI).sin() * if syl.is_multiple_of(2) { 1.0 } else { -1.0 };
             phase += f0 * (1.0 + 0.01 * jitter()) / FS;
             let pulse = if phase >= 1.0 { phase -= 1.0; 1.0 } else { 0.0 };
             tilt = 0.96 * tilt + pulse;
@@ -427,16 +427,16 @@ pub(crate) mod tests {
         eprintln!("DeepFilterNet model build: {:.0} ms", t.elapsed().as_secs_f32() * 1000.0);
         let mut times = vec![];
         let mut out = [0f32; NN_FRAME];
-        for f in x.chunks_exact(NN_FRAME) {
+        for f in x.as_chunks::<NN_FRAME>().0.iter() {
             let t = Instant::now();
-            dfn_frame(&mut m, f.try_into().unwrap(), &mut out).unwrap();
+            dfn_frame(&mut m, f, &mut out).unwrap();
             times.push(t.elapsed().as_secs_f64() * 1000.0);
         }
         report("DeepFilterNet", &mut times);
         let mut st = DenoiseState::new();
         let mut times = vec![];
         let mut o = [0f32; NN_FRAME];
-        for f in x.chunks_exact(NN_FRAME) {
+        for f in x.as_chunks::<NN_FRAME>().0.iter() {
             let i: Vec<f32> = f.iter().map(|s| s * 32768.0).collect();
             let t = Instant::now();
             st.process_frame(&mut o, &i);
