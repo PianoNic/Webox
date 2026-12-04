@@ -147,6 +147,8 @@ struct Line {
     answered: AtomicBool,
     /// The sending side (the video lines).
     tx: Option<VideoTx>,
+    /// The far end's last description of this line, as webrtc-rs took it.
+    remote: std::sync::Mutex<String>,
 }
 
 /// A video track we send (camera on `video/main`, share on `video/slides`) and the far end's key frame requests for it
@@ -563,7 +565,7 @@ impl Media {
             }
             _ => None,
         };
-        Ok(Line { role, pc, state, answered: AtomicBool::new(false), tx })
+        Ok(Line { role, pc, state, answered: AtomicBool::new(false), tx, remote: Default::default() })
     }
 
     fn line(&self, role: Role) -> Option<&Line> { self.lines.iter().find(|l| l.role == role) }
@@ -679,6 +681,7 @@ m="), 1) } else { sdp };
         l.state.fetch_max(1, Ordering::SeqCst);
         self.rt.block_on(l.pc.set_remote_description(desc)).map_err(|e| with_line(e.to_string(), &sdp))?;
         l.answered.store(true, Ordering::SeqCst);
+        if let Ok(mut r) = l.remote.lock() { *r = sdp; }
         Ok(())
     }
 
@@ -784,6 +787,13 @@ m="), 1) } else { sdp };
     /// key on the same line is a camera switch: no new negotiation, the far end gets a key frame from the new camera.
     pub fn feed_camera(&self, key: crate::media::camera::PreviewKey) -> Result<crate::media::camera::send::CamSend, String> { self.feed_camera_with(key, None) }
 
+    /// The largest camera picture (height, 16:9) and rate the far end takes on `video/main`, from its H.264 level (None:
+    /// not known, no limit).
+    fn camera_limit(&self) -> Option<(u32, u32)> {
+        let sdp = self.line(Role::Video)?.remote.lock().ok()?.clone();
+        h264_limit(&sdp)
+    }
+
     /// `feed_camera` from `src` instead of a device (tests).
     pub fn feed_camera_with(&self, key: crate::media::camera::PreviewKey, src: Option<Box<dyn crate::media::camera::Source + Send>>) -> Result<crate::media::camera::send::CamSend, String> {
         let tx = self.tx(Role::Video).ok_or("The video media line is missing.")?;
@@ -798,7 +808,9 @@ m="), 1) } else { sdp };
             }
             let _ = rt.block_on(track.write_sample(&Sample { data: bytes::Bytes::from(au), duration: dur, ..Default::default() }));
         });
-        Ok(crate::media::camera::send::CamSend::start_with(key, tx.keyframe.clone(), sink, src))
+        let limit = self.camera_limit();
+        if let Some((h, fps)) = limit { dbg_conn(&format!("call: camera: the far end takes up to {h}p at {fps} fps (its H.264 level)")); }
+        Ok(crate::media::camera::send::CamSend::start_limited(key, tx.keyframe.clone(), sink, src, limit))
     }
 
     /// The call statistics now (read-only: every connection's `get_stats` plus the packet counters; see `media_stats`).
@@ -806,6 +818,32 @@ m="), 1) } else { sdp };
     pub fn stats(&self) -> super::media_stats::Snapshot {
         let reports: Vec<_> = self.lines.iter().map(|l| self.rt.block_on(l.pc.get_stats())).collect();
         self.live.snapshot(&reports)
+    }
+
+    /// One call-log line per connection (no addresses): its state, the direction webrtc-rs negotiated for its line, the
+    /// selected ICE pair's checks (requests sent, responses received) and how long ago a packet arrived on it, and the RTP
+    /// packets sent / received. Blocks for the `get_stats` of each connection (the call's thread).
+    pub fn report(&self) -> Vec<String> {
+        use webrtc::stats::StatsReportType as T;
+        let rx = |r: Role| match r { Role::Audio => self.rx_packets.load(Ordering::Relaxed), Role::Video => self.rx_main.load(Ordering::Relaxed),
+            Role::Slides => self.rx_video.load(Ordering::Relaxed), Role::SlidesAudio => 0 };
+        self.lines.iter().map(|l| {
+            let pc = l.pc.clone();
+            let (dir, stats) = self.rt.block_on(async move {
+                let dir = match pc.get_transceivers().await.first() { Some(t) => t.current_direction().to_string(), None => "-".into() };
+                (dir, pc.get_stats().await)
+            });
+            let (mut pair, mut sent) = (String::from("no pair"), 0u64);
+            for r in stats.reports.values() {
+                match r {
+                    T::CandidatePair(p) if p.nominated => pair = format!("pair {:?} checks {}/{} last in {} ms ago", p.state, p.requests_sent, p.responses_received,
+                        p.last_packet_received_timestamp.elapsed().as_millis()),
+                    T::OutboundRTP(o) => sent += o.packets_sent,
+                    _ => {}
+                }
+            }
+            format!("call: {} {:?} dir={dir} {pair}, rtp out {sent} in {}", l.role.name(), l.state(), rx(l.role))
+        }).collect()
     }
 
     /// The call's media state: the audio connection's.
@@ -826,6 +864,28 @@ impl Line {
     fn state(&self) -> MediaState {
         match self.state.load(Ordering::SeqCst) { 0 => MediaState::New, 2 => MediaState::Connected, 3 => MediaState::Failed, _ => MediaState::Connecting }
     }
+}
+
+/// The largest 16:9 picture height (of 720, 540, 360, 270, 180) and frame rate (at most 30) within what an H.264 `a=fmtp`
+/// of a one-line description allows the sender: its `profile-level-id`'s level (RFC 6184: with level-asymmetry-allowed
+/// the level the far end receives) and any larger `max-fs` / `max-mbps`. None without an H.264 fmtp or level.
+fn h264_limit(sdp: &str) -> Option<(u32, u32)> {
+    let pt = sdp.lines().find_map(|l| l.strip_prefix("a=rtpmap:").filter(|r| r.to_ascii_uppercase().contains(" H264/")).and_then(|r| r.split_whitespace().next()))?;
+    let fmtp = sdp.lines().find_map(|l| l.strip_prefix(&format!("a=fmtp:{pt} ") as &str))?;
+    let param = |k: &str| fmtp.split(';').map(str::trim).find_map(|p| p.strip_prefix(k)?.strip_prefix('='));
+    let level = u8::from_str_radix(param("profile-level-id")?.get(4..6)?, 16).ok()?;
+    // H.264 Table A-1: (level_idc, max frame size in macroblocks, max macroblocks per second)
+    const LEVELS: [(u8, u32, u32); 16] = [(9, 99, 1485), (10, 99, 1485), (11, 396, 3000), (12, 396, 6000), (13, 396, 11880), (20, 396, 11880),
+        (21, 792, 19800), (22, 1620, 20250), (30, 1620, 40500), (31, 3600, 108000), (32, 5120, 216000), (40, 8192, 245760),
+        (41, 8192, 245760), (42, 8704, 522240), (50, 22080, 589824), (51, 36864, 983040)];
+    let &(_, fs, mbps) = LEVELS.iter().rev().find(|(l, _, _)| *l <= level)?;
+    let more = |k: &str, v: u32| param(k).and_then(|x| x.parse().ok()).map_or(v, |x: u32| x.max(v));
+    let (fs, mbps) = (more("max-fs", fs), more("max-mbps", mbps));
+    [720u32, 540, 360, 270, 180].into_iter().find_map(|h| {
+        let mbs = (h * 16 / 9).div_ceil(16) * h.div_ceil(16);
+        let fps = (mbps / mbs).min(30);
+        (mbs <= fs && fps >= 10).then_some((h, fps))
+    }).or(Some((180, 10)))
 }
 
 /// A remote description with only the candidates webrtc-rs can use, host names resolved (logged without addresses).
@@ -1287,6 +1347,20 @@ mod tests {
     #[test]
     fn the_route_probe_reads_the_local_address() {
         assert_eq!(route_probe(([127, 0, 0, 1], 443).into()), Some(IpAddr::from([127, 0, 0, 1])));
+    }
+
+    /// The camera follows the far end's H.264 level: the server's 42e016 (level 2.2) takes 640x360 at 22 fps.
+    #[test]
+    fn the_camera_keeps_to_the_far_ends_level() {
+        let sdp = |f: &str| format!("m=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\na=fmtp:102 {f}\r\n");
+        assert_eq!(h264_limit(&sdp("profile-level-id=42e016;packetization-mode=1")), Some((360, 22)));
+        assert_eq!(h264_limit(&sdp("packetization-mode=1;profile-level-id=42e01f")), Some((720, 30)), "3.1: 720p30");
+        assert_eq!(h264_limit(&sdp("profile-level-id=42e028")), Some((720, 30)));
+        assert_eq!(h264_limit(&sdp("profile-level-id=42e016;max-fs=3600;max-mbps=108000")), Some((720, 30)), "max-fs / max-mbps raise it");
+        assert_eq!(h264_limit(&sdp("profile-level-id=42e00b")), Some((180, 12)), "1.1: the smallest");
+        assert_eq!(h264_limit(&sdp("profile-level-id=42e009")), Some((180, 10)), "below that: the smallest anyway");
+        assert_eq!(h264_limit(&sdp("packetization-mode=1")), None);
+        assert_eq!(h264_limit("m=video 9 X 102\r\na=rtpmap:102 VP8/90000\r\n"), None);
     }
 
     #[test]

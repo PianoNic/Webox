@@ -165,13 +165,14 @@ impl Session {
     /// Tells Locus whether our camera is sent (`videoMuted`), the "normal flow" without ROAP; only when it changes.
     fn video_mute(&mut self, video_muted: bool) {
         let audio_muted = self.calls.muted;
-        let Some(c) = self.calls.cur.as_mut().filter(|c| c.answered && !c.media_id.is_empty()) else { return };
+        let Some(c) = self.calls.cur.as_mut().filter(|c| c.answered && !c.media_id.is_empty()) else { dbg_conn("call: video: state not sent to locus (not joined yet)"); return };
         if c.video.muted() == video_muted { return; }
         c.video.unmuted = !video_muted;
         let (self_url, media_id, corr) = (c.self_url.clone(), c.media_id.clone(), c.correlation_id.clone());
-        if !webex_host(&self_url) { return; }
+        if !webex_host(&self_url) { dbg_conn("call: video: state not sent to locus (bad address)"); return; }
         let r = self.http("PUT", &format!("{self_url}/media"), Some(local_mute_body(self.device_body(), &corr, &media_id, audio_muted, video_muted)));
-        dbg_conn(&format!("call: video {} sent to locus -> {}", if video_muted { "off" } else { "on" }, if r.is_ok() { "ok" } else { "failed" }));
+        let shown = r.as_ref().ok().map(|v| video_statuses(locus_of(v), &self.calls.cur.as_ref().map(|c| c.self_id.clone()).unwrap_or_default()));
+        dbg_conn(&format!("call: video {} sent to locus -> {}", if video_muted { "off" } else { "on" }, shown.map_or("failed".into(), |s| format!("ok, its answer: {s}"))));
         if let Err(e) = r { let _ = self.out.send(Resp::Error(if video_muted { crate::trq!("Couldn't report video off to Webex: {{0}}", scrub(&e)) } else { crate::trq!("Couldn't report video on to Webex: {{0}}", scrub(&e)) })); }
     }
 

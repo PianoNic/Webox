@@ -127,7 +127,7 @@ impl Session {
             if let Some(s) = c.share.take() { s.stop(); let _ = self.out.send(Resp::CallShare(false)); }
             if c.remote_share.take().is_some() { dbg_conn("call: share: received share ended with the call"); let _ = self.out.send(Resp::RemoteShare(None)); }
             crate::cloud::share_rx::clear();
-            if let Some(m) = c.media { m.close(); }
+            if let Some(m) = c.media { for l in m.report() { dbg_conn(&l); } m.close(); }
         }
         self.release_audio();
         self.calls.live.store(false, Ordering::SeqCst);
@@ -467,6 +467,15 @@ impl Session {
         dbg_conn(&format!("call: leave after media loss -> {}", r.as_ref().map_or_else(|e| format!("failed: {}", scrub(e)), |_| "ok".into())));
     }
 
+    /// Every `MEDIA_REPORT` while joined: one call-log line per media connection (`Media::report`), so a dropped call shows
+    /// which line had no checks or no media.
+    pub(super) fn media_report_tick(&mut self) {
+        let Some(c) = self.calls.cur.as_mut().filter(|c| c.answered) else { return };
+        if c.report_at.is_some_and(|t| t.elapsed() < MEDIA_REPORT) { return; }
+        c.report_at = Some(Instant::now());
+        if let Some(m) = c.media.as_ref() { for l in m.report() { dbg_conn(&l); } }
+    }
+
     /// Every tick while joined without connected media: the Locus keep-alive of this device (`GET keepAliveUrl`) every
     /// `keep_alive_every(keepAliveSecs)`, so Locus keeps us in the call while ICE / DTLS are not up (or recover). Without
     /// it Locus drops the participant after keepAliveSecs (20 s). Each send and its result go to the call log.
@@ -601,7 +610,7 @@ impl Session {
             return Ok(());
         }
         let (tick, now) = (d["tick"].as_bool() == Some(true), Instant::now());
-        if tick { self.calls.tick_queued.store(false, Ordering::SeqCst); self.share_tick(); self.share_rx_tick(); self.video_tick(); self.recovery_tick(); self.locus_keepalive_tick(); }
+        if tick { self.calls.tick_queued.store(false, Ordering::SeqCst); self.share_tick(); self.share_rx_tick(); self.video_tick(); self.recovery_tick(); self.locus_keepalive_tick(); self.media_report_tick(); }
         // any locus event with its state: a group space's meeting starting / ending shows on the space
         else if full_locus(d).is_some() { self.space_meeting_locus(locus_of(d), &locus_url_of(d)); }
         let (url, carried) = match self.calls.cur.as_mut() {

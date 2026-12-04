@@ -33,6 +33,13 @@ pub fn caps(max_h: u32, cores: usize) -> Caps {
     Caps { w, h, fps, bitrate: if weak { full * 2 / 3 } else { full } }
 }
 
+/// `c` within `limit` (height, pictures per second): the smaller picture's own bit rate, the lower rate.
+pub fn limited(c: Caps, limit: Option<(u32, u32)>) -> Caps {
+    let Some((h, fps)) = limit.filter(|(h, fps)| *h < c.h || *fps < c.fps) else { return c };
+    let n = if h < c.h { caps(h, 8) } else { c };
+    Caps { fps: c.fps.min(fps), ..n }
+}
+
 /// The caps for this machine.
 pub fn caps_here(max_h: u32) -> Caps { caps(max_h, std::thread::available_parallelism().map_or(2, |n| n.get())) }
 
@@ -71,14 +78,19 @@ impl CamSend {
     pub fn start(key: PreviewKey, keyframe: Arc<AtomicBool>, sink: Sink) -> CamSend { Self::start_with(key, keyframe, sink, None) }
 
     /// `test_src`: a source instead of the device (tests).
-    pub fn start_with(key: PreviewKey, keyframe: Arc<AtomicBool>, mut sink: Sink, test_src: Option<Box<dyn Source + Send>>) -> CamSend {
+    pub fn start_with(key: PreviewKey, keyframe: Arc<AtomicBool>, sink: Sink, test_src: Option<Box<dyn Source + Send>>) -> CamSend {
+        Self::start_limited(key, keyframe, sink, test_src, None)
+    }
+
+    /// `start_with`, at most `limit`: (picture height, pictures per second), what the far end takes.
+    pub fn start_limited(key: PreviewKey, keyframe: Arc<AtomicBool>, mut sink: Sink, test_src: Option<Box<dyn Source + Send>>, limit: Option<(u32, u32)>) -> CamSend {
         let sh = Arc::new(Shared { stop: AtomicBool::new(false), keyframe, state: Mutex::new(SendState::Opening), sent: AtomicU64::new(0),
             done: AtomicBool::new(false), last_ms: AtomicU64::new(0), abort: Mutex::new(None) });
         let (sh2, k2) = (sh.clone(), key.clone());
         let t0 = Instant::now();
         let _ = std::thread::Builder::new().name("webox-camera-send".into()).spawn(move || {
             let set = |s: SendState| if let Ok(mut g) = sh2.state.lock() { if !matches!(*g, SendState::Failed(_)) { *g = s; } };
-            let caps = caps_here(k2.max_h);
+            let caps = limited(caps_here(k2.max_h), limit);
             let src: Result<Box<dyn Source>, Fail> = if let Some(s) = test_src { Ok(s as Box<dyn Source>) }
                 else if let Some(p) = &k2.src { hook::open_source(p, caps.h) }
                 else if k2.sample { Ok(Box::new(Pattern { t0: Instant::now(), next_at: Instant::now() })) }
@@ -262,6 +274,9 @@ pub(crate) mod tests {
         assert_eq!(caps(1080, 8).h, 720, "never above 720p");
         assert_eq!(caps(360, 8), Caps { w: 640, h: 360, fps: 30, bitrate: 600_000 });
         assert_eq!(caps(0, 2), Caps { w: 640, h: 360, fps: 15, bitrate: 400_000 }, "weak machine: 360p15");
+        assert_eq!(limited(caps(0, 8), Some((360, 22))), Caps { w: 640, h: 360, fps: 22, bitrate: 600_000 }, "the far end's level");
+        assert_eq!(limited(caps(0, 2), Some((720, 30))), caps(0, 2), "a limit never raises");
+        assert_eq!(limited(caps(0, 8), None), caps(0, 8));
         assert_eq!(caps(540, 16).h, 540);
         assert!(caps(100, 8).h >= 180);
     }
