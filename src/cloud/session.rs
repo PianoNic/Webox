@@ -53,7 +53,9 @@ impl Session {
             .set("TrackingID", &format!("CLIENT_{}", jose::uuid())).set("User-Agent", crate::cloud::auth::USER_AGENT);
         if !self.device.is_empty() && webex_host(url) && !url.contains("idbroker") { r = r.set("cisco-device-url", &self.device); }
         let span = crate::platform::telemetry::span("http.client", &crate::platform::telemetry::http_desc(method, url));
+        let managed = super::http_meter::Managed::enter(); // the 429 / 503 back-off below is this function's (http_meter.rs)
         let resp = match body { Some(b) => r.send_json(b), None => r.call() };
+        drop(managed);
         match &resp { Ok(r) => span.http_status(r.status()), Err(ureq::Error::Status(c, _)) => span.http_status(*c), Err(e) => span.failed(&e.to_string()) }
         match resp {
             // a signalling request sent through a wait leaves the wait for polling as it is

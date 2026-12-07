@@ -139,6 +139,7 @@ impl eframe::App for App {
         if self.shot.is_some() && ctx.style().visuals.text_cursor.stroke.width != 0.0 { ctx.style_mut(|s| s.visuals.text_cursor.stroke.width = 0.0); }
         if blink { ctx.request_repaint_after(std::time::Duration::from_secs_f64(CURSOR_BLINK_SECS - (now - self.last_input) + 0.01)); }
         self.share_zoom_keys(ctx, true); // the pointer on a share inside the conversation: Ctrl + / - zoom it, not the text
+        self.quick_switch_keys(ctx); // Ctrl+K: Discord's Quick Switcher in the layouts that have it (ui/quick_switch.rs)
         self.shortcuts_frame(ctx); // registry dispatch, global hotkeys
         self.type_focus_frame(ctx); // typing with nothing focused goes to the composer (ui/type_focus.rs)
         self.settings_window(ctx, &t, now); // collects file-dialog results, screenshot hook (ui/settings/)
