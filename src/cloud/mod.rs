@@ -23,6 +23,8 @@ mod ice_socket; // the call's own ICE socket (survives Windows' ICMP errors)
 mod webrtc_log; // webrtc-rs log lines about DTLS in the call log
 mod backoff; // 429 / 503: Retry-After and exponential backoff per host
 pub mod http_meter; // every HTTP request counted per endpoint family, a rate guard per Webex host, 429 back-off for all agents
+mod offline; // the user's writes waiting for the network (job loop)
+pub mod net; // network changes (fresh connection pools, socket reconnect), transient-failure classes, writes waiting for the network
 mod report; // which job errors the user sees, in which words
 mod mercury;
 pub mod chat_watch; // periodic / focus catch-up: chat events the socket never delivered are loaded, a deaf socket reconnects
@@ -219,6 +221,7 @@ pub fn parse_team_color(s: &str) -> Option<(u8, u8, u8)> {
 pub struct Meeting { pub title: String, pub start: String, pub link: String }
 
 /// What a `Req::Post` is: a new message, a reply in the thread of a root message, or an edit of one of my messages.
+#[derive(Clone)]
 pub enum PostKind { New, Reply(String), Edit(String) }
 
 impl PostKind {

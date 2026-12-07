@@ -115,17 +115,29 @@ pub(super) fn thumbnail(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32, u32, u32)> {
     Some((out.into_inner(), t.width(), t.height(), w, h))
 }
 
-/// A request from a worker thread: the bearer token only goes to Webex hosts (`images::token_host`).
-fn call(agent: &ureq::Agent, token: &str, method: &str, url: &str, body: Option<Value>) -> Result<Value, (u16, String)> {
-    if !url.starts_with("https://") { return Err((0, "not https".into())); }
+/// A request from a worker thread: the bearer token only goes to Webex hosts (`images::token_host`). The error: status (0 =
+/// none), the answer's start, and the failure's class (cloud/net.rs).
+fn call(agent: &ureq::Agent, token: &str, method: &str, url: &str, body: Option<Value>) -> Result<Value, (u16, String, net::Fail)> {
+    if !url.starts_with("https://") { return Err((0, "not https".into(), net::Fail::Rejected(0))); }
     let mut r = agent.request(method, url).set("TrackingID", &format!("CLIENT_{}", jose::uuid()));
     if images::token_host(url) { r = r.set("Authorization", &format!("Bearer {token}")); }
     let resp = match body { Some(b) => r.send_json(b), None => r.call() };
     match resp {
         Ok(r) => Ok(r.into_json::<Value>().unwrap_or(Value::Null)),
-        Err(ureq::Error::Status(c, r)) => Err((c, crate::cloud::session::error_body(&r.into_string().unwrap_or_default()))),
-        Err(e) => Err((0, e.to_string())),
+        Err(ureq::Error::Status(c, r)) => Err((c, crate::cloud::session::error_body(&r.into_string().unwrap_or_default()), net::of_status(c))),
+        Err(e) => { let f = net::classify(&e); if f.dead_connection() { net::dead_connection(f); } Err((0, e.to_string(), f)) }
     }
+}
+
+/// Why an upload step failed: the network (the upload waits and starts over, cloud/net.rs) or anything else (the strip says
+/// "Failed" at once).
+#[derive(Debug, PartialEq)]
+enum Up { Net(net::Fail, String), Stop(String) }
+impl From<String> for Up { fn from(s: String) -> Self { Up::Stop(s) } }
+impl Up {
+    /// From a failed request: the network's failures wait, a refusal stops.
+    fn of(f: net::Fail, text: String) -> Up { if f.transient() { Up::Net(f, text) } else { Up::Stop(text) } }
+    fn text(self) -> String { match self { Up::Net(_, t) | Up::Stop(t) => t } }
 }
 
 /// Reads the bytes for the upload PUT and counts them as progress; stops when the user cancels.
@@ -141,28 +153,33 @@ impl Read for Counting<'_> {
     }
 }
 
-/// Phases 3-5 for one blob. Returns the `downloadUrl`. `progress`: count this blob into the upload's progress.
-fn upload_blob(agent: &ureq::Agent, token: &str, space_url: &str, cdata: &[u8], claimed: Option<&str>, id: &str, cancel: &Arc<AtomicBool>, progress: bool) -> Result<String, String> {
+/// Phases 3-5 for one blob. Returns the `downloadUrl`. `progress`: count this blob into the upload's progress. Every step may
+/// be repeated (a new upload session; one left behind expires), so a network failure anywhere just starts the blob over.
+fn upload_blob(agent: &ureq::Agent, token: &str, space_url: &str, cdata: &[u8], claimed: Option<&str>, id: &str, cancel: &Arc<AtomicBool>, progress: bool) -> Result<String, Up> {
     let size = cdata.len() as u64;
     let s = call(agent, token, "POST", &with_query(&format!("{space_url}/upload_sessions"), TRANSCODE), Some(init_body(size, claimed)))
-        .map_err(|(c, b)| { dbg_conn(&format!("upload session refused: http {c}")); refusal(c, &b) })?;
+        .map_err(|(c, b, f)| { dbg_conn(&format!("upload session refused: http {c} ({f:?}) {}", crate::cloud::report::failure_log(&b))); Up::of(f, refusal(c, &b)) })?;
     // The service's own limit (MB) wins; over it the session is deleted.
     let limit = s["fileUploadSizeLimit"].as_u64().unwrap_or(shared::DEFAULT_LIMIT_MB) * 1024 * 1024;
     if size > limit {
         if let Some(u) = s["url"].as_str() { let _ = call(agent, token, "DELETE", u, None); }
-        return Err(crate::trq!(TOO_LARGE).into_owned());
+        return Err(crate::trq!(TOO_LARGE).into_owned().into());
     }
     let (up, fin) = (st(&s, "uploadUrl"), st(&s, "finishUploadUrl"));
-    if up.is_empty() { return Err("Expected a uploadUrl response".into()); }
-    if fin.is_empty() { return Err("Expected a finishUploadUrl response".into()); }
-    if !up.starts_with("https://") || !fin.starts_with("https://") { return Err("upload url is not https".into()); }
+    if up.is_empty() { return Err(String::from("Expected a uploadUrl response").into()); }
+    if fin.is_empty() { return Err(String::from("Expected a finishUploadUrl response").into()); }
+    if !up.starts_with("https://") || !fin.starts_with("https://") { return Err(String::from("upload url is not https").into()); }
     let reader = Counting { data: cdata, pos: 0, id: if progress { id.to_string() } else { String::new() }, cancel: cancel.clone() };
     let put = agent.put(&up).set("Content-Length", &size.to_string()).set("x-trans-id", &jose::uuid()).send(reader);
-    if cancel.load(Ordering::SeqCst) { return Err(CANCELLED.into()); }
-    put.map_err(|e| match e { ureq::Error::Status(c, _) => format!("upload http {c}"), e => format!("upload {}", e.kind()) })?;
-    let done = call(agent, token, "POST", &with_query(&fin, TRANSCODE), Some(finish_body(size, &sha256_hex(cdata)))).map_err(|(c, b)| refusal(c, &b))?;
+    if cancel.load(Ordering::SeqCst) { return Err(Up::Stop(CANCELLED.into())); }
+    put.map_err(|e| {
+        let f = net::classify(&e);
+        if f.dead_connection() { net::dead_connection(f); }
+        Up::of(f, match e { ureq::Error::Status(c, _) => format!("upload http {c}"), _ => refusal(0, "") })
+    })?;
+    let done = call(agent, token, "POST", &with_query(&fin, TRANSCODE), Some(finish_body(size, &sha256_hex(cdata)))).map_err(|(c, b, f)| Up::of(f, refusal(c, &b)))?;
     let url = st(&done, "downloadUrl");
-    if url.is_empty() { return Err("There was an error ending the upload session, downloadUrl not found".into()); }
+    if url.is_empty() { return Err(String::from("There was an error ending the upload session, downloadUrl not found").into()); }
     Ok(url)
 }
 
@@ -178,6 +195,7 @@ fn refusal(code: u16, body: &str) -> String {
 }
 
 /// Everything a `Req::SendFiles` carries.
+#[derive(Clone)]
 pub struct SendFiles { pub space: String, pub upload: String, pub files: Vec<PathBuf>, pub text: String, pub markdown: bool, pub mentions: Vec<crate::richtext::MentionRef>, pub parent: Option<String> }
 
 impl Session {
@@ -210,23 +228,37 @@ impl Session {
             let rendered = crate::richtext::render(&r.text, r.markdown, &resolved);
             Some(activities::comment_object(&rendered, &r.text, &mut |t| jose::encrypt_dir(&key, &key_url, t.as_bytes())).map_err(fail)?)
         };
-        let (agent, token, user, jobs) = (self.agent.clone(), self.token.clone(), self.user.clone(), self.calls.jobs.clone());
-        let target = self.url("conversation", activities::GIF_SHARE_PATH);
+        let jobs = self.calls.jobs.clone();
+        let mut run = Run { agent: self.agent.clone(), token: self.token.clone(), user: self.user.clone(), target: self.url("conversation", activities::GIF_SHARE_PATH),
+            check: self.url("conversation", &activities::newest_query(&r.space, keepalive_now())), temp: jose::uuid(),
+            key, key_url, space_url, hidden, text, cancel: cancel.clone(), uploaded: None, unsure: false, req: r };
         std::thread::spawn(move || {
-            let res = upload_all(&agent, &token, &r, &key, &key_url, &space_url, hidden.as_deref(), &cancel).and_then(|(items, mimes)| {
-                if cancel.load(Ordering::SeqCst) { return Err(CANCELLED.to_string()); }
-                shared::upload_phase(&r.upload, Phase::Sharing);
-                let mut body = share_body(&key_url, text, items, &mimes, r.parent.as_deref());
-                body["target"] = json!({"id": r.space, "objectType": "conversation"});
-                body["clientTempId"] = json!(jose::uuid());
-                body["objectType"] = json!("activity");
-                body["actor"] = json!({"objectType": "person", "id": user});
-                call(&agent, &token, "POST", &target, Some(body)).map(|_| ()).map_err(|(c, b)| { dbg_conn(&format!("file share rejected: http {c}")); refusal(c, &b) })
-            });
+            // The network gone (or a dead connection): the strip says "Waiting for connection…", and the upload starts over
+            // when the network is back or the wait is over; only after `net::GIVE_UP` does it fail.
+            let (mut tries, mut first_fail) = (0u32, None::<Instant>);
+            let res = loop {
+                match run.attempt() {
+                    Err(Up::Net(f, why)) if !cancel.load(Ordering::SeqCst) && first_fail.get_or_insert_with(Instant::now).elapsed() < net::GIVE_UP => {
+                        dbg_conn(&format!("file upload waits for the network ({f:?}, attempt {}): {}", tries + 1, crate::cloud::report::failure_log(&why)));
+                        if run.uploaded.is_none() { shared::upload_restart(&run.req.upload); }
+                        shared::upload_phase(&run.req.upload, Phase::Waiting);
+                        if !net::wait_for_network(&cancel, tries) { break Err(Up::Stop(CANCELLED.into())) }
+                        tries += 1;
+                        run.agent = net::session_agent(); // a new pool after a network change
+                    }
+                    r => break r,
+                }
+            };
+            let id = run.req.upload.clone();
             match res {
-                Ok(()) => { shared::upload_phase(&r.upload, Phase::Done); if let Some(tx) = jobs { let _ = tx.send(Job::Ui(Req::Messages(r.space.clone()))); } }
-                Err(e) if e == CANCELLED || cancel.load(Ordering::SeqCst) => shared::upload_phase(&r.upload, Phase::Cancelled),
-                Err(e) => { dbg_conn(&format!("file upload failed: {}", crate::cloud::report::failure_log(&e))); shared::upload_phase(&r.upload, Phase::Failed(e)) }
+                Ok(()) => { shared::upload_phase(&id, Phase::Done); if let Some(tx) = jobs { let _ = tx.send(Job::Ui(Req::Messages(run.req.space.clone()))); } }
+                Err(_) if cancel.load(Ordering::SeqCst) => shared::upload_phase(&id, Phase::Cancelled),
+                Err(e) => {
+                    let e = e.text();
+                    if e == CANCELLED { shared::upload_phase(&id, Phase::Cancelled); return }
+                    dbg_conn(&format!("file upload failed: {}", crate::cloud::report::failure_log(&e)));
+                    shared::upload_phase(&id, Phase::Failed(e))
+                }
             }
         });
         Ok(())
@@ -262,19 +294,75 @@ impl Session {
     }
 }
 
+/// What the upload thread carries from one attempt to the next.
+struct Run {
+    agent: ureq::Agent, token: String, user: String, req: SendFiles, key: Vec<u8>, key_url: String, space_url: String, hidden: Option<String>,
+    /// The composer's text as the share's comment object (encrypted), or None.
+    text: Option<Value>,
+    /// The share endpoint, and the conversation's newest page (to look for a share that may have arrived).
+    target: String, check: String,
+    /// The share's clientTempId: the same in every attempt, so a repeat can find the first one.
+    temp: String,
+    cancel: Arc<AtomicBool>,
+    /// The files' items once they are uploaded: a later attempt only shares them.
+    uploaded: Option<(Vec<Value>, Vec<String>)>,
+    /// A share POST failed in a way that it may have arrived: the next attempt looks before it sends it again.
+    unsure: bool,
+}
+
+impl Run {
+    /// One attempt: the files (unless an earlier attempt uploaded them), then the share. The share is sent again only when it
+    /// surely did not arrive, or the conversation shows no activity with its clientTempId: it never shows twice.
+    fn attempt(&mut self) -> Result<(), Up> {
+        let (items, mimes) = match self.uploaded.clone() {
+            Some(x) => x,
+            None => {
+                let x = upload_all(&self.agent, &self.token, &self.req, &self.key, &self.key_url, &self.space_url, self.hidden.as_deref(), &self.cancel)?;
+                self.uploaded = Some(x.clone());
+                x
+            }
+        };
+        if self.cancel.load(Ordering::SeqCst) { return Err(Up::Stop(CANCELLED.into())); }
+        shared::upload_phase(&self.req.upload, Phase::Sharing);
+        if self.unsure {
+            let v = call(&self.agent, &self.token, "GET", &self.check, None).map_err(|(c, b, f)| Up::of(f, refusal(c, &b)))?;
+            if shared_already(&v, &self.temp) { dbg_conn("file share: the earlier attempt had arrived, not sent again"); return Ok(()) }
+            self.unsure = false;
+        }
+        let mut body = share_body(&self.key_url, self.text.clone(), items, &mimes, self.req.parent.as_deref());
+        body["target"] = json!({"id": self.req.space, "objectType": "conversation"});
+        body["clientTempId"] = json!(self.temp);
+        body["objectType"] = json!("activity");
+        body["actor"] = json!({"objectType": "person", "id": self.user});
+        match call(&self.agent, &self.token, "POST", &self.target, Some(body)) {
+            Ok(_) => Ok(()),
+            Err((c, b, f)) => {
+                dbg_conn(&format!("file share rejected: http {c} ({f:?}) {}", crate::cloud::report::failure_log(&b)));
+                if f.transient() && !f.unsent() { self.unsure = true; }
+                Err(Up::of(f, refusal(c, &b)))
+            }
+        }
+    }
+}
+
+/// Whether a page of activities holds the one sent with `temp` as its clientTempId.
+fn shared_already(page: &Value, temp: &str) -> bool {
+    !temp.is_empty() && page["items"].as_array().is_some_and(|a| a.iter().any(|x| x["clientTempId"].as_str() == Some(temp)))
+}
+
 /// After a download: "Open" / "Show in folder".
 pub(crate) fn finish(path: &Path, then: Then) {
     match then { Then::Open => shared::open_file(path), Then::ShowInFolder => shared::show_in_folder(path), Then::Nothing | Then::Play => {} }
 }
 
 /// Uploads every file (and the thumbnails of images); returns the file items (encrypted) and their mime types.
-fn upload_all(agent: &ureq::Agent, token: &str, r: &SendFiles, key: &[u8], key_url: &str, space_url: &str, hidden: Option<&str>, cancel: &Arc<AtomicBool>) -> Result<(Vec<Value>, Vec<String>), String> {
+fn upload_all(agent: &ureq::Agent, token: &str, r: &SendFiles, key: &[u8], key_url: &str, space_url: &str, hidden: Option<&str>, cancel: &Arc<AtomicBool>) -> Result<(Vec<Value>, Vec<String>), Up> {
     let (mut items, mut mimes) = (vec![], vec![]);
     for p in &r.files {
-        if cancel.load(Ordering::SeqCst) { return Err(CANCELLED.into()); }
+        if cancel.load(Ordering::SeqCst) { return Err(Up::Stop(CANCELLED.into())); }
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| crate::trq!("File").into_owned());
         let meta = std::fs::metadata(p).map_err(|_| format!("{name}: {}", crate::trq!("File not found")))?;
-        if meta.len() > shared::limit_bytes() { return Err(crate::trq!(TOO_LARGE).into_owned()); }
+        if meta.len() > shared::limit_bytes() { return Err(crate::trq!(TOO_LARGE).into_owned().into()); }
         let mut data = std::fs::read(p).map_err(|e| format!("{name}: {e}"))?;
         let size = data.len() as u64;
         let mime = shared::mime_of(&name, &data[..data.len().min(64)]);
@@ -292,8 +380,10 @@ fn upload_all(agent: &ureq::Agent, token: &str, r: &SendFiles, key: &[u8], key_u
             // A failed thumbnail does not stop the file.
             match upload_blob(agent, token, hs, &png, None, &r.upload, cancel, false) {
                 Ok(turl) => item.thumb = Some((tw, th, turl.clone(), jose::encrypt_dir_nokid(key, tscr.json(&turl, &ttag).to_string().as_bytes())?)),
-                Err(e) if e == CANCELLED => return Err(e),
-                Err(e) => dbg_conn(&format!("thumbnail upload failed: {}", crate::cloud::report::failure_log(&e))),
+                // the network: the whole upload waits and starts over (not shared without its thumbnail)
+                Err(e @ Up::Net(..)) => return Err(e),
+                Err(Up::Stop(e)) if e == CANCELLED => return Err(Up::Stop(e)),
+                Err(Up::Stop(e)) => dbg_conn(&format!("thumbnail upload failed: {}", crate::cloud::report::failure_log(&e))),
             }
         }
         items.push(file_item(key_url, &item));
@@ -311,7 +401,7 @@ fn fetch_to(agent: &ureq::Agent, token: &str, scr: &Value, key: &str, cancel: &A
     let url = if plain_get { loc.replacen("http://", "https://", 1) } else {
         // The endpoints request goes to the parsed host, the one the check looked at (not text cut out of `loc`).
         let Some(host) = images::token_host_of(&loc) else { return Err("content location is not a Webex host".into()) };
-        let ep = call(agent, token, "POST", &format!("https://{host}/v1/download/endpoints"), Some(json!({"endpoints": [loc]}))).map_err(|(c, _)| format!("endpoints http {c}"))?;
+        let ep = call(agent, token, "POST", &format!("https://{host}/v1/download/endpoints"), Some(json!({"endpoints": [loc]}))).map_err(|(c, _, _)| format!("endpoints http {c}"))?;
         Some(st(&ep["endpoints"], &loc)).filter(|u| !u.is_empty()).unwrap_or(loc.clone())
     };
     if !url.starts_with("https://") { return Err("download url is not https".into()); }

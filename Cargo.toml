@@ -112,7 +112,9 @@ windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_WinR
   # screen sharing (src/media/share/windows/): Windows.Graphics.Capture + its D3D11 interop, PrintWindow for the picker thumbnails
   "Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_System_WinRT_Direct3D11", "Win32_Storage_Xps",
   # the share tests' locked-desktop probe (OpenInputDesktop)
-  "Win32_System_StationsAndDesktops"] } # Time+Globalization (i18n, local time), WindowsAndMessaging (call windows), KeyboardAndMouse+Threading (global hotkeys, shortcuts)
+  "Win32_System_StationsAndDesktops",
+  # network changes: NotifyAddrChange wakes the network monitor (src/cloud/net.rs)
+  "Win32_NetworkManagement_IpHelper", "Win32_System_IO"] } # Time+Globalization (i18n, local time), WindowsAndMessaging (call windows), KeyboardAndMouse+Threading (global hotkeys, shortcuts)
 raw-window-handle = "0.6"
 
 # Example-only (examples/webview_probe.rs): window creation + screenshot for verifying the WebView2

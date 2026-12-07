@@ -419,6 +419,12 @@ impl Session {
             Recover::Rebuild(t) => {
                 if route == Route::Changed { dbg_conn("call: media reconnect: the local network address changed"); }
                 if t == Trigger::NetworkRestored { dbg_conn("call: media reconnect: network is available again"); }
+                // The re-ROAP OFFER must not go over a keep-alive connection from before the change (it would hang until its
+                // timeout and the attempt would count as failed): new connections now, even if the monitor hasn't looked yet.
+                if matches!(t, Trigger::NetworkChanged | Trigger::NetworkRestored) {
+                    crate::cloud::net::reset_pools("call media: the network changed");
+                    self.agent = crate::cloud::net::session_agent();
+                }
                 self.media_rebuild(t);
             }
             Recover::End => self.media_lost_end(),

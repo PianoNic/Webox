@@ -86,6 +86,12 @@ pub(crate) fn status_text(s: &str) -> &'static str {
 
 /// The connectivity banner's text ({{APP_NAME}} here is the service, "Webex").
 fn banner() -> String { crate::trq!("We can't reach the {{APP_NAME}} service  •  Reconnecting...").into_owned() }
+/// The banner while the machine has no network at all (cloud/net.rs `offline`).
+fn offline_banner() -> String { format!("{}  •  {}", tr("No network connection"), tr("Reconnecting...")) }
+/// A reconnect shows the banner once it takes this long (s): a network change reconnects in about a second, silently.
+const BANNER_AFTER: f64 = 5.0;
+/// After the banner, "Connected" stays this long (s) once the socket is back.
+const CONNECTED_FOR: f64 = 3.0;
 
 impl App {
     pub(crate) fn load_state(&self, ctx: &egui::Context, now: f64) -> Load {
@@ -121,14 +127,29 @@ impl App {
         }
         if self.client.is_some() {
             let st = self.status.as_str();
-            // The connectivity banner waits 60 s before it shows: a short reconnect is silent.
-            let rid = egui::Id::new("reconnect-since");
+            // The connectivity banner, like the official one (a slim line, never a dialog): a reconnect that takes longer than
+            // BANNER_AFTER shows it ("No network connection" while the machine has no network at all), and once the socket is
+            // back "Connected" stays for CONNECTED_FOR. A short reconnect (a network change) stays silent.
+            let (rid, shown_id, back_id) = (egui::Id::new("reconnect-since"), egui::Id::new("conn-banner-shown"), egui::Id::new("conn-banner-back"));
             if st.starts_with("Reconnecting") {
                 let t0: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(rid, || now));
                 ctx.request_repaint_after(std::time::Duration::from_secs(1));
-                if now - t0 >= 60.0 { return Load { banner: Some(banner()), ..none } }
+                if now - t0 >= BANNER_AFTER {
+                    ctx.data_mut(|d| { d.insert_temp(shown_id, true); d.remove::<f64>(back_id); });
+                    return Load { banner: Some(if crate::cloud::net::offline() { offline_banner() } else { banner() }), ..none }
+                }
             } else {
                 ctx.data_mut(|d| d.remove::<f64>(rid));
+                if ctx.data(|d| d.get_temp::<bool>(shown_id)).unwrap_or(false) {
+                    ctx.data_mut(|d| { d.remove::<bool>(shown_id); if st.starts_with("Connected") { d.insert_temp(back_id, now); } });
+                }
+                if let Some(back) = ctx.data(|d| d.get_temp::<f64>(back_id)) {
+                    if now - back < CONNECTED_FOR {
+                        ctx.request_repaint_after(std::time::Duration::from_secs_f64(CONNECTED_FOR - (now - back) + 0.05));
+                        return Load { banner: Some(tr("Connected").to_string()), ..none }
+                    }
+                    ctx.data_mut(|d| d.remove::<f64>(back_id));
+                }
             }
             // Hold the splash until the chats and everything are loaded. Ready = the space list is here and the opened chat's
             // messages are here, then a short settle time for photos / presence / covers (no "all done" signal exists in the data

@@ -49,12 +49,23 @@ impl Session {
         let tok = bearer.unwrap_or(if url.contains("/kms/messages") { &self.kms_token } else { &self.token });
         // TrackingID `CLIENT_<uuid>`; the same native User-Agent as the idbroker calls; `cisco-device-url` on every service
         // request once the device is registered (all services but idbroker/oauth/saml).
-        let mut r = self.agent.request(method, url).set("Authorization", &format!("Bearer {tok}"))
-            .set("TrackingID", &format!("CLIENT_{}", jose::uuid())).set("User-Agent", crate::cloud::auth::USER_AGENT);
-        if !self.device.is_empty() && webex_host(url) && !url.contains("idbroker") { r = r.set("cisco-device-url", &self.device); }
+        #[allow(clippy::result_large_err)] // ureq's own error type
+        let send = |agent: &ureq::Agent| {
+            let mut r = agent.request(method, url).set("Authorization", &format!("Bearer {tok}"))
+                .set("TrackingID", &format!("CLIENT_{}", jose::uuid())).set("User-Agent", crate::cloud::auth::USER_AGENT);
+            if !self.device.is_empty() && webex_host(url) && !url.contains("idbroker") { r = r.set("cisco-device-url", &self.device); }
+            match &body { Some(b) => r.send_json(b), None => r.call() }
+        };
         let span = crate::platform::telemetry::span("http.client", &crate::platform::telemetry::http_desc(method, url));
         let managed = super::http_meter::Managed::enter(); // the 429 / 503 back-off below is this function's (http_meter.rs)
-        let resp = match body { Some(b) => r.send_json(b), None => r.call() };
+        let mut resp = send(&self.agent);
+        // A dead keep-alive connection (a network change the monitor hasn't seen yet): its pool is dropped, and a request that
+        // may be repeated goes out once more on a new connection (cloud/net.rs).
+        if let Err(e @ ureq::Error::Transport(_)) = &resp {
+            let f = net::classify(e);
+            if f.dead_connection() { net::dead_connection(f); }
+            if net::retry_at_once(method, f) { dbg_conn(&format!("http {method}: dead connection, sent again on a new one")); resp = send(&net::session_agent()); }
+        }
         drop(managed);
         match &resp { Ok(r) => span.http_status(r.status()), Err(ureq::Error::Status(c, _)) => span.http_status(*c), Err(e) => span.failed(&e.to_string()) }
         match resp {
@@ -72,7 +83,8 @@ impl Session {
                 }
                 Err(format!("{method} {url} → {code} {}", error_body(&r.into_string().unwrap_or_default())))
             }
-            Err(e) => Err(e.to_string()),
+            // "<method> <url> → net:<class> <error>": the class rides along to the job loop (writes waiting for the network)
+            Err(e) => Err(net::transport_error(method, url, net::classify(&e), &e)),
         }
     }
 

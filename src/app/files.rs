@@ -22,8 +22,10 @@ pub const DEFAULT_LIMIT_MB: u64 = 2048;
 /// Maximum number of files per message.
 pub const MAX_FILES: usize = 10;
 
+/// `Waiting`: an upload whose network is gone waits for it ("Waiting for connection…") and starts over once it is back
+/// (cloud/net.rs); downloads never wait.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Phase { Preparing, Uploading, Sharing, Done, Failed(String), Cancelled }
+pub enum Phase { Preparing, Uploading, Sharing, Done, Failed(String), Cancelled, Waiting }
 
 /// What happens once a download has finished.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,7 +95,9 @@ pub fn upload_begin(space: &str, names: Vec<String>, total: u64, now: f64) -> (S
     (id, cancel)
 }
 pub fn upload_cancel_flag(id: &str) -> Option<Arc<AtomicBool>> { with(|s| s.uploads.iter().find(|u| u.id == id).map(|u| u.cancel.clone())) }
-pub fn upload_add(id: &str, n: u64) { with(|s| if let Some(u) = s.uploads.iter_mut().find(|u| u.id == id) { u.sent = (u.sent + n).min(u.total); if u.phase == Phase::Preparing { u.phase = Phase::Uploading } }); repaint(); }
+pub fn upload_add(id: &str, n: u64) { with(|s| if let Some(u) = s.uploads.iter_mut().find(|u| u.id == id) { u.sent = (u.sent + n).min(u.total); if matches!(u.phase, Phase::Preparing | Phase::Waiting) { u.phase = Phase::Uploading } }); repaint(); }
+/// An upload starts over after waiting for the network: its progress from zero.
+pub fn upload_restart(id: &str) { with(|s| if let Some(u) = s.uploads.iter_mut().find(|u| u.id == id) { u.sent = 0 }); repaint(); }
 pub fn upload_phase(id: &str, p: Phase) { with(|s| if let Some(u) = s.uploads.iter_mut().find(|u| u.id == id) { if u.phase != Phase::Cancelled { u.phase = p } }); repaint(); }
 pub fn upload_cancel(id: &str) { with(|s| if let Some(u) = s.uploads.iter_mut().find(|u| u.id == id) { u.cancel.store(true, Ordering::SeqCst); u.phase = Phase::Cancelled; }); repaint(); }
 pub fn uploads() -> Vec<Upload> { with(|s| s.uploads.clone()) }

@@ -85,3 +85,23 @@ fn refusals_in_the_originals_words() {
     assert_eq!(refusal(403, "{\"message\":\"File extension blocked\"}"), crate::trq!("Blocked file"));
     assert_eq!(refusal(500, "x"), "http 500");
 }
+
+/// A share whose POST may have arrived is looked for by its clientTempId before it is sent again: it never shows twice.
+#[test]
+fn a_share_that_arrived_is_found_by_its_client_temp_id() {
+    let page = json!({"items": [{"id": "a1", "verb": "post"}, {"id": "a2", "verb": "share", "clientTempId": "tmp-7"}]});
+    assert!(shared_already(&page, "tmp-7"));
+    assert!(!shared_already(&page, "tmp-8"));
+    assert!(!shared_already(&page, ""), "no id, no match");
+    assert!(!shared_already(&json!({}), "tmp-7"));
+}
+
+/// The network's failures make an upload wait; a refusal fails it at once.
+#[test]
+fn only_the_networks_failures_make_an_upload_wait() {
+    assert!(matches!(Up::of(net::Fail::Offline, "x".into()), Up::Net(..)));
+    assert!(matches!(Up::of(net::Fail::Dropped, "x".into()), Up::Net(..)));
+    assert!(matches!(Up::of(net::Fail::Server(502), "x".into()), Up::Net(..)));
+    assert_eq!(Up::of(net::Fail::Rejected(413), "too large".into()), Up::Stop("too large".into()));
+    assert_eq!(Up::from(String::from("File not found")), Up::Stop("File not found".into()));
+}

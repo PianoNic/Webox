@@ -9,6 +9,10 @@ pub const STABLE_AFTER: Duration = Duration::from_secs(60);
 
 /// The reconnect wait while a socket is online for `up`: back to the first wait once it is stable, else unchanged.
 pub fn wait_after_online(wait_ms: u64, up: Duration) -> u64 { if up >= STABLE_AFTER { RECONNECT_FIRST_MS } else { wait_ms } }
+/// After a network change (cloud/net.rs) the socket reconnects after a short random pause instead of its back-off wait: the
+/// new address' DNS and routes settle, and not every client of a network reconnects in the same instant. `r`: random 0..1.
+pub const NETWORK_CHANGE_MS: (u64, u64) = (500, 2000);
+pub fn network_change_wait(r: f64) -> Duration { Duration::from_millis(NETWORK_CHANGE_MS.0 + ((NETWORK_CHANGE_MS.1 - NETWORK_CHANGE_MS.0) as f64 * r.clamp(0.0, 1.0)) as u64) }
 /// A ping that isn't answered within this closes the socket ("Pong not received"). Without it a dead TCP connection
 /// (sleep, network change) would stay "connected" forever and no event would arrive. The official client's pong check
 /// (0x1388 = 5000 ms).
@@ -54,15 +58,20 @@ pub(super) fn mercury(mut ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<S
     use tungstenite::{protocol::frame::coding::CloseCode, stream::MaybeTlsStream, Message as M};
     let mut wait_ms = RECONNECT_FIRST_MS;
     let mut down_since: Option<i64> = None; // when the last socket that was up went down (Unix ms), for the catch-up
+    let mut troubled = false; // a socket of this session failed or dropped: HTTP connections from before can't be trusted
     loop {
         if !session_current(gen) { return }
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let net_at = super::net::net_epoch(); // a network change after this reconnects the socket (cloud/net.rs)
         let conn = super::tls::connect_ws(socket_url(&ws, ms).as_str());
         let mut close: Option<(u16, String)> = None;
+        let mut changed = false;
         match conn {
-            Err(e) => dbg_conn(&format!("mercury connect error: {}", e.to_string().chars().take(120).collect::<String>())),
+            Err(e) => { troubled = true; dbg_conn(&format!("mercury connect error: {}", e.to_string().chars().take(120).collect::<String>())) }
             Ok((mut sock, resp)) => {
                 dbg_conn(&format!("mercury connected, http {}", resp.status()));
+                // Back after a drop: the keep-alive connections of the REST calls are as old as the dropped socket.
+                if std::mem::take(&mut troubled) { super::net::reset_pools("the socket is back"); }
                 // Short reads so the ping / pong timers and the session check run on time.
                 let t = Some(Duration::from_millis(500));
                 match sock.get_ref() {
@@ -80,6 +89,13 @@ pub(super) fn mercury(mut ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<S
                 let mut forced = None;
                 loop {
                     if !session_current(gen) { let _ = sock.close(None); let _ = sock.flush(); return }
+                    if super::net::net_epoch() != net_at {
+                        dbg_conn("mercury: the network changed, reconnecting");
+                        let _ = sock.close(Some(tungstenite::protocol::CloseFrame { code: CloseCode::Normal, reason: "Network changed".into() }));
+                        let _ = sock.flush();
+                        changed = true;
+                        break;
+                    }
                     if let Some((since, new_ws)) = take_reconnect(gen) {
                         dbg_conn(&format!("mercury: connected but stuck (chat events missed), reconnecting{}", if new_ws.is_some() { " on the refreshed registration" } else { "" }));
                         if let Some(w) = new_ws { ws = w; }
@@ -120,6 +136,8 @@ pub(super) fn mercury(mut ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<S
                 }
                 // This socket was up: the next one catches up from here (or from the requested point).
                 down_since = catchup_from(forced, online, down_since, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0));
+                super::net::socket(false);
+                troubled = true;
             }
         }
         if let Some((code, reason)) = &close {
@@ -130,10 +148,17 @@ pub(super) fn mercury(mut ws: String, gen: u64, jobs: Sender<Job>, kms: Sender<S
             }
         }
         let _ = out.send(Resp::Status("Reconnecting…".into()));
-        // Wait in small steps so a replaced session ends promptly.
-        let until = Instant::now() + Duration::from_millis(wait_ms);
-        while Instant::now() < until { if !session_current(gen) { return } std::thread::sleep(Duration::from_millis(250)); }
-        wait_ms = (wait_ms * 2).min(RECONNECT_MAX_MS);
+        // Wait in small steps so a replaced session ends promptly. A network change (or the network back) cuts the back-off
+        // short: one attempt after a short random pause. The back-off itself goes on doubling, so a flapping network does not
+        // turn into a reconnect storm.
+        let until = Instant::now() + if changed { network_change_wait(backoff::jitter()) } else { Duration::from_millis(wait_ms) };
+        let seen = super::net::net_epoch();
+        while Instant::now() < until {
+            if !session_current(gen) { return }
+            if super::net::net_epoch() != seen { std::thread::sleep(network_change_wait(backoff::jitter())); break }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        if !changed { wait_ms = (wait_ms * 2).min(RECONNECT_MAX_MS); }
     }
 }
 
@@ -164,6 +189,7 @@ fn handle<S: std::io::Read + std::io::Write>(t: &str, sock: &mut tungstenite::We
                 let _ = jobs.send(Job::Catchup(since));
             }
             *online = true;
+            super::net::socket(true); // writes waiting for the network go out (cloud/start.rs)
         }
         "encryption.kms_message" => for m in v["data"]["encryption"]["kmsMessages"].as_array().into_iter().flatten() {
             if let Some(s) = m.as_str() { let _ = kms.send(s.to_string()); }
@@ -191,7 +217,7 @@ fn handle<S: std::io::Read + std::io::Write>(t: &str, sock: &mut tungstenite::We
         _ => {}
     }
     // The first event of any kind also means the socket is up (the registration status may not come on every server).
-    if !*online && !event.is_empty() { if let Some(since) = down_since { let _ = jobs.send(Job::Catchup(since)); } *online = true; }
+    if !*online && !event.is_empty() { if let Some(since) = down_since { let _ = jobs.send(Job::Catchup(since)); } *online = true; super::net::socket(true); }
     Flow::Go
 }
 
@@ -294,6 +320,14 @@ mod tests {
         assert!(online);
         assert!(matches!(jobs_rx.try_recv(), Ok(Job::Catchup(1_000))));
         assert!(jobs_rx.try_recv().is_err(), "one catch-up");
+    }
+
+    /// A network change reconnects after half a second to two seconds, whatever the back-off had reached.
+    #[test]
+    fn a_network_change_reconnects_within_two_seconds() {
+        assert_eq!(network_change_wait(0.0), Duration::from_millis(500));
+        assert_eq!(network_change_wait(1.0), Duration::from_millis(2000));
+        assert!(network_change_wait(0.5) < Duration::from_millis(RECONNECT_FIRST_MS));
     }
 
     #[test]

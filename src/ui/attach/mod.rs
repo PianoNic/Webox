@@ -410,9 +410,12 @@ impl App {
                 let tx = r.left() + 36.0;
                 let right_w = if failed.is_some() { 150.0 } else { 220.0 };
                 let mut job = egui::text::LayoutJob::default();
-                if failed.is_none() && !before.is_empty() { job.append(&before, 0.0, egui::TextFormat::simple(F::Secondary.font(), t.text1)); }
+                if failed.is_none() && phase != Phase::Waiting && !before.is_empty() { job.append(&before, 0.0, egui::TextFormat::simple(F::Secondary.font(), t.text1)); }
                 job.append(&name, 0.0, egui::TextFormat::simple(F::Secondary.semibold(), t.text1));
+                // the network is gone: the upload waits and starts over by itself once it is back (cloud/net.rs)
+                let waiting = phase == Phase::Waiting;
                 if let Some(e) = &failed { job.append(&format!(" – {}", crate::trq!("Failed: %1", e)), 0.0, egui::TextFormat::simple(F::Secondary.font(), hex(0xFC8B98))); }
+                else if waiting { job.append(&format!(" – {}", tr("Waiting for connection…")), 0.0, egui::TextFormat::simple(F::Secondary.font(), t.text2)); }
                 else { job.append(&rest, 0.0, egui::TextFormat::simple(F::Secondary.font(), t.text1)); }
                 job.wrap = egui::text::TextWrapping { max_width: r.width() - 36.0 - right_w, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                 let g = ui.fonts(|f| f.layout_job(job));
@@ -432,6 +435,8 @@ impl App {
                         fs_::upload_remove(&u.id);
                         if let Some(l) = self.messages.get_mut(space) { l.retain(|m| m.id != u.id); }
                     }
+                } else if waiting {
+                    if xs.on_hover_text(tr("Cancel")).clicked() { fs_::upload_cancel(&u.id); }
                 } else {
                     let pct = percent(sent, u.total);
                     let br = Rect::from_min_max(pos2(xr.left() - 170.0, r.center().y - 2.0), pos2(xr.left() - 56.0, r.center().y + 2.0));

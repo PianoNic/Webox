@@ -16,7 +16,8 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
     super::crypto::forget_key_misses();
     std::thread::spawn(move || {
         let (kms_tx, kms_rx) = channel::<String>();
-        let agent = super::tls::agent().timeout(Duration::from_secs(30)).build();
+        super::net::start_monitor(); // network changes: fresh connection pools, the socket reconnects (cloud/net.rs)
+        let agent = super::net::session_agent();
         // The key service gets its own reduced-scope token; fall back to the main one.
         let kms_token = kms_src.and_then(|(r, base)| match crate::cloud::auth::refresh_kms(&r, &base) {
             Ok(t) => { dbg_conn("got KMS-scoped token"); Some(t.access) }
@@ -39,8 +40,12 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
         // like the official client (the sign-in's registration was the first).
         let mut watch = super::chat_watch::Watch::new(Instant::now(), session::server_date_ms(), backoff::jitter());
         let mut refresh_at = Instant::now() + session::refresh_wait(true, backoff::jitter());
+        // The user's writes that failed because the network was gone (cloud/offline.rs).
+        let mut parked: super::net::Pending<super::offline::Parked> = Default::default();
         loop {
             if !session_current(gen) { dbg_conn("session replaced, job loop ends"); break }
+            // After a network change the agent is a new one: no request reuses a dead keep-alive connection (cloud/net.rs).
+            s.agent = super::net::session_agent();
             // A 401 renewed the bearer inside `http()`: later requests (and threads cloning `s.token`) use the new one.
             let live = live_token();
             if !live.is_empty() && live != s.token { if s.kms_token == s.token { s.kms_token = live.clone(); } s.token = live; }
@@ -68,8 +73,25 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                     s.subscribe_presence(&want);
                 }
             }
+            // Writes that waited for the network too long fail now, as they would have at once before.
+            for p in parked.expired(Instant::now()) {
+                super::offline::show(&p.req, Some(&p.err));
+                let (ui, log) = super::report::report(true, &p.err);
+                dbg_conn(&format!("gave up waiting for the network: {log}"));
+                if let Some(m) = ui { if out.send(Resp::Error(m)).is_err() { break; } }
+            }
+            // A waiting write goes out again when the network is back or its wait is over (call jobs first).
+            let retry = if jobs.urgent_waiting() { None } else { parked.due(Instant::now(), super::net::restored()) };
+            let since = retry.as_ref().map(|(_, t)| *t);
             // Call requests and Locus events first (job_queue.rs), the rest in arrival order.
-            let job = match jobs.next(Duration::from_secs(1)) {
+            let job = if let Some((p, _)) = retry { Job::Ui(p.req) } else { match jobs.next(Duration::from_secs(1)) {
+                // a write while others wait for the network goes behind them: the order is kept
+                Ok(Job::Ui(r)) if !parked.is_empty() && super::offline::copy(&r).is_some() => {
+                    super::offline::show(&r, None);
+                    let now = Instant::now();
+                    parked.park(super::offline::Parked { req: r, err: crate::trq!("No connection to Webex.").into_owned() }, now, now);
+                    continue
+                }
                 Ok(j) => j,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     super::http_meter::tick(); // the request summary, every 5 min with the debug log on
@@ -78,7 +100,8 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                     continue
                 }
                 Err(_) => break,
-            };
+            } };
+            let copy = if let Job::Ui(r) = &job { super::offline::copy(r) } else { None };
             if let Job::Ui(Req::Call(c)) = &job { dbg_conn(&format!("call: {} job starts (t={} ms, {} other jobs waiting)", super::call_log::req_word(c), super::call_log::mono_ms(), jobs.waiting())); }
             let user = super::report::user_started(&job);
             let (name, op) = super::report::job_name(&job);
@@ -94,14 +117,14 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 Job::Ui(Req::Typing(id)) => s.send_typing(&id),
                 Job::Typing(d) => { s.typing_event(&d); Ok(()) }
                 Job::TypingTtl(id, ttl) => { s.typing_ttl(&id, ttl); Ok(()) }
-                Job::Ui(Req::Send(id, text)) => s.send(&id, &text).and_then(|_| s.after_write(&id)),
+                Job::Ui(Req::Send(id, text)) => s.send(&id, &text).and_then(|_| after_write(&mut s, &id)),
                 Job::Ui(Req::Meetings) => s.meetings(),
-                Job::Ui(Req::Delete(id, m)) => s.delete(&id, &m).and_then(|_| s.after_write(&id)),
+                Job::Ui(Req::Delete(id, m)) => s.delete(&id, &m).and_then(|_| after_write(&mut s, &id)),
                 Job::Ui(Req::Ack(id, m)) => s.ack(&id, &m),
-                Job::Ui(Req::React(id, m, n)) => s.react(&id, &m, &n).and_then(|_| s.after_write(&id)),
+                Job::Ui(Req::React(id, m, n)) => s.react(&id, &m, &n).and_then(|_| after_write(&mut s, &id)),
                 Job::Ui(Req::FullImage(k)) => s.full_image(&k),
                 Job::Ui(Req::MessagesBefore(id)) => s.older_messages(&id),
-                Job::Ui(Req::Unreact(id, r)) => s.unreact(&id, &r).and_then(|_| s.after_write(&id)),
+                Job::Ui(Req::Unreact(id, r)) => s.unreact(&id, &r).and_then(|_| after_write(&mut s, &id)),
                 Job::Ui(Req::ReactorNames(id, msg)) => s.reactor_names(&id, &msg),
                 Job::Ui(Req::Favorite(id, on)) => s.favorite(&id, on).and_then(|_| s.spaces()),
                 Job::Ui(Req::Hide(id)) => s.hide(&id).and_then(|_| s.spaces()),
@@ -117,9 +140,9 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 Job::Activity(a) => s.incoming(&a),
                 Job::Presence(d) => { s.presence_event(&d); Ok(()) }
                 Job::Ui(Req::Call(c)) => s.call_req(c),
-                Job::Ui(Req::SendGif { space, url, title, width, height }) => s.send_gif(&space, &url, &title, width, height).and_then(|_| s.after_write(&space)),
+                Job::Ui(Req::SendGif { space, url, title, width, height }) => s.send_gif(&space, &url, &title, width, height).and_then(|_| after_write(&mut s, &space)),
                 Job::Ui(Req::Post { space, text, markdown, mentions, kind }) => {
-                    s.post_rich(&space, &text, markdown, &mentions, kind.parent()).and_then(|_| s.after_write(&space))
+                    s.post_rich(&space, &text, markdown, &mentions, kind.parent()).and_then(|_| after_write(&mut s, &space))
                 }
                 Job::Locus(d) => s.locus_event(&d),
                 Job::Ui(Req::SetPresence { status, ttl }) => { s.keep.on_manual(&status, ttl, keepalive_now()); s.set_presence(&status, ttl) }
@@ -131,7 +154,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 Job::Ui(Req::Flags) => s.flags_load(),
                 Job::Ui(Req::MarkUnread { space, msg }) => s.mark_unread(&space, &msg),
                 Job::Ui(Req::PostQuote { space, text, markdown, mentions, quoted_html, quoted_text, quoted_files, author, author_email, parent }) =>
-                    s.post_quote(&space, &text, markdown, &mentions, &quoted_html, &quoted_text, &quoted_files, &author, &author_email, parent.as_deref()).and_then(|_| s.after_write(&space)),
+                    s.post_quote(&space, &text, markdown, &mentions, &quoted_html, &quoted_text, &quoted_files, &author, &author_email, parent.as_deref()).and_then(|_| after_write(&mut s, &space)),
                 Job::Ui(Req::CallHistory) => s.call_history(),
                 Job::Ui(Req::DeleteCalls(ids)) => s.delete_calls(&ids),
                 Job::Ui(Req::Calendar) => s.calendar(),
@@ -140,6 +163,20 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 Job::Ui(Req::PersonInfo { id, email }) => s.person_info(&id, &email),
                 Job::Ui(Req::SpaceOp(op)) => s.space_op(op),
             };
+            // A write that never reached the service waits for the network (cloud/offline.rs) instead of failing.
+            let r = match (r, copy) {
+                (Err(e), Some(c)) if super::offline::waits(&c, &e, super::net::socket_up()) => {
+                    dbg_conn(&format!("write waits for the network ({} waiting): {}", parked.len() + 1, super::report::failure_log(&e)));
+                    super::offline::show(&c, None);
+                    let (now, p) = (Instant::now(), super::offline::Parked { req: c, err: e });
+                    match since { Some(t) => parked.again(p, t, now), None => parked.park(p, now, now) }
+                    drop(trace);
+                    continue
+                }
+                (r, _) => { if since.is_some() { parked.done(Instant::now()); } r }
+            };
+            // What followed a write that went out failed: the write is done, the echo fallback reloads the space later.
+            let r = match r { Err(e) if e.starts_with(super::offline::AFTER_WRITE) => { dbg_conn(&super::report::report(false, &e).1); Ok(()) } r => r };
             // background failures only reach the debug log; the user's own actions get a short message (report.rs)
             if let Err(e) = r {
                 trace.failed(&e);
@@ -152,6 +189,9 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
     });
     Client { tx, rx }
 }
+
+/// `after_write` with its error marked (cloud/offline.rs `AFTER_WRITE`): the write itself went out, so it is never repeated.
+fn after_write(s: &mut Session, space: &str) -> Result<(), String> { s.after_write(space).map_err(|e| format!("{}{e}", super::offline::AFTER_WRITE)) }
 
 /// Hands every cloud answer / live event to the UI and wakes it at once (no batching).
 pub(super) fn forward(from_cloud: Receiver<Resp>, to_ui: Sender<Resp>, wake: impl Fn()) {
