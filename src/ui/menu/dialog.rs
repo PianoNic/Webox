@@ -56,6 +56,7 @@ pub(crate) fn webex_dialog_bg(ctx: &egui::Context, t: &Th, k: &str, title: &str,
         });
     });
     if result.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) { result = Some("cancel".into()); }
+    super::dialog_drawn(ctx, k, &result);
     result
 }
 
