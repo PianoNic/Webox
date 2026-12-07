@@ -218,10 +218,13 @@ impl App {
             ui.painter().rect_filled(sf, 8.0, k.input_bg);
             ui.painter().rect_stroke(sf, 8.0, Stroke::new(if focused { 2.0_f32 } else { 1.0_f32 }, if focused { k.focus } else { k.outline }), egui::StrokeKind::Inside);
         }
-        self.icons.paint(ui, "search-regular", Rect::from_center_size(sf.left_center() + Vec2::new(16.0, 0.0), Vec2::splat(16.0)), t.text2);
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(sf.min + Vec2::new(32.0, 0.0), sf.max - Vec2::new(28.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        
-        let r = c.add(egui::TextEdit::singleline(&mut s.search).id(id).frame(false).margin(Vec2::ZERO).font(F::Body.font()).hint_text(RichText::new(tr(SEARCH_HINT)).color(t.text2).size(14.0)).desired_width(sf.width() - 60.0));
+        // The pill look puts the magnifier at the right end (where the clear button goes once there is text), so the hint
+        // starts at the left and long ones fit the navigation's width (SEARCH_TEXT_INSET).
+        let (text_l, text_r) = if pill::on() { SEARCH_TEXT_INSET } else { (32.0, 28.0) };
+        if !pill::on() { self.icons.paint(ui, "search-regular", Rect::from_center_size(sf.left_center() + Vec2::new(16.0, 0.0), Vec2::splat(16.0)), t.text2); }
+        else if s.search.is_empty() { self.icons.paint(ui, "search-regular", Rect::from_center_size(sf.right_center() - Vec2::new(14.0, 0.0), Vec2::splat(16.0)), t.text2); }
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(sf.min + Vec2::new(text_l, 0.0), sf.max - Vec2::new(text_r, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        let r = c.add(egui::TextEdit::singleline(&mut s.search).id(id).frame(false).margin(Vec2::ZERO).font(F::Body.font()).hint_text(RichText::new(tr(SEARCH_HINT)).color(t.text2).size(14.0)).desired_width(sf.width() - text_l - text_r));
         if r.changed() { s.edited = now; }
         if r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter)) { s.applied = s.search.clone(); }
         if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) { s.search.clear(); s.applied.clear(); }
@@ -308,6 +311,8 @@ fn close_target(history: &[(Tab, Option<String>)], hpos: usize) -> Option<usize>
 }
 
 const SEARCH_HINT: &str = "Search the settings"; // Webox wording: the pack's "Search settings" reads "Sucheinstellungen" in German
+/// The pill look's search field: the text's inset from the left and the right end (the magnifier / clear button).
+pub(super) const SEARCH_TEXT_INSET: (f32, f32) = (8.0, 28.0);
 
 /// Calling > Calling dock > "Turn on the calling dock" (bool, default true).
 pub(crate) const DOCK_ENABLED: &str = "calling_dock";
