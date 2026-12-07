@@ -72,10 +72,36 @@ pub(crate) fn message_items(m: &Message, flagged: bool) -> Vec<menu::Entry> {
     v
 }
 
+/// The message's entries in a theme's flat look, in Discord's groups: the quick reactions (`quick`) and "Add reaction ›";
+/// Edit message (mine), the thread entry, Forward; Copy text, Quote, Mark unread (not mine), Copy message link, Remind me ›,
+/// Flag; Delete message (mine, red). Webox has no thread view of its own (a thread opens under its root in the list), so
+/// "Reply" and "Create thread" are one entry: "Create thread" on a message without replies, else "Reply in thread".
+/// Pinning and translation have no service yet and are left out (the flat look shows only what can be done).
+pub(crate) fn discord_message_items(m: &Message, flagged: bool, has_replies: bool, quick: Vec<String>) -> Vec<menu::Entry> {
+    let mut v = vec![menu::Entry::Reactions(quick), menu::Item::new("react", tr("Add reaction")).icon("reactions-regular").submenu().entry(), menu::Entry::Sep];
+    if m.mine { v.push(menu::Item::new("edit", tr("Edit message")).icon("edit-regular").entry()); }
+    let thread = if m.parent.is_empty() && !has_replies { tr("Create thread") } else { tr("Reply in thread") };
+    v.push(menu::Item::new("reply", thread).icon("reply-list-regular").entry());
+    v.push(menu::Item::new("forward", tr("Forward")).icon("forward-message-regular").entry());
+    v.push(menu::Entry::Sep);
+    v.push(menu::Item::new("copy-message", tr("Copy text")).icon("copy-regular").entry());
+    v.push(menu::Item::new("quote", tr("Quote message")).icon("text-blockquote_12").entry());
+    if !m.mine { v.push(menu::Item::new("unread", tr("Mark unread")).icon("mark-as-unread-regular").entry()); }
+    v.push(menu::Item::new("copy-msg-link", tr("Copy message link")).icon("link-regular").entry());
+    v.push(menu::Item::new("remind", tr("Remind me in")).icon("alarm-regular").submenu().entry());
+    v.push(menu::Item::new("flag", if flagged { tr("Unflag message") } else { tr("Flag message") }).icon(if flagged { "flag-filled" } else { "flag-regular" }).entry());
+    if m.mine { v.push(menu::Entry::Sep); v.push(menu::Item::new("delete", tr("Delete message")).icon("delete-regular").danger().entry()); }
+    v
+}
+
 impl App {
     /// The entries of the "···" menu and the right-click menu (after the right-click menu's own text entries).
     pub(crate) fn msg_menu_entries(&self, id: &str, m: &Message) -> Vec<menu::Entry> {
-        let mut v = message_items(m, self.flags.contains(&(id.to_string(), m.id.clone())));
+        let flagged = self.flags.contains(&(id.to_string(), m.id.clone()));
+        let mut v = if menu::flat() {
+            let has_replies = self.messages.get(id).is_some_and(|l| l.iter().any(|x| x.parent == m.id));
+            discord_message_items(m, flagged, has_replies, self.recent_reactions(4))
+        } else { message_items(m, flagged) };
         // With a reminder set, the official client's pair: "Edit reminder ›" and "Remove reminder".
         if self.msgx.reminders.iter().any(|r| r.msg == m.id) {
             if let Some(i) = v.iter().position(|e| matches!(e, menu::Entry::Item(it) if it.id == "remind")) {
@@ -328,5 +354,23 @@ mod tests {
         assert_eq!(message_link("c-1", "a-2"), "webexteams://im?space=c-1&message=a-2");
         assert_eq!(quote_preview("\n  first line \nsecond"), "first line");
         assert_eq!(quote_preview(""), "");
+    }
+
+    #[test]
+    fn the_flat_message_menu_has_discords_groups() {
+        let mine = Message { id: "m1".into(), mine: true, ..Default::default() };
+        let quick = crate::ui::emoji_picker::quick_reactions(&["\u{1F389}".into(), "\u{1F44D}".into()], 4);
+        assert_eq!(quick, ["\u{1F389}", "\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}"], "recents first, then the defaults, each once");
+        let v = discord_message_items(&mine, false, false, quick);
+        let ids: Vec<String> = v.iter().map(|e| match e { menu::Entry::Item(i) => i.id.clone(), menu::Entry::Sep => "-".into(), menu::Entry::Reactions(r) => format!("quick{}", r.len()), _ => "?".into() }).collect();
+        assert_eq!(ids, ["quick4", "react", "-", "edit", "reply", "forward", "-", "copy-message", "quote", "copy-msg-link", "remind", "flag", "-", "delete"]);
+        let label = |v: &[menu::Entry], id: &str| v.iter().find_map(|e| match e { menu::Entry::Item(i) if i.id == id => Some(i.label.clone()), _ => None }).unwrap();
+        assert_eq!(label(&v, "reply"), tr("Create thread"));
+        // Someone else's message with replies: no edit or delete, "Mark unread", the thread entry replies in the thread.
+        let theirs = Message { id: "m2".into(), ..Default::default() };
+        let v = discord_message_items(&theirs, false, true, vec![]);
+        assert!(v.iter().all(|e| !matches!(e, menu::Entry::Item(i) if i.id == "edit" || i.id == "delete")));
+        assert!(v.iter().any(|e| matches!(e, menu::Entry::Item(i) if i.id == "unread")));
+        assert_eq!(label(&v, "reply"), tr("Reply in thread"));
     }
 }

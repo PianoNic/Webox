@@ -98,9 +98,10 @@ registry! {
     DialogInputRadius = "dialog.input.radius" => 3.0,
     /// Menus and popovers in the `"popups": "flat"` look (theme manifest): the surface's corner radius and inner padding, the
     /// smallest menu width, the rows' height and corner radius, a tooltip's corner radius, a person's popout width.
-    MenuRadius = "menu.radius" => 4.0,
+    MenuRadius = "menu.radius" => 8.0,
     MenuPad = "menu.padding" => 8.0,
-    MenuWidth = "menu.width" => 220.0,
+    MenuWidth = "menu.width" => 188.0,
+    MenuWidthMax = "menu.width.max" => 260.0,
     MenuItemHeight = "menu.item.height" => 32.0,
     MenuItemRadius = "menu.item.radius" => 2.0,
     TooltipRadius = "tooltip.radius" => 4.0,
@@ -163,6 +164,7 @@ fn r_text2_lit(t: &Th) -> Color32 { t.text2.lerp_to_gamma(t.text1, 0.5) }
 fn r_sep(t: &Th) -> Color32 { t.sep }
 fn r_green(t: &Th) -> Color32 { t.green }
 fn r_accent(t: &Th) -> Color32 { t.accent }
+fn r_text1(t: &Th) -> Color32 { t.text1 }
 fn r_search(t: &Th) -> Color32 { t.search }
 fn r_pill(t: &Th) -> Color32 { t.pill }
 
@@ -213,9 +215,10 @@ registry! {
     /// white text), a destructive row's hover, the separators; the tooltips' surface.
     MenuBackground = "menu.background" => Def::LightDark(0xFFFFFF, 0x111214),
     MenuText = "menu.item.text" => Def::LightDark(0x4E5058, 0xB5BAC1),
-    MenuHover = "menu.item.background:hovered" => Def::Role(r_accent),
-    MenuHoverText = "menu.item.text:hovered" => Def::Rgb(0xFFFFFF),
-    MenuDangerHover = "menu.danger.background:hovered" => Def::Rgb(0xDA373C),
+    MenuHover = "menu.item.background:hovered" => Def::Alpha(0x97979F, 0.16),
+    MenuPressed = "menu.item.background:pressed" => Def::Alpha(0x97979F, 0.24),
+    MenuHoverText = "menu.item.text:hovered" => Def::Role(r_text1),
+    MenuDangerHover = "menu.danger.background:hovered" => Def::Alpha(0xDA373C, 0.12),
     MenuSeparator = "menu.separator" => Def::LightDark(0xE1E2E4, 0x2E2F34),
     MenuBorder = "menu.border" => Def::LightDark(0xE3E5E8, 0x1E1F22),
     TooltipBackground = "tooltip.background" => Def::LightDark(0xFFFFFF, 0x111214),
@@ -254,6 +257,10 @@ registry! {
     /// Night Chat's self panel under the space list and the empty "Active now" card, and the panel's border.
     NightPanel = "night.panel.background" => Def::Rgb(0x202024),
     NightPanelBorder = "night.panel.border" => Def::Rgb(0x252529),
+    /// The self panel's microphone and headphones buttons while muted / deafened: the slashed icon in red on a red tint.
+    SelfPanelActive = "self_panel.button.active" => Def::Rgb(0xF23F43),
+    SelfPanelActiveBg = "self_panel.button.background:active" => Def::Alpha(0xF23F43, 0.12),
+    SelfPanelActiveBgHover = "self_panel.button.background:active_hovered" => Def::Alpha(0xF23F43, 0.2),
     /// Night Chat's ghost buttons (self panel) on hover: #97979f at 16 %.
     NightButtonHover = "night.button.background:hovered" => Def::Alpha(0x97979F, 0.16),
     /// Night Chat's "Active now" cards.

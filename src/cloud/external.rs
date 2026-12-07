@@ -26,7 +26,7 @@ pub(super) fn blocked(r: &Req) -> bool {
                 locus::controls::Ctl::Mute(a, _) | locus::controls::Ctl::Hand(a, _) | locus::controls::Ctl::Remove(a) | locus::controls::Ctl::Invite(a) => any(&[a]),
                 locus::controls::Ctl::EndAll => false,
             },
-            locus::CallReq::Answer(_) | locus::CallReq::HangUp | locus::CallReq::Mute(_) | locus::CallReq::Devices(_) | locus::CallReq::SmartMic(_)
+            locus::CallReq::Answer(_) | locus::CallReq::HangUp | locus::CallReq::Mute(_) | locus::CallReq::Volume(_) | locus::CallReq::Devices(_) | locus::CallReq::SmartMic(_)
             | locus::CallReq::Audit | locus::CallReq::Cleanup | locus::CallReq::Dtmf(_) | locus::CallReq::Share(_) | locus::CallReq::Video(_) => false,
         },
         Req::SearchMessages(super::SearchQuery { rid: _, text: _, spaces, from, files: _, before: _ }) => list(spaces) || list(from),

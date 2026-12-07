@@ -34,7 +34,9 @@ pub(crate) struct ProfileCard { pub name: String, pub email: String, pub photo: 
 #[derive(Clone)]
 pub(crate) enum Entry { Item(Item), Sep, Title(String), Profile(ProfileCard),
     /// A labelled slider (0 to 1), e.g. a volume: dragging or clicking it reports `<id>=<value>` and keeps the menu open.
-    Slider { id: String, label: String, value: f32 } }
+    Slider { id: String, label: String, value: f32 },
+    /// A row of quick-reaction tiles (emoji): a click reports `quick:<emoji>`.
+    Reactions(Vec<String>) }
 
 /// Profile card geometry (pt): card height, banner height, avatar size and the name / e-mail / first item positions.
 const CARD_H: f32 = 236.0;
@@ -79,7 +81,7 @@ fn pal_for(t: &Th, flat: bool) -> Pal {
     if flat {
         let hover = t.c(C::MenuHover);
         let text = t.c(C::MenuText);
-        return Pal { bg: t.c(C::MenuBackground), border: t.c(C::MenuBorder), hover, pressed: hover.gamma_multiply(0.85), text, text2: alpha(text, 0.75), dim: alpha(text, 0.45),
+        return Pal { bg: t.c(C::MenuBackground), border: t.c(C::MenuBorder), hover, pressed: t.c(C::MenuPressed), text, text2: alpha(text, 0.75), dim: alpha(text, 0.45),
             sep: t.c(C::MenuSeparator), danger: t.c(C::Danger), hover_text: t.c(C::MenuHoverText), danger_hover: t.c(C::MenuDangerHover) };
     }
     let text = t.at(tok!("label-primary-text"));
@@ -115,6 +117,8 @@ const PAD: f32 = 8.0;
 const CARET: f32 = 12.0;
 /// A slider row: its label, then the track.
 const SLIDER_H: f32 = 52.0;
+/// The quick-reaction row: 40 pt tiles and 4 below them.
+const REACT_H: f32 = 44.0;
 
 /// The new scroll offset after a wheel / touch pad delta (positive delta = content moves down = offset decreases), kept in 0..=max.
 pub(crate) fn wheel_offset(off: f32, delta: f32, max: f32) -> f32 { (off - delta).clamp(0.0, max.max(0.0)) }
@@ -130,9 +134,9 @@ pub(crate) fn scroll_into_view(off: f32, row_top: f32, row_h: f32, view_h: f32, 
 fn entry_h(e: &Entry, flat: bool) -> f32 {
     if flat { // rows menu.item.height, two-line rows 12 more, separators 1 pt with 4 above and below
         let ih = L::MenuItemHeight.get();
-        return match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { ih + 12.0 } else { ih }, Entry::Sep => 9.0, Entry::Title(_) => 28.0, Entry::Profile(_) => CARD_H - PAD + CARD_GAP, Entry::Slider { .. } => SLIDER_H };
+        return match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { ih + 12.0 } else { ih }, Entry::Sep => 9.0, Entry::Title(_) => 28.0, Entry::Profile(_) => CARD_H - PAD + CARD_GAP, Entry::Slider { .. } => SLIDER_H, Entry::Reactions(_) => REACT_H };
     }
-    let dm = crate::ui::theme::density::m(); match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { dm.menu_item2_h } else { dm.menu_item_h }, Entry::Sep => SEP_H, Entry::Title(_) => TITLE_H, Entry::Slider { .. } => SLIDER_H,
+    let dm = crate::ui::theme::density::m(); match e { Entry::Item(it) => if it.avatar.is_some() || it.sub.is_some() { dm.menu_item2_h } else { dm.menu_item_h }, Entry::Sep => SEP_H, Entry::Title(_) => TITLE_H, Entry::Slider { .. } => SLIDER_H, Entry::Reactions(_) => REACT_H,
     Entry::Profile(_) => CARD_H - PAD + CARD_GAP } }
 
 /// A menu anchored at `anchor`. Returns the id of the picked item (the menu closes itself on a pick, Esc, or a click elsewhere).
@@ -146,6 +150,9 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
     // The tray menu's window is sized for the Webex rows (platform/notify/hub.rs): it keeps them in every theme.
     let fl = flat() && k != "tray";
     let p = pal_for(t, fl);
+    // The flat look shows only what can be done: unavailable rows are left out (and the separators they leave doubled).
+    let shown;
+    let items: &[Entry] = if fl && !k.starts_with("dropdown-") { shown = available(items); &shown } else { items };
     // The flat look: its own padding, no caret, no border.
     let pad = if fl { L::MenuPad.get() } else { PAD };
     let caret = caret && !fl;
@@ -172,7 +179,7 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
         }
         _ => 0.0,
     }).fold(0.0_f32, f32::max);
-    let (w, full_h) = (width.unwrap_or(if fl { L::MenuWidth.get() } else { WIDTH }.max(need)), body_h + if side == Side::Right { 0.0 } else { cd });
+    let (w, full_h) = (width.unwrap_or(if fl { L::MenuWidth.get().max(need).min(L::MenuWidthMax.get()) } else { WIDTH.max(need) }), body_h + if side == Side::Right { 0.0 } else { cd });
     let screen = ctx.screen_rect();
     // A menu taller than the window scrolls (wheel / touch pad over it; the arrow keys bring the highlighted row into view).
     let h = full_h.min((screen.height() - if tray { 0.0 } else { 16.0 }).max(80.0));
@@ -257,6 +264,9 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
             match e {
                 Entry::Sep => { pt.hline((row.left() + 4.0)..=(row.right() - 4.0), row.center().y, Stroke::new(1.0_f32, p.sep)); }
                 Entry::Title(s) => { pt.text(pos2(row.left() + 12.0, row.center().y), egui::Align2::LEFT_CENTER, s, F::Secondary.font(), p.text2); }
+                Entry::Reactions(list) => {
+                    if let Some(e) = reaction_tiles(ui, icons, &p, egui::Id::new(("webex-menu-react", k)), row, list) { picked = Some(format!("quick:{e}")); }
+                }
                 Entry::Slider { id, label, value } => {
                     if let Some(v) = slider_row(ui, t, &p, egui::Id::new(("webex-menu-slider", k, i)), row, label, *value, fl) {
                         picked = Some(format!("{id}={v:.3}"));
@@ -294,10 +304,10 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
                     let lit = it.enabled && (down || sel == Some(i));
                     let fill = if !lit { None } else if combo { Some(t.c(C::SelectRowHover)) } else if it.danger { Some(p.danger_hover) } else if down { Some(p.pressed) } else { Some(p.hover) };
                     if let Some(f) = fill { pt.rect_filled(row, rr, f); } else if it.boxed { pt.rect_filled(row, rr, alpha(p.text, 0.08)); }
-                    // A select's list keeps its text colour on hover (a lighter fill only); a menu's row turns white on the accent.
-                    let lit_text = lit && !combo;
-                    let col = if !it.enabled { p.dim } else if lit_text { p.hover_text } else if it.danger { p.danger } else if combo && (lit || it.checked) { t.c(C::SelectText) } else { p.text };
-                    let col2 = if lit_text { alpha(p.hover_text, 0.8) } else { p.text2 };
+                    // The hovered row: a subtle fill, its text in `menu.item.text:hovered`; a destructive row stays red.
+                    let lit_text = lit && !combo && !it.danger;
+                    let col = if !it.enabled { p.dim } else if it.danger { p.danger } else if lit_text { p.hover_text } else if combo && (lit || it.checked) { t.c(C::SelectText) } else { p.text };
+                    let col2 = p.text2;
                     flat_item(ui, icons, t, it, row, combo, col, col2);
                     rects.push((it.id.clone(), row));
                     if resp.clicked() { picked = Some(it.id.clone()); }
@@ -365,9 +375,9 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
     picked
 }
 
-/// One row of a flat-look menu in `row`: an avatar or presence dot at the left, the label (and its second line), and at the
-/// right the shortcut, the check, the submenu chevron or the icon, as Discord's menus place them. A select's list (`combo`)
-/// marks its current row with a filled round accent check.
+/// One row of a flat-look menu in `row`, as Discord's menus place things: an icon (muted, 18 pt), avatar or presence dot at
+/// the left, the label in medium weight (and its muted second line), and at the right the shortcut, the check or radio, or
+/// the submenu chevron. A select's list (`combo`) marks its current row with a filled round accent check.
 #[allow(clippy::too_many_arguments)]
 fn flat_item(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, it: &Item, row: Rect, combo: bool, col: Color32, col2: Color32) {
     let pt = ui.painter().clone();
@@ -379,7 +389,11 @@ fn flat_item(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, it: &Item, row
         tx = r.right() + 8.0;
     }
     if let Some(c) = it.dot { pt.circle_filled(pos2(row.left() + 8.0 + 5.0, row.center().y), 5.0, c); tx = row.left() + 8.0 + 10.0 + 8.0; }
-    // The right end: shortcut text, else the check, the chevron or the icon (18 pt).
+    if let (Some(ic), false, None, None) = (it.icon, combo, &it.avatar, it.dot) {
+        icons.paint(ui, ic, Rect::from_center_size(pos2(row.left() + 8.0 + 9.0, row.center().y), Vec2::splat(18.0)), if it.danger { col } else { col2 });
+        tx = row.left() + 8.0 + 18.0 + 8.0;
+    }
+    // The right end: shortcut text, then the check or radio, or the chevron.
     let mut rx = row.right() - if combo { 12.0 } else { 8.0 };
     if let Some(sc) = &it.shortcut {
         let r = pt.text(pos2(rx, row.center().y), egui::Align2::RIGHT_CENTER, sc, F::Secondary.font(), col2);
@@ -390,9 +404,8 @@ fn flat_item(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, it: &Item, row
     else if it.checked && combo { round_check(ui, icons, t, slot(rx).center(), 10.0); rx -= 20.0 + 8.0; }
     else if it.checked { icons.paint(ui, "check-bold", slot(rx).shrink(1.0), col); rx -= 18.0 + 8.0; }
     else if it.submenu { icons.paint(ui, "arrow-right-regular", slot(rx).shrink(3.0), col); rx -= 18.0 + 8.0; }
-    if !combo { if let Some(ic) = it.icon { icons.paint(ui, ic, slot(rx), col); rx -= 18.0 + 8.0; } }
     let fw = (rx + 8.0 - tx - 4.0).max(0.0);
-    let font = if combo { F::Title.font() } else { F::Body.font() };
+    let font = if combo { F::Title.font() } else { F::Body.semibold() };
     match &it.sub {
         Some(s) => {
             super::chrome::fit_text(&pt, tx, row.center().y - 8.0, &it.label, font, col, fw);
@@ -402,10 +415,28 @@ fn flat_item(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, it: &Item, row
     }
 }
 
+/// The quick-reaction tiles across `row`: 40 pt rounded squares on a light fill (lighter under the pointer) with the emoji
+/// at 24 pt, spread over the row's width. Returns the clicked emoji.
+fn reaction_tiles(ui: &mut egui::Ui, icons: &mut icons::Icons, p: &Pal, id: egui::Id, row: Rect, list: &[String]) -> Option<String> {
+    const TILE: f32 = 40.0;
+    let n = list.len().max(1) as f32;
+    let gap = ((row.width() - n * TILE) / (n - 1.0).max(1.0)).max(2.0);
+    let mut hit = None;
+    for (i, e) in list.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(row.left() + i as f32 * (TILE + gap), row.top()), Vec2::splat(TILE));
+        let resp = ui.interact(r, id.with(i), Sense::click());
+        ui.painter().rect_filled(r, 4.0, alpha(p.text, if resp.hovered() { 0.14 } else { 0.06 }));
+        icons.emoji(ui, e, Rect::from_center_size(r.center(), Vec2::splat(24.0)));
+        if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+        if resp.clicked() { hit = Some(e.clone()); }
+    }
+    hit
+}
+
 /// A radio mark at `c`: a ring in the row's text colour, or when selected a filled accent circle with a white dot.
 fn radio_mark(ui: &mut egui::Ui, t: &Th, c: egui::Pos2, on: bool, col: Color32) {
     let p = ui.painter();
-    if on { p.circle_filled(c, 9.0, t.c(C::MenuHover)); p.circle_stroke(c, 9.0, Stroke::new(1.0_f32, Color32::WHITE)); p.circle_filled(c, 4.0, Color32::WHITE); }
+    if on { p.circle_filled(c, 9.0, t.accent); p.circle_stroke(c, 9.0, Stroke::new(1.0_f32, Color32::WHITE)); p.circle_filled(c, 4.0, Color32::WHITE); }
     else { p.circle_stroke(c, 8.0, Stroke::new(2.0_f32, col)); }
 }
 
@@ -418,7 +449,8 @@ fn slider_row(ui: &mut egui::Ui, t: &Th, p: &Pal, id: egui::Id, row: Rect, label
     let track = Rect::from_min_max(pos2(row.left() + if fl { 8.0 } else { 12.0 }, row.top() + 30.0), pos2(row.right() - if fl { 8.0 } else { 12.0 }, row.top() + 38.0));
     let resp = ui.interact(track.expand2(Vec2::new(4.0, 8.0)), id, Sense::click_and_drag());
     let v = match resp.interact_pointer_pos() { Some(pos) if resp.dragged() || resp.clicked() || resp.is_pointer_button_down_on() => ((pos.x - track.left()) / track.width().max(1.0)).clamp(0.0, 1.0), _ => value };
-    let accent = if fl { t.c(C::MenuHover) } else { t.accent };
+    let accent = t.accent;
+    let _ = fl;
     pt.rect_filled(track, 4.0, alpha(p.text, 0.25));
     pt.rect_filled(Rect::from_min_max(track.min, pos2(track.left() + track.width() * v, track.bottom())), 4.0, accent);
     let knob = Rect::from_center_size(pos2(track.left() + track.width() * v, track.center().y), Vec2::new(10.0, 20.0));
@@ -427,9 +459,27 @@ fn slider_row(ui: &mut egui::Ui, t: &Th, p: &Pal, id: egui::Id, row: Rect, label
     ((v - value).abs() > 1e-4).then_some(v)
 }
 
+/// The rows a flat-look menu shows: disabled rows are left out (a disabled row that is the current choice stays, e.g. an
+/// unplugged device that is still chosen), then separators at the ends or next to each other and titles with nothing under
+/// them.
+pub(crate) fn available(items: &[Entry]) -> Vec<Entry> {
+    let kept: Vec<&Entry> = items.iter().filter(|e| !matches!(e, Entry::Item(it) if !it.enabled && !it.checked && it.radio != Some(true))).collect();
+    let mut out: Vec<Entry> = Vec::new();
+    for (i, e) in kept.iter().enumerate() {
+        let next_is_row = || kept[i + 1..].iter().take_while(|n| !matches!(n, Entry::Sep | Entry::Title(_))).next().is_some();
+        match e {
+            Entry::Sep if out.is_empty() || matches!(out.last(), Some(Entry::Sep)) || !kept[i + 1..].iter().any(|n| !matches!(n, Entry::Sep)) => {}
+            Entry::Title(_) if !next_is_row() => {}
+            _ => out.push((*e).clone()),
+        }
+    }
+    while matches!(out.last(), Some(Entry::Sep)) { out.pop(); }
+    out
+}
+
 /// Discord's selected mark: a filled accent circle of radius `r` with a white tick.
 pub(crate) fn round_check(ui: &mut egui::Ui, icons: &mut icons::Icons, t: &Th, c: egui::Pos2, r: f32) {
-    ui.painter().circle_filled(c, r, t.c(C::MenuHover));
+    ui.painter().circle_filled(c, r, t.accent);
     icons.paint(ui, "check-bold", Rect::from_center_size(c, Vec2::splat(r * 1.2)), Color32::WHITE);
 }
 

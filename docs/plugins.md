@@ -1327,6 +1327,7 @@ plan with them (docs/theming-engine.md, decision 7); they may still change until
 | `panel.toggle` | `panel`: `list` / `profile` (the profile panel beside a 1:1 conversation, `conversation` variant `profile_panel: side`) | |
 | `call.start` | `email`, `name`?, `video`? | no call in progress; `locus::call_allowed`; connected |
 | `call.hang_up`, `call.mute`, `call.video` | | a call is in progress; does what the call window's button does |
+| `voice.mute`, `voice.deafen` | | always: mutes / unmutes the microphone, or deafens (speaker silent, microphone muted) / undeafens (the microphone as before); unmuting while deafened undeafens. Kept across calls and restarts, applied to a running call at once (`write.calls`) |
 | `call.share` | | a call is in progress; the share picker, or our share stops (the call window's share button) |
 | `call.popout` | | a call is in progress; a call shown inside its conversation moves to the call window (closing that window brings it back) |
 | `call.join` | `space` | the space is known; no call in progress |
@@ -1351,7 +1352,8 @@ State keys (read-only):
 | `space.selected` | the selected space's id, or none |
 | `space.selected.direct`, `space.selected.closed` | bool |
 | `call.active` | bool |
-| `call.muted` | bool: my microphone is muted |
+| `call.muted` | bool: my microphone is muted (with or without a call; `voice.mute`) |
+| `voice.deafened` | bool: deafened: the speaker output silent and the microphone muted (`voice.deafen`) |
 | `call.state` | `incoming`, `connecting`, `ringing`, `connected`, `reconnecting` or `ended` (still on screen); none without a call |
 | `call.space` | the id of the call's conversation (the 1:1 space with the other side, or the space whose meeting it is), or none |
 | `call.name` | the call's name (the other side, or the space) |

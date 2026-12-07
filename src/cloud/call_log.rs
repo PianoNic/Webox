@@ -42,7 +42,7 @@ pub fn req_word(r: &crate::cloud::locus::CallReq) -> &'static str {
     use crate::cloud::locus::CallReq as C;
     match r {
         C::Dial(..) => "dial", C::Answer(_) => "answer", C::HangUp => "hang up / decline", C::Mute(true) => "mute", C::Mute(false) => "unmute",
-        C::Devices(_) => "devices", C::SmartMic(_) => "smart mic", C::Audit => "audit", C::Cleanup => "cleanup", C::Dtmf(_) => "keypad",
+        C::Devices(_) => "devices", C::Volume(_) => "volume", C::SmartMic(_) => "smart mic", C::Audit => "audit", C::Cleanup => "cleanup", C::Dtmf(_) => "keypad",
         C::Control(_) => "control", C::Share(Some(_)) => "share start", C::Share(None) => "share stop", C::JoinSpace(..) => "join space meeting",
         C::Video(Some(_)) => "camera on", C::Video(None) => "camera off",
     }
