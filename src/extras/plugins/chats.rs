@@ -4,7 +4,11 @@
 //! Every id gets `cloud::EXTERNAL_PREFIX` and the plugin's key in front, which the cloud layer refuses (cloud/external.rs).
 //!
 //! What a plugin gives is untrusted: ids, names and texts are cleaned and cut, lists are capped, HTML is only ever read by the
-//! message list's HTML-subset reader (which loads nothing).
+//! message list's HTML-subset reader (which loads nothing), an icon is checked like a theme's (`icons::check_svg`) or decoded
+//! within size limits and drawn from a small raster.
+//!
+//! `chats.provider` (optional, newer than the other methods) names the service, the heading of its chats and its icon; a plugin
+//! that never calls it gets its own name, "<name> contacts" and its initials.
 use super::{lock, Ctx, Plugins};
 use crate::cloud::{Message, Space, EXTERNAL_PREFIX};
 use serde_json::{json, Map, Value};
@@ -27,13 +31,29 @@ const TEXT_MAX: usize = 32_000;
 const HTML_MAX: usize = 64_000;
 /// A request for older messages counts as answered after this long.
 const OLDER_SECS: u64 = 30;
+/// `chats.provider`: the heading in characters, the icon's raster in px, a PNG's bytes and sides.
+const SECTION_MAX: usize = 40;
+const ICON_PX: u32 = 96;
+const PNG_MAX: usize = 256 << 10;
+const PNG_SIDE_MAX: u32 = 1024;
+
+/// The key of the made-up plugin of screenshot runs (`Plugins::sample_chats`), and its icon: a "T" on a rounded square.
+pub const SAMPLE: &str = "sample.chats";
+const SAMPLE_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="#5B5FC7"/><path d="M17 17h30v8H36v23h-8V25H17z" fill="#fff"/></svg>"##;
 
 #[derive(Default)]
 struct List { msgs: Vec<Message>, start: bool, older: Option<Instant>, generation: u32, touched: u64 }
 
+/// A plugin's icon, ready to become a texture; `id` changes with every new icon.
+#[derive(Clone)]
+pub struct Icon { pub id: u64, pub image: Arc<eframe::egui::ColorImage> }
+
 #[derive(Default)]
 struct Provider {
     label: String, status: (String, bool), spaces: Vec<Space>, lists: HashMap<String, List>,
+    /// `chats.provider` (English, shown through the plugin's translations `strings`), the plugin's own name, and whether it
+    /// gave its list or `chats.provider` (then it is a source of chats, with an icon in the navigation when shown apart).
+    name: String, section: String, icon: Option<Icon>, plugin_name: String, strings: super::i18n::Strings, shown: bool,
     /// Text typed per space and what is being sent (send id -> space, text); in memory only.
     drafts: HashMap<String, String>, sends: HashMap<String, (String, String)>, errors: Vec<String>, seq: u64,
 }
@@ -41,8 +61,12 @@ struct Provider {
 pub struct Chats { map: BTreeMap<String, Provider> }
 pub type Shared = Arc<Mutex<Chats>>;
 
-/// A row of the space list; `label` is where it comes from ("Teams").
-pub struct Row { pub id: String, pub title: String, pub direct: bool, pub unread: bool, pub label: String }
+/// A row of the space list; `label` is where it comes from ("Teams"), `plugin` the key of the plugin that gives it.
+pub struct Row { pub id: String, pub title: String, pub direct: bool, pub unread: bool, pub label: String, pub plugin: String }
+/// A plugin that gives chats: its key, the service's name ("Microsoft Teams"), the heading of its chats ("Teams chats") and
+/// its icon, each with the fallback for a plugin without `chats.provider`; how many of its chats are unread.
+#[derive(Clone)]
+pub struct Source { pub key: String, pub name: String, pub section: String, pub icon: Option<Icon>, pub unread: usize }
 /// The state of an open external chat besides its messages: `status` is the plugin's line (text, is an error).
 pub struct Info { pub title: String, pub label: String, pub status: (String, bool), pub sending: bool, pub loaded: bool }
 
@@ -70,6 +94,46 @@ fn flag(a: &Value, k: &str) -> bool { a.get(k).and_then(Value::as_bool).unwrap_o
 fn ok() -> Value { Value::Object(Map::new()) }
 fn error(e: &str) -> Value { json!({ "error": e }) }
 fn full(key: &str, id: &str) -> String { format!("{EXTERNAL_PREFIX}{key}:{id}") }
+/// The calling plugin's entry, with its name and translations.
+fn own<'a>(ch: &'a mut Chats, c: &Ctx) -> &'a mut Provider {
+    let p = ch.map.entry(c.plugin.clone()).or_default();
+    if p.plugin_name.is_empty() { (p.plugin_name, p.strings) = (c.name.clone(), c.strings.clone()); }
+    p
+}
+
+/// `icon_svg` (SVG markup, checked like a theme's icon) or `icon_png` (base64 PNG, at most 256 KB and 1024 px a side), drawn
+/// once into a small raster. None: neither given.
+fn icon(a: &Value) -> Result<Option<Icon>, String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let image = if let Some(svg) = a.get("icon_svg").and_then(Value::as_str) {
+        crate::icons::check_svg(svg.as_bytes()).map_err(|e| format!("icon_svg: {e}"))?;
+        crate::icons::raster_colour(svg.as_bytes(), ICON_PX).ok_or("icon_svg: cannot be drawn")?
+    } else if let Some(b64) = a.get("icon_png").and_then(Value::as_str) {
+        use base64::Engine;
+        if b64.len() > PNG_MAX / 3 * 4 + 8 { return Err("icon_png: larger than 256 KB".into()); }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "icon_png: not base64")?;
+        if bytes.len() > PNG_MAX { return Err("icon_png: larger than 256 KB".into()); }
+        let mut r = image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png);
+        let mut l = image::Limits::default();
+        (l.max_image_width, l.max_image_height, l.max_alloc) = (Some(PNG_SIDE_MAX), Some(PNG_SIDE_MAX), Some(16 << 20));
+        r.limits(l);
+        let img = r.decode().map_err(|_| "icon_png: not a PNG of at most 1024 x 1024 px")?.thumbnail(ICON_PX, ICON_PX).to_rgba8();
+        eframe::egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
+    } else { return Ok(None) };
+    Ok(Some(Icon { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), image: Arc::new(image) }))
+}
+
+/// `chats.provider {"name"?, "section"?, "icon_svg"?, "icon_png"?}`: the service's name, the heading of the plugin's chats and
+/// its icon; each call replaces the previous one. A broken icon refuses the whole call.
+pub(super) fn provider(c: &Ctx, a: &Value) -> Value {
+    let icon = match icon(a) { Ok(i) => i, Err(e) => return error(&e) };
+    let mut ch = lock(&c.chats);
+    let p = own(&mut ch, c);
+    (p.name, p.section, p.icon, p.shown) = (line(a.get("name"), NAME_MAX), line(a.get("section"), SECTION_MAX), icon, true);
+    drop(ch);
+    crate::ui::wake();
+    ok()
+}
 
 /// `chats.spaces {"label", "spaces": [{"id", "title", "direct"?, "unread"?}]}`: the plugin's chats, in display order.
 pub(super) fn spaces(c: &Ctx, a: &Value) -> Value {
@@ -86,9 +150,9 @@ pub(super) fn spaces(c: &Ctx, a: &Value) -> Value {
         out.push(Space { id: full(&c.plugin, &id), title: if title.is_empty() { label.clone() } else { title }, direct: flag(s, "direct"), unread: flag(s, "unread"), ..Default::default() });
     }
     let mut ch = lock(&c.chats);
-    let p = ch.map.entry(c.plugin.clone()).or_default();
+    let p = own(&mut ch, c);
     p.lists.retain(|id, _| out.iter().any(|s| &s.id == id));
-    (p.label, p.spaces) = (label, out);
+    (p.label, p.spaces, p.shown) = (label, out, true);
     drop(ch);
     crate::ui::wake();
     ok()
@@ -145,7 +209,7 @@ pub(super) fn messages(c: &Ctx, a: &Value) -> Value {
 
 /// `chats.status {"text", "error"?}`: a line above the message box of the plugin's chats; an empty text clears it.
 pub(super) fn status(c: &Ctx, a: &Value) -> Value {
-    lock(&c.chats).map.entry(c.plugin.clone()).or_default().status = (line(a.get("text"), STATUS_MAX), flag(a, "error"));
+    own(&mut lock(&c.chats), c).status = (line(a.get("text"), STATUS_MAX), flag(a, "error"));
     crate::ui::wake();
     ok()
 }
@@ -182,8 +246,19 @@ impl Plugins {
 
     /// The rows of the external chats, by plugin, in each plugin's order.
     pub fn chat_rows(&self) -> Vec<Row> {
-        lock(&self.chats).map.values().flat_map(|p| p.spaces.iter().map(|s| Row { id: s.id.clone(), title: s.title.clone(), direct: s.direct, unread: s.unread, label: p.label.clone() })).collect()
+        lock(&self.chats).map.iter().flat_map(|(k, p)| p.spaces.iter().map(|s| Row { id: s.id.clone(), title: s.title.clone(), direct: s.direct, unread: s.unread, label: p.label.clone(), plugin: k.clone() })).collect()
     }
+    /// The plugins that give chats, in key order.
+    pub fn chat_sources(&self) -> Vec<Source> {
+        lock(&self.chats).map.iter().filter(|(_, p)| p.shown).map(|(k, p)| {
+            let t = |s: &str| super::i18n::tr(&p.strings, s);
+            let name = if !p.name.is_empty() { t(&p.name) } else if !p.plugin_name.is_empty() { t(&p.plugin_name) } else { k.clone() };
+            let section = if p.section.is_empty() { crate::trq!("%1 contacts", name) } else { t(&p.section) };
+            Source { key: k.clone(), name, section, icon: p.icon.clone(), unread: p.spaces.iter().filter(|s| s.unread).count() }
+        }).collect()
+    }
+    /// The key of the plugin that gives the chat `space`.
+    pub fn chat_plugin(&self, space: &str) -> Option<String> { lock(&self.chats).owner(space).map(|o| o.0.clone()) }
     pub fn chat_unread(&self) -> usize { lock(&self.chats).map.values().flat_map(|p| &p.spaces).filter(|s| s.unread).count() }
     /// None: no such chat (any more).
     pub fn chat_info(&self, space: &str) -> Option<Info> {
@@ -242,6 +317,24 @@ impl Plugins {
     /// Errors of `chats.sent` not shown yet: (label, text).
     pub fn chat_errors(&self) -> Vec<(String, String)> {
         lock(&self.chats).map.values_mut().flat_map(|p| { let l = p.label.clone(); std::mem::take(&mut p.errors).into_iter().map(move |e| (l.clone(), e)).collect::<Vec<_>>() }).collect()
+    }
+    /// Screenshot runs (`WEBOX_SHOT_CHATS`): a made-up plugin `SAMPLE` that gives Teams-like chats, with its name, heading, icon
+    /// and the first chat's messages, as `chats.provider`, `chats.spaces` and `chats.messages` would.
+    pub fn sample_chats(&self) {
+        let p = Provider {
+            label: "Teams".into(), name: "Microsoft Teams".into(), section: "Teams chats".into(), plugin_name: "OutNote".into(), shown: true,
+            icon: icon(&json!({ "icon_svg": SAMPLE_ICON })).ok().flatten(),
+            spaces: [("c1", "Anna Berg", true, true), ("c2", "Design review", false, false), ("c3", "Luca Meier", true, false)].into_iter()
+                .map(|(id, title, direct, unread)| Space { id: full(SAMPLE, id), title: title.into(), direct, unread, ..Default::default() }).collect(),
+            ..Default::default()
+        };
+        let space = full(SAMPLE, "c1");
+        let mut msgs: Vec<Message> = [("m1", "Anna Berg", "Are we still on for the review at 3?", false, 1_767_189_600_000_i64), ("m2", "", "Yes, I'll bring the slides.", true, 1_767_189_720_000)]
+            .into_iter().filter_map(|(id, author, text, mine, ms)| message(SAMPLE, &space, &json!({ "id": id, "author": author, "author_id": if mine { "me" } else { "anna" }, "text": text, "mine": mine, "published_ms": ms }))).collect();
+        crate::ui::messages::prepare_arrived(&mut msgs);
+        let mut ch = lock(&self.chats);
+        let p = ch.map.entry(SAMPLE.into()).or_insert(p);
+        p.lists.insert(space, List { msgs, start: true, ..Default::default() });
     }
     /// The time zone changed: every message gets its local date / time again.
     pub fn chat_relocalise(&self) {
@@ -332,6 +425,78 @@ mod tests {
         p.chat_set_draft(S1, "draft".into());
         p.set_enabled(i, false);
         assert!(p.chat_rows().is_empty() && p.chat_info(S1).is_none() && p.chat_messages(S1).is_empty() && p.chat_draft(S1).is_empty() && !p.chat_send(S1, "x"));
+        drop(p);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A plugin without `chats.provider` (older than it) still works: its name, "<name> contacts", no icon.
+    #[test]
+    fn a_plugin_without_chats_provider_gets_the_fallbacks() {
+        let (p, dir) = load_in_process::<Chat>(6);
+        assert!(p.chat_sources().is_empty());
+        call(&p, "chats.status", json!({ "text": "Starting" }));
+        assert!(p.chat_sources().is_empty(), "a status line alone is no source of chats");
+        call(&p, "chats.spaces", json!({ "label": "Teams", "spaces": [{ "id": "c1", "unread": true }, { "id": "c2", "unread": true }, { "id": "c3" }] }));
+        let s = p.chat_sources();
+        assert_eq!(s.iter().map(|s| (s.key.as_str(), s.name.as_str(), s.section.as_str(), s.icon.is_none(), s.unread)).collect::<Vec<_>>(), [("ev-chat", "Chat", crate::trq!("%1 contacts", "Chat").as_str(), true, 2)]);
+        assert_eq!(p.chat_plugin(S1).as_deref(), Some("ev-chat"));
+        assert!(p.chat_rows().iter().all(|r| r.plugin == "ev-chat"));
+        p.chat_opened(S1);
+        assert_eq!(p.chat_sources()[0].unread, 1);
+        drop(p);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn chats_provider_names_the_service_and_checks_its_icon() {
+        let (p, dir) = load_in_process::<Chat>(6);
+        assert!(super::super::capabilities()["chats.provider"] == 1);
+        assert_eq!(call(&p, "chats.provider", json!({ "name": "Microsoft Teams", "section": "Teams chats", "icon_svg": SAMPLE_ICON })), json!({}));
+        // Listed before any chat: its icon can show with an empty list (not signed in yet).
+        let s = &p.chat_sources()[0];
+        let img = &s.icon.as_ref().unwrap().image;
+        assert!((s.name.as_str(), s.section.as_str()) == ("Microsoft Teams", "Teams chats") && img.size[0] <= ICON_PX as usize + 4 && img.pixels.iter().any(|c| c.a() > 0));
+        // Shown in the plugin's language.
+        lock(&p.list.iter().find(|e| e.key == "ev-chat").unwrap().labels.strings).insert("Teams chats".into(), "Teams-Chats".into());
+        assert_eq!(p.chat_sources()[0].section, "Teams-Chats");
+        // A PNG: decoded and made small; each new icon gets a new id.
+        let png = |w: u32, h: u32| {
+            let mut out = std::io::Cursor::new(vec![]);
+            image::RgbaImage::from_pixel(w, h, image::Rgba([91, 95, 199, 255])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, out.into_inner())
+        };
+        let before = p.chat_sources()[0].icon.as_ref().unwrap().id;
+        assert_eq!(call(&p, "chats.provider", json!({ "icon_png": png(300, 150) })), json!({}));
+        let s = &p.chat_sources()[0];
+        let i = s.icon.as_ref().unwrap().clone();
+        assert!(i.id != before && i.image.size == [ICON_PX as usize, ICON_PX as usize / 2]);
+        // Each call replaces the previous one: back to the fallbacks.
+        assert!(s.name == "Chat" && s.section == crate::trq!("%1 contacts", "Chat"));
+        // Refused (and nothing changed): scripts, outside references, not an image, too large, too many pixels.
+        for bad in [json!({ "icon_svg": "<svg xmlns='http://www.w3.org/2000/svg'><script>x()</script><rect width='9' height='9'/></svg>" }),
+            json!({ "icon_svg": "<svg xmlns='http://www.w3.org/2000/svg'><use href='http://x/y.svg#a'/></svg>" }), json!({ "icon_svg": "hello" }),
+            json!({ "icon_png": "not base64!" }), json!({ "icon_png": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"GIF89a") }),
+            json!({ "icon_png": "A".repeat(PNG_MAX * 2) }), json!({ "icon_png": png(2000, 10) })] {
+            assert!(call(&p, "chats.provider", bad.clone()).get("error").is_some(), "{bad:.80}");
+            assert_eq!(p.chat_sources()[0].icon.as_ref().unwrap().id, i.id);
+        }
+        // Cut like the other texts.
+        call(&p, "chats.provider", json!({ "name": "N".repeat(500), "section": "S\u{202e}".repeat(100) }));
+        let s = &p.chat_sources()[0];
+        assert!(s.name.chars().count() == NAME_MAX && s.section.chars().count() == SECTION_MAX && !s.section.contains('\u{202e}'));
+        drop(p);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The screenshot runs' made-up plugin is a complete source: name, heading, icon, rows and the first chat's messages.
+    #[test]
+    fn the_sample_chats_are_complete() {
+        let (p, dir) = load_in_process::<Chat>(6);
+        p.sample_chats();
+        let s = p.chat_sources().into_iter().find(|s| s.key == SAMPLE).unwrap();
+        assert!(s.name == "Microsoft Teams" && s.section == "Teams chats" && s.icon.is_some() && s.unread == 1);
+        let first = p.chat_rows().into_iter().find(|r| r.plugin == SAMPLE).unwrap().id;
+        assert!(p.chat_info(&first).unwrap().loaded && p.chat_messages(&first).len() == 2);
         drop(p);
         let _ = std::fs::remove_dir_all(dir);
     }

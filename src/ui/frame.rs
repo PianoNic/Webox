@@ -268,6 +268,12 @@ impl eframe::App for App {
                     self.set_tab(match k.as_str() { "calls" => Tab::Calling, "voicemail" => Tab::Voicemail, "meetings" => Tab::Meetings, "contacts" => Tab::Contacts, "teams" => Tab::Teams, "whiteboards" => Tab::Whiteboards, _ => self.tab });
                 }
             }
+            // WEBOX_SHOT_CHATS=own|mixed: a made-up plugin's Teams-like chats (ui/external.rs) in a space of their own, opened from
+            // its icon, or listed with the Webex spaces (not saved).
+            if let Ok(v) = std::env::var("WEBOX_SHOT_CHATS") {
+                if self.frames == 2 { self.plugins.sample_chats(); super::external::set_own_space(&mut self.settings, crate::extras::plugins::chats::SAMPLE, v != "mixed"); }
+                if self.frames == 30 && v == "own" { self.open_chat_space(crate::extras::plugins::chats::SAMPLE); }
+            }
             // WEBOX_SHOT_TEAM=<n> opens the n-th team as the server bar does (Night Chat).
             if self.frames == 30 { if let Some(id) = std::env::var("WEBOX_SHOT_TEAM").ok().and_then(|v| v.parse::<usize>().ok()).and_then(|n| self.teams.get(n)).map(|x| x.id.clone()) { self.open_team(&id); } }
             if self.frames == 10 {

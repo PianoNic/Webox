@@ -71,6 +71,18 @@ impl App {
                 if kit::check(ui, &mut self.icons, t, tr("Update automatically"), &mut auto, true, false) { self.set_auto_install(&pkg, auto, now); }
             }
         }
+        // A plugin that gives chats (ui/external.rs): a space of their own with an icon in the navigation, or listed with the
+        // Webex spaces. Saved at once (settings.json).
+        let key = self.plugins.list[i].key.clone();
+        if let Some(chats) = self.plugins.chat_sources().into_iter().find(|c| c.key == key) {
+            ui.add_space(4.0);
+            let mut own = crate::ui::external::own_space(&self.settings, &key);
+            if kit::check(ui, &mut self.icons, t, tr("Show in its own space"), &mut own, true, false) {
+                crate::ui::external::set_own_space(&mut self.settings, &key, own);
+                if self.shot.is_none() { system::save_settings(&self.cfg, &self.settings); }
+            }
+            kit::text_block(ui, &crate::trq!("On: %1 gets an icon of its own in the navigation that lists only its chats. Off: they are listed with the Webex spaces under \"%2\".", chats.name, chats.section), kit::SECOND, t.text2, 0.0);
+        }
         if let Some(x) = &schema_err { kit::section(ui, t, tr("Settings"), "", false, |ui| { kit::text_block(ui, &crate::trq!("The settings of this plugin are broken: %1", x), kit::SECOND, t.at(tok!("listitem-textmissed")), 0.0); }); }
         else if !has_settings { kit::section(ui, t, tr("Settings"), "", false, |ui| { kit::text_block(ui, tr("This plugin has no settings."), kit::BODY, t.text2, 0.0); }); }
         else { self.plugin_form(ui, t, s, i, now); }

@@ -391,6 +391,8 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("chats.messages", 1, chats::messages),
     ("chats.status", 1, chats::status),
     ("chats.sent", 1, chats::sent),
+    // The service's name, the heading of its chats and its icon (optional; without it: the plugin's name, "<name> contacts").
+    ("chats.provider", 1, chats::provider),
     // Video links (plugins/video.rs, docs/plugins.md "Video links"): the answer to `video.play`.
     ("video.source", 1, video::video_source),
     // `{"name"}` -> `{"path"}` or `{"cancelled": true}`: the system's save dialog; blocks the calling (plugin) thread.

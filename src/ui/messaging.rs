@@ -114,7 +114,8 @@ impl App {
                 if let Some(v) = top {
                     use crate::ui::view::bind::V;
                     use std::borrow::Cow;
-                    let team = self.team_sel.as_deref().and_then(|id| self.teams.iter().find(|x| x.id == id)).map(|x| x.name.clone()).unwrap_or_default();
+                    let chats = self.chat_space().and_then(|k| self.plugins.chat_sources().into_iter().find(|s| s.key == k)).map(|s| s.name);
+                    let team = chats.or_else(|| self.team_sel.as_deref().and_then(|id| self.teams.iter().find(|x| x.id == id)).map(|x| x.name.clone())).unwrap_or_default();
                     let page = match self.state(crate::app::bus::StateKey::NavPage) { crate::app::bus::StateVal::Str(s) => s.to_string(), _ => String::new() };
                     let given = crate::ui::view::Given { key: "list-top", avatar: None, vals: vec![V::Str(Cow::Owned(team)), V::Str(Cow::Owned(page))] };
                     let room = Rect::from_min_max(pos2(crect.left() + 1.0, y), pos2(crect.right(), bottom));
@@ -202,6 +203,11 @@ impl App {
                 if flat { self.new_space = None; }
                 if self.new_space.is_none() && self.tab == Tab::Messaging && !super::new_message::is_open(ui.ctx()) && !super::invite::is_open(ui.ctx()) {
                     if let Some(id) = self.external_open() { return self.external_conversation(ui, t, &id); }
+                    // A plugin's own space without an open chat: the empty conversation card.
+                    if self.selected.is_none() && self.chat_space().is_some() {
+                        let full = ui.max_rect();
+                        return vgrad(ui.painter(), Rect::from_min_max(full.min, pos2(full.max.x + 10.0, full.max.y)), L::CardRadius.get(), t.conv, t.conv_b);
+                    }
                 }
                 // Nothing selected and no other pane open: the create-space pane is the empty view (as at startup).
                 if self.selected.is_none() && self.new_space.is_none() && self.tab == Tab::Messaging && !super::new_message::is_open(ui.ctx()) && !super::invite::is_open(ui.ctx()) {
@@ -233,9 +239,12 @@ impl App {
             self.list_tab = ListTab::All;
         }
         let mut filter_rect = Rect::NOTHING;
+        // A plugin's own space (ui/external.rs): only its chats, under its name.
+        let chats = self.chat_space().and_then(|k| self.plugins.chat_sources().into_iter().find(|s| s.key == k));
         if !bare {
         ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let title = match (&self.team_sel, self.tab) {
+                _ if chats.is_some() => chats.as_ref().map(|s| s.name.clone()).unwrap_or_default(),
                 (Some(id), _) => self.teams.iter().find(|x| &x.id == id).map(|x| x.name.clone()).unwrap_or_default(),
                 (None, Tab::Teams) => "Teams".into(),
                 _ => tr("Messaging").into(),
@@ -292,6 +301,7 @@ impl App {
             ui.set_max_width(ui.available_width() - if night { 8.0 } else { crate::ui::autoscroll::BAR_W });
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             ui.add_space(dm.list_scroll_top);
+            if chats.is_some() { return self.external_rows(ui, t); }
             // "Recommended messages" entry at the top of the list: mint disc with a blue bolt (Settings > Customize the interface can hide it).
             if !bare && self.ui_shown(&super::customize::LIST, "recommended") {
                 let (full, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), dm.recommended_h), Sense::hover());

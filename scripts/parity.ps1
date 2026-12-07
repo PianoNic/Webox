@@ -129,6 +129,11 @@ $Scenes = [ordered]@{
     'discord_contacts'      = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_TAB = 'contacts' }
     'night_chat_team'       = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TEAM = '0' }
     'night_chat_team_pic'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_TEAM_PIC = '1' }
+    # A chat plugin's own space (a made-up plugin with Teams-like chats, its icon in the rail / server bar), and its chats listed
+    # with the Webex spaces instead.
+    'chat_space'            = @{ WEBOX_SHOT_CHATS = 'own' }
+    'chat_mixed'            = @{ WEBOX_SHOT_CHATS = 'mixed' }
+    'night_chat_chat_space' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CHATS = 'own' }
     'discord_team_pic'      = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_TEAM_PIC = '1'; WEBOX_SHOT_TEAM = '0' }
     'night_chat_reactions'  = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_POINTER = '1186,400'; WEBOX_SHOT_WHEEL = '40-59:75' }
     'night_chat_emoji'      = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_GIF = 'emoji' }

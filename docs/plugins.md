@@ -587,8 +587,8 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
   from any thread; sets wake the window at most 30 times a second per plugin.
 - **`ui.view.clear`** (1) — `{"id": "status"}` removes that view, `{}` all of the plugin's views. They also go when the
   plugin is switched off.
-- **`chats.spaces`**, **`chats.messages`**, **`chats.status`**, **`chats.sent`** (1) — conversations of another service in
-  Webox, see [External chats](#reference). Safe from any thread.
+- **`chats.spaces`**, **`chats.messages`**, **`chats.status`**, **`chats.sent`**, **`chats.provider`** (1) — conversations
+  of another service in Webox, see [External chats](#reference). Safe from any thread.
 - **`video.source`** (1) — the answer to `video.play`, see [Video links](#reference). Safe from any thread.
 - **`plugin.data_dir`** (1) — `{}` → `{"path": "..."}`: the plugin's own folder (`plugin-files/<plugin key>` in Webox's
   configuration folder), created if missing, readable only by the user on Linux and macOS. It is deleted when the plugin
@@ -606,11 +606,31 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
 <details>
 <summary><b>External chats</b> (methods and events <code>chats.*</code>)</summary>
 
-A plugin can show text conversations of another service in Webox. They appear in the space list under **External chats**,
-each row and the open chat with the plugin's `label` ("Teams"). The message list is the ordinary one; the message box is a
-plain one whose text goes to the plugin. Check `host.has("chats.spaces")` first: older versions of Webox lack all of this.
+A plugin can show text conversations of another service in Webox, each row and the open chat with the plugin's `label`
+("Teams"). The message list is the ordinary one; the message box is a plain one whose text goes to the plugin. Check
+`host.has("chats.spaces")` first: older versions of Webox lack all of this.
+
+Where they appear is the person's choice, per plugin (Settings > Plugins > the plugin, **Show in its own space**, on by
+default):
+
+- **In a space of their own**: the plugin gets an icon in the navigation (the rail under Messaging; in the Discord-like
+  layouts a server icon in the server bar) with a dot while one of its chats is unread. It opens a list of only the plugin's
+  chats, under the service's name, next to the open chat.
+- **With the Webex spaces**: in the space list under the plugin's heading ("Teams chats"); their unread chats count for the
+  Messaging dot.
 
 Methods (answer `{}` or `{"error"}`, safe from any thread):
+
+- **`chats.provider`** — `{"name"?, "section"?, "icon_svg"?, "icon_png"?}`. Optional (newer than the other methods: check
+  `host.has("chats.provider")`). How the plugin's chats are presented: `name` is the service ("Microsoft Teams", the icon's
+  tooltip and the title of its space), `section` the heading of its chats ("Teams chats"), and the icon either `icon_svg`
+  (SVG markup) or `icon_png` (a base64 PNG). Write the texts in English; Webox shows them through the plugin's
+  [translations](#reference). Each call replaces the previous one; it may come before the first `chats.spaces` (the icon
+  then shows with an empty list, e.g. before signing in). Without it (and for a plugin that predates it) the name is the
+  plugin's own, the heading "&lt;name&gt; contacts" and the icon its initials. An SVG is checked like a theme's icon (at most
+  256 KB, no scripts, entities, embedded documents or outside references, something visible) and drawn in its own colours; a
+  PNG may have 256 KB and 1024 x 1024 px. The icon is shown as a square with rounded corners, so draw it filling a square
+  view box. An icon that fails these checks refuses the whole call (`{"error"}` says why) and keeps the previous one.
 
 - **`chats.spaces`** — `{"label", "spaces": [{"id", "title", "direct"?, "unread"?}]}`. The plugin's whole list, in display
   order; it replaces the previous one. Messages of chats no longer listed are dropped.
@@ -634,7 +654,7 @@ Events (only to the plugin that provides the chat, answer ignored, UI thread: re
 
 Limits per plugin: 500 spaces, 30 spaces with messages (the one updated longest ago is dropped and gets `chats.opened`
 again when it is opened), 1000 messages per space and per call, 50 messages being sent, 32 000 characters of text and
-64 000 bytes of HTML per message (longer HTML is left out), 300 characters per id, 120 per title or name, 24 per label.
+64 000 bytes of HTML per message (longer HTML is left out), 300 characters per id, 120 per title or name, 24 per label, 40 per heading.
 Control and text-direction characters are taken out.
 
 What Webox guarantees:

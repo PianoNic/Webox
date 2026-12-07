@@ -104,6 +104,9 @@ pub fn check_svg(data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Rasterises an SVG in its own colours, its content `px` wide (a plugin's icon, after [`check_svg`]).
+pub fn raster_colour(data: &[u8], px: u32) -> Option<egui::ColorImage> { raster_px(data, false, px, None) }
+
 /// Rasterises the icon `name`: the theme's override when there is one and it draws, else the built-in icon.
 fn raster_named(name: &str, px: u32) -> Option<egui::ColorImage> {
     overridden(name).and_then(|d| raster_px(&d, true, px, None)).or_else(|| raster_px(lookup(name)?, true, px, Some(name)))

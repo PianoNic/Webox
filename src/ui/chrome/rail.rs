@@ -12,13 +12,14 @@ impl App {
     /// One rail entry: wide = rounded pill (172 x 42) with label; narrow = round highlight.
     /// `badge`: None = none, `Some("")` = the dot (unread messages), `Some("3")` = a count (missed calls).
     fn rail_item(&mut self, ui: &mut egui::Ui, t: &Th, icon: &'static str, label: &str, on: bool, badge: Option<&str>, h: f32) -> egui::Response {
-        self.rail_entry(ui, t, icon, label, on, badge, None, h)
+        self.rail_entry(ui, t, icon, label, on, badge, None, h, None)
     }
     /// A rail entry whose icon (and label) has its own colour, e.g. the update button.
     pub(crate) fn rail_item_tinted(&mut self, ui: &mut egui::Ui, t: &Th, icon: &'static str, label: &str, tint: Option<Color32>, h: f32) -> egui::Response {
-        self.rail_entry(ui, t, icon, label, false, None, tint, h)
+        self.rail_entry(ui, t, icon, label, false, None, tint, h, None)
     }
-    fn rail_entry(&mut self, ui: &mut egui::Ui, t: &Th, icon: &'static str, label: &str, on: bool, badge: Option<&str>, tint: Option<Color32>, h: f32) -> egui::Response {
+    /// `pic`: a picture in its own colours instead of the icon (a plugin's chats, ui/external.rs).
+    fn rail_entry(&mut self, ui: &mut egui::Ui, t: &Th, icon: &'static str, label: &str, on: bool, badge: Option<&str>, tint: Option<Color32>, h: f32, pic: Option<egui::TextureId>) -> egui::Response {
         let w = if self.rail_labels() { ui.available_width() } else { 40.0_f32.min(ui.available_width()) }; // collapsed: the 40 pt circle itself
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
         // navigationtab-background: hovered white/black 7 %, checked 20 % (pressed = checked).
@@ -28,7 +29,12 @@ impl App {
         let ic = if self.rail_labels() { pos2(r.left() + 20.0, r.center().y) } else { r.center() };
         // navigationtab-text: normal 70 %, checked 95 %.
         let icon_col = tint.unwrap_or_else(|| if on { t.at(tok!("navigationtab-text:checked")) } else { t.at(tok!("navigationtab-text")) });
-        self.icons.paint(ui, icon, Rect::from_center_size(ic, Vec2::splat(24.0) /* 24 pt icon box */), icon_col);
+        let icon_r = Rect::from_center_size(ic, Vec2::splat(24.0)); // 24 pt icon box
+        match pic {
+            Some(p) => egui::Image::from_texture(egui::load::SizedTexture::new(p, icon_r.size())).corner_radius(6.0).paint_at(ui, icon_r),
+            None if !icon.is_empty() => self.icons.paint(ui, icon, icon_r, icon_col),
+            None => {}
+        }
         // The rail badge is appNav-badge (red-60), not the blue mainList-indicator.
         let badge_col = || if crate::ui::theme::decor::on(collabhost_plugin_api::deco::BADGE_CYCLE) { crate::ui::theme::decor::cycle(0).unwrap_or(t.at(tok!("appNav-badge"))) } else { t.at(tok!("appNav-badge")) }; // = t.badge unless an accent theme sets it
         match badge {
@@ -60,7 +66,8 @@ impl App {
         (if right { egui::SidePanel::right("rail") } else { egui::SidePanel::left("rail") }).exact_width(width).resizable(false).show_separator_line(false)
             .frame(egui::Frame::default().inner_margin(egui::Margin { left: m, right: mr, top: 8, bottom: 8 })).show(ctx, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            let unread = self.spaces.iter().any(|s| s.unread) || self.plugins.chat_unread() > 0;
+            let unread = self.spaces.iter().any(|s| s.unread) || self.mixed_chat_unread();
+            let chat_space = self.chat_space();
             let missed = self.missed_badge();
             // Settings > Customize the interface: the entries in the user's order, hidden ones left out (they move into the "…" menu).
             use crate::ui::customize::{self as cz, RAIL as G};
@@ -74,7 +81,7 @@ impl App {
                     }
                     "more" => { more_rect = Some(self.rail_more(ui, ctx, t, h)); ui.add_space(gap); }
                     id => if let Some((tab, off, on_icon, label)) = rail_tab(id) {
-                        let on = self.tab == tab;
+                        let on = self.tab == tab && !(tab == Tab::Messaging && chat_space.is_some());
                         // Messaging: a dot for unread spaces. Calling: the number of calls missed since the tab was last open (calls_page).
                         let (badge, tip) = match tab {
                             Tab::Messaging => (unread.then(String::new), tr(label).to_string()),
@@ -84,6 +91,8 @@ impl App {
                         let shown = if self.rail_labels() { tr(label) } else { tip.as_str() }; // wide: the label stays the label, the badge says the rest
                         if self.rail_item(ui, t, if on { on_icon } else { off }, shown, on, badge.as_deref(), h).clicked() { self.set_tab(tab) }
                         ui.add_space(gap);
+                        // Under Messaging: the plugins whose chats have a space of their own, each with its icon (ui/external.rs).
+                        if tab == Tab::Messaging { self.rail_chat_spaces(ui, t, chat_space.as_deref(), h, gap); }
                     },
                 }
             }
@@ -97,6 +106,23 @@ impl App {
                 self.rail_update_button(ui, t, bh); // above the gear while a newer version is known (ui/update_dialog.rs)
             });
         });
+    }
+
+    /// One entry per plugin whose chats have a space of their own: its icon (its initials without one), name and unread dot.
+    fn rail_chat_spaces(&mut self, ui: &mut egui::Ui, t: &Th, open: Option<&str>, h: f32, gap: f32) {
+        for src in self.chat_spaces() {
+            let pic = self.chat_icon(ui.ctx(), &src).map(|p| p.0);
+            let on = open == Some(src.key.as_str());
+            let resp = self.rail_entry(ui, t, "", &src.name, on, (src.unread > 0).then_some(""), None, h, pic);
+            if pic.is_none() {
+                let ic = if self.rail_labels() { pos2(resp.rect.left() + 20.0, resp.rect.center().y) } else { resp.rect.center() };
+                let col = if on { t.at(tok!("navigationtab-text:checked")) } else { t.at(tok!("navigationtab-text")) };
+                let initials: String = src.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+                ui.painter().text(ic, egui::Align2::CENTER_CENTER, initials, semibold(12.0), col);
+            }
+            if resp.clicked() { self.open_chat_space(&src.key); }
+            ui.add_space(gap);
+        }
     }
 
     /// The "…" rail entry; returns its rect (the menu's anchor).

@@ -52,9 +52,10 @@ impl App {
             let cx = area.center().x;
             let limit = area.bottom() - GAP - self.self_panel_room(); // a spanning self panel sits below the icons
             let mut y = area.top() + 4.0 + ICON / 2.0;
-            // Home: Messaging without a team.
-            let home = self.team_sel.is_none();
-            let unread_dm = self.spaces.iter().any(|s| s.unread && !s.hidden && server_of(s, &self.teams).is_none());
+            // Home: Messaging without a team or a plugin's own space.
+            let space = self.chat_space();
+            let home = self.team_sel.is_none() && space.is_none();
+            let unread_dm = self.spaces.iter().any(|s| s.unread && !s.hidden && server_of(s, &self.teams).is_none()) || self.mixed_chat_unread();
             // WebCord's home icon: the chat bubble, or the Webex or Discord logo when chosen and available (themes_page.rs).
             let glyph = if crate::icons::has_override(crate::icons::HOME_LOGO) { crate::icons::HOME_LOGO } else { "chat-filled" };
             if self.bar_item(ui, t, pos2(cx, y), Face::Glyph(glyph), home, unread_dm, tr("Messaging"), ("sb-home", "")).clicked() {
@@ -66,7 +67,9 @@ impl App {
             // Teams and "Create a space" below the separator; they scroll (wheel over the bar) when they don't fit, so every team
             // (and with it every team space, which shows only under its team) stays reachable.
             let clip = Rect::from_min_max(pos2(area.left(), y), pos2(area.right(), area.bottom()));
-            let content = (self.teams.len() + 1) as f32 * PITCH + GAP;
+            // Plugins whose chats have a space of their own come first, each like a server with its icon (ui/external.rs).
+            let sources = self.chat_spaces();
+            let content = (sources.len() + self.teams.len() + 1) as f32 * PITCH + GAP;
             let sid = ui.id().with("sb-scroll");
             let mut off: f32 = ui.ctx().data(|d| d.get_temp(sid)).unwrap_or(0.0);
             if ui.rect_contains_pointer(clip) { off -= ui.input(|i| i.smooth_scroll_delta.y); }
@@ -77,6 +80,15 @@ impl App {
             ui.set_clip_rect(clip.intersect(ui.clip_rect()));
             let ui = &mut ui;
             let visible = |y: f32| y + ICON / 2.0 > clip.top() && y - ICON / 2.0 < limit + GAP;
+            for src in &sources {
+                if visible(y) {
+                    let face = match self.chat_icon(ui.ctx(), src) { Some((tex, size)) => Face::Picture(tex, size), None => Face::Initials(&src.name) };
+                    if self.bar_item(ui, t, pos2(cx, y), face, space.as_deref() == Some(src.key.as_str()), src.unread > 0, src.name.clone(), ("sb-chats", src.key.as_str())).clicked() {
+                        self.open_chat_space(&src.key);
+                    }
+                }
+                y += PITCH;
+            }
             let teams: Vec<(String, String)> = self.teams.iter().map(|tm| (tm.id.clone(), tm.name.clone())).collect();
             for (id, name) in &teams {
                 if visible(y) {
@@ -102,6 +114,7 @@ impl App {
     /// of its spaces open (the open one when it belongs to the team, else the first).
     pub(crate) fn open_team(&mut self, id: &str) {
         self.tab = Tab::Teams;
+        self.ext.space = None;
         self.team_sel = Some(id.to_string());
         let open_here = self.selected.as_deref().and_then(|s| self.spaces.iter().find(|x| x.id == s)).is_some_and(|s| s.team == id);
         if !open_here { if let Some(first) = self.visible_idx().first().map(|&i| self.spaces[i].id.clone()) { self.open_space(first) } }

@@ -262,10 +262,11 @@ impl App {
         self.hpos = self.history.len() - 1;
     }
 
-    pub(crate) fn set_tab(&mut self, t: Tab) { self.tab = t; if t == Tab::Messaging || t == Tab::Teams { self.team_sel = None } /* the Teams rail entry returns to the team list */ self.go(t, self.selected.clone()); }
+    pub(crate) fn set_tab(&mut self, t: Tab) { self.tab = t; self.ext.space = None; if t == Tab::Messaging || t == Tab::Teams { self.team_sel = None } /* the Teams rail entry returns to the team list */ self.go(t, self.selected.clone()); }
 
     pub(crate) fn open_space(&mut self, id: String) {
         if cloud::is_external(&id) { return self.open_external(id); } // a plugin's chat (ui/external.rs)
+        self.ext.space = None; // a Webex space shows in the Webex list, not in a plugin's own space
         if let Some(s) = self.spaces.iter_mut().find(|s| s.id == id) { s.unread = false; }
         if let Some(c) = &self.client { c.req(Req::Messages(id.clone())); }
         self.selected = Some(id.clone());

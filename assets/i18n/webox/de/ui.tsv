@@ -529,7 +529,9 @@ Allow unsigned repositories under Settings > Plugins to install it.	Erlauben Sie
 User Settings	Benutzereinstellungen
 App Settings	App-Einstellungen
 # External chats (plugins)
-External chats	Externe Chats
+%1 contacts	%1-Kontakte
+Show in its own space	In eigenem Bereich anzeigen
+On: %1 gets an icon of its own in the navigation that lists only its chats. Off: they are listed with the Webex spaces under "%2".	Ein: %1 erhält ein eigenes Symbol in der Navigation, das nur seine Chats auflistet. Aus: Sie werden bei den Webex-Bereichen unter „%2“ aufgeführt.
 Write a message to %1 (%2)	Nachricht an %1 schreiben (%2)
 The message could not be sent.	Die Nachricht konnte nicht gesendet werden.
 Sending…	Wird gesendet…
