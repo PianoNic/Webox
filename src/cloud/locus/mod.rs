@@ -401,7 +401,7 @@ pub const DEVICES_GONE_GRACE: Duration = Duration::from_secs(8);
 
 /// Error text without anything that looks like an address (logs and toasts never carry personal values).
 fn scrub(e: &str) -> String {
-    e.split_whitespace().map(|w| if w.contains('@') { "<addr>" } else { w }).collect::<Vec<_>>().join(" ").chars().take(180).collect()
+    crate::cloud::report::failure_log(e)
 }
 
 struct Active {

@@ -164,6 +164,35 @@ mod tests {
         assert!(msgs.iter().any(|m| m.id == "r1" && m.parent == "a1"));
     }
 
+    /// The id an edit targets (`Message.id`, `PostKind::Edit`): for a message just sent it is the service's activity id from
+    /// the POST answer, never the clientTempId; after an edit (or two) the row keeps the original post's id, and a history
+    /// message has its own activity id. The edit is always `parent {id: <original>, type: "edit"}`.
+    #[test]
+    fn an_edit_always_targets_the_original_activity_id() {
+        let (mut s, rx) = session();
+        s.merge_acts("sp", vec![post("hist-1", "old", "2026-11-17T08:00:00.000Z", "me")]);
+        let mut sent = post("srv-1", "fresh", "2026-11-17T09:00:00.000Z", "me");
+        sent["clientTempId"] = json!("tmp-1");
+        s.hist.posted = Some((sent, "tmp-1".into()));
+        assert!(s.after_write("sp").is_ok());
+        let (_, msgs) = lists(&rx);
+        assert_eq!(msgs.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["hist-1", "srv-1"], "history and just-sent rows carry activity ids");
+        let edit_of = |id: &str, eid: &str, text: &str, at: &str| {
+            let mut e = post(eid, text, at, "me");
+            e["parent"] = json!({"id": id, "type": "edit"});
+            e
+        };
+        for (n, (target, eid, text)) in [("srv-1", "e1", "fresh v2"), ("srv-1", "e2", "fresh v3"), ("hist-1", "e3", "old v2")].into_iter().enumerate() {
+            let body = super::super::send::post_body("kms://k", json!({}), crate::cloud::PostKind::Edit(target.into()).parent());
+            assert_eq!(body["parent"], json!({"id": target, "type": "edit"}));
+            s.hist.posted = Some((edit_of(target, eid, text, &format!("2026-11-17T09:0{}:00.000Z", n + 1)), "t".into()));
+            assert!(s.after_write("sp").is_ok());
+            let (_, msgs) = lists(&rx);
+            let m = msgs.iter().find(|m| m.text == text).expect("the edit is shown");
+            assert_eq!((m.id.as_str(), m.edited, msgs.len()), (target, true, 2), "an edited row keeps the original id");
+        }
+    }
+
     #[test]
     fn a_live_reaction_counts_once_next_to_the_summary() {
         let (mut s, rx) = session();

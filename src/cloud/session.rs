@@ -70,7 +70,7 @@ impl Session {
                     let w = backoff::BACKOFF.throttled(&host, Instant::now(), after, backoff::jitter());
                     dbg_conn(&format!("http {code} from {host}: waiting {} ms (Retry-After {})", w.as_millis(), if after.is_some() { "given" } else { "absent" }));
                 }
-                Err(format!("{method} {url} → {code} {}", r.into_string().unwrap_or_default().chars().take(200).collect::<String>()))
+                Err(format!("{method} {url} → {code} {}", error_body(&r.into_string().unwrap_or_default())))
             }
             Err(e) => Err(e.to_string()),
         }
@@ -85,7 +85,7 @@ impl Session {
         self.token = access;
         match kms.map(|(r, base)| crate::cloud::auth::refresh_kms(&r, &base)) {
             Some(Ok(t)) => self.kms_token = t.access,
-            Some(Err(e)) => { dbg_conn(&format!("KMS token renewal failed: {}", e.chars().take(80).collect::<String>())); if kms_was_main { self.kms_token = self.token.clone(); } }
+            Some(Err(e)) => { dbg_conn(&format!("KMS token renewal failed: {}", crate::cloud::report::failure_log(&e))); if kms_was_main { self.kms_token = self.token.clone(); } }
             None => if kms_was_main { self.kms_token = self.token.clone(); },
         }
         dbg_conn("sign-in renewed in place");
@@ -115,7 +115,7 @@ impl Session {
         if !self.cover.is_empty() && webex_host(&self.cover) { sources.push(("global default", self.cover.clone())); }
         let mut sent_own = false;
         for (what, url) in sources {
-            let a = match self.http("GET", &url, None) { Ok(a) => a, Err(e) => { dbg_conn(&format!("cover ({what}): {}", e.chars().take(60).collect::<String>())); continue } };
+            let a = match self.http("GET", &url, None) { Ok(a) => a, Err(e) => { dbg_conn(&format!("cover ({what}): {}", crate::cloud::report::failure_log(&e))); continue } };
             let urls = &a["imageUrls"];
             let pick = ["Dark.png", "Light.png", "thumbnail"].iter().map(|k| st(urls, k)).find(|u| !u.is_empty())
                 .or_else(|| urls.as_object().and_then(|m| m.values().find_map(|x| x.as_str().map(String::from))));
@@ -162,9 +162,10 @@ impl Session {
     }
     pub(super) fn private_setup(&mut self, device: Option<String>, jobs: Sender<Job>, kms_tx: Sender<String>, gen: u64) -> Result<(), String> {
         self.say("Finding services…");
+        let mut catalog = std::collections::HashSet::new();
         if let Ok(cat) = self.http("GET", U2C_CATALOG, None) {
             if let Some(m) = cat["serviceLinks"].as_object() {
-                for (k, v) in m { if let Some(u) = v.as_str() { self.svc.insert(k.clone(), u.trim_end_matches('/').to_string()); } }
+                for (k, v) in m { if let Some(u) = v.as_str() { self.svc.insert(k.clone(), u.trim_end_matches('/').to_string()); catalog.insert(k.clone()); } }
             }
         }
         self.say("Registering this device…");
@@ -207,11 +208,7 @@ impl Session {
             dbg_conn(&format!("cover-related keys in device answer: {found:?}"));
         }
         let _ = self.out.send(Resp::Device(self.device.clone()));
-        if let Some(m) = dev["services"].as_object() {
-            for (k, v) in m {
-                if let (Some(name), Some(u)) = (k.strip_suffix("ServiceUrl"), v.as_str()) { self.svc.insert(name.to_string(), u.trim_end_matches('/').to_string()); }
-            }
-        }
+        device_services(&mut self.svc, &dev, &catalog);
         let ws = socket_of(&dev)?;
         let out = self.out.clone();
         std::thread::spawn(move || mercury(ws, gen, jobs, kms_tx, out)); // bearer read live, ends with the session
@@ -252,6 +249,30 @@ pub(super) fn refresh_wait(worked: bool, r: f64) -> Duration {
     Duration::from_secs(lo) + Duration::from_secs(hi - lo).mul_f64(r.clamp(0.0, 1.0))
 }
 
+/// The device registration's `services` (`<name>ServiceUrl`) fill in only what the u2c catalog didn't name: they are the
+/// default (`-a`) cluster even for an account homed elsewhere, while the catalog names the account's home cluster (`conv-k`
+/// for an EU account). Taking the device's sent every conversation request to `conv-a`, where creating a space is refused
+/// (403, errorCode 1403018 "only permitted in user's home teams cluster") and presence answers "Wrong cluster".
+pub(super) fn device_services(svc: &mut HashMap<String, String>, dev: &Value, catalog: &std::collections::HashSet<String>) {
+    for (k, v) in dev["services"].as_object().into_iter().flatten() {
+        if let (Some(name), Some(u)) = (k.strip_suffix("ServiceUrl"), v.as_str()) {
+            if !catalog.contains(name) { svc.insert(name.to_string(), u.trim_end_matches('/').to_string()); }
+        }
+    }
+}
+
+/// A rejected request's body for the error text: the service's `errorCode` and `message` first and whole (only a long
+/// message is cut), so a long answer never loses the code; any other answer cut to 200 characters.
+pub(super) fn error_body(raw: &str) -> String {
+    match serde_json::from_str::<Value>(raw) {
+        Ok(v) if v["errorCode"].is_number() || v["errorCode"].is_string() => {
+            let msg: String = st(&v, "message").chars().take(300).collect();
+            json!({"errorCode": v["errorCode"], "message": msg}).to_string()
+        }
+        _ => raw.chars().take(200).collect(),
+    }
+}
+
 /// The device registration's body (POST a new one, PUT to refresh it).
 fn device_body() -> Value {
     json!({"deviceName": "webox", "deviceType": "DESKTOP", "localizedModel": "webox", "model": "webox",
@@ -269,6 +290,29 @@ pub(super) fn socket_of(dev: &Value) -> Result<String, String> {
 #[cfg(test)]
 mod bearer_tests {
     use super::bearer_host;
+
+    /// The catalog's home-cluster addresses win over the device answer's default-cluster `services`.
+    #[test]
+    fn the_catalog_cluster_wins_over_the_device_services() {
+        let mut svc = super::super::start::defaults();
+        svc.insert("conversation".into(), "https://conv-k.wbx2.com/conversation/api/v1".into());
+        let catalog = ["conversation".to_string()].into_iter().collect();
+        let dev = serde_json::json!({"services": {"conversationServiceUrl": "https://conv-a.wbx2.com/conversation/api/v1",
+            "lyraServiceUrl": "https://lyra-a.wbx2.com/lyra/api/v1/"}});
+        super::device_services(&mut svc, &dev, &catalog);
+        assert_eq!(svc["conversation"], "https://conv-k.wbx2.com/conversation/api/v1");
+        assert_eq!(svc["lyra"], "https://lyra-a.wbx2.com/lyra/api/v1", "what the catalog doesn't name still comes from the device");
+    }
+
+    /// A long rejection keeps its errorCode and message (they used to fall behind the 200-character cut).
+    #[test]
+    fn a_rejection_keeps_its_error_code() {
+        let long = format!(r#"{{"message":"{}","errors":[{{"description":"x"}}],"trackingId":"CLIENT_1","errorCode":1400049}}"#, "m".repeat(300));
+        let b = super::error_body(&long);
+        assert!(b.starts_with(r#"{"errorCode":1400049,"message":"mmm"#), "{b}");
+        assert!(!b.contains("trackingId") && b.len() < 360, "{b}");
+        assert_eq!(super::error_body("<html>bad gateway</html>"), "<html>bad gateway</html>");
+    }
 
     /// `http()` refuses every URL outside the token hosts and the REST API, so a look-alike never gets the bearer.
     #[test]

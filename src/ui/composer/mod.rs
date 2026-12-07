@@ -26,6 +26,8 @@ struct St {
     emoji_q: Option<(usize, String)>, emoji_sel: usize, emoji_cancel: Option<usize>,
     ment_q: Option<(usize, String)>, ment_sel: usize, ment_cancel: Option<usize>, ment_dir: Option<bool>,
     rows: usize, confirm_all: bool, was_focused: bool,
+    /// The edited message the field was last focused for (`edit_focus_due`).
+    edit_focused: Option<String>,
 }
 
 /// No extra row inside the composer while editing: the 56 pt title sits above the input box (ui/edit_overlay.rs).
@@ -94,6 +96,14 @@ fn set_sel(ctx: &egui::Context, a: usize, b: usize) {
     let mut state = egui::TextEdit::load_state(ctx, cid).unwrap_or_default();
     state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))));
     state.store(ctx, cid);
+}
+/// An edit just started (menu "Edit message", the hover pencil, Shift+Up): the edit field takes the keyboard in the frame it
+/// appears, with the caret after the text (`len` chars), so typing goes on at once. `editing`: the message being edited now;
+/// `seen`: the one the field was last focused for (kept in `St`). True once per started edit.
+fn edit_focus_due(editing: Option<&str>, seen: Option<&str>) -> bool { editing.is_some() && editing != seen }
+fn focus_at_end(ctx: &egui::Context, len: usize) {
+    ctx.memory_mut(|m| m.request_focus(egui::Id::new(CID)));
+    set_sel(ctx, len, len);
 }
 fn get_sel(ctx: &egui::Context, len: usize) -> (usize, usize) {
     egui::TextEdit::load_state(ctx, egui::Id::new(CID)).and_then(|s| s.cursor.char_range()).map_or((len, len), |r| (r.secondary.index.min(len), r.primary.index.min(len)))
@@ -178,6 +188,33 @@ mod tests {
         assert!(!closed.matches(&key(egui::Key::Escape)), "no popup: Esc goes on (edit / reply cancel, then focus)");
         assert!(!closed.matches(&key(egui::Key::Tab)), "no popup: Tab moves the focus as usual");
         for f in [open, closed] { assert!(f.matches(&key(egui::Key::ArrowLeft)) && f.matches(&key(egui::Key::ArrowUp))); }
+    }
+
+    /// Starting an edit focuses the edit field once, with the caret after the text: the next frame's TextEdit has the keyboard
+    /// and typing appends (no click needed). Another edit focuses again; leaving edit mode doesn't.
+    #[test]
+    fn starting_an_edit_focuses_the_field_at_the_end() {
+        use super::{edit_focus_due as due, CID};
+        assert!(due(Some("a"), None) && due(Some("b"), Some("a")));
+        assert!(!due(Some("a"), Some("a")) && !due(None, Some("a")) && !due(None, None));
+        let ctx = egui::Context::default();
+        let mut text = String::from("héllo");
+        let mut frame = |first: bool, typed: Option<&str>| {
+            let mut input = egui::RawInput::default();
+            if let Some(t) = typed { input.events.push(egui::Event::Text(t.into())); }
+            let mut out = None;
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    if first { super::focus_at_end(ui.ctx(), text.chars().count()); }
+                    out = Some(egui::TextEdit::multiline(&mut text).id(egui::Id::new(CID)).show(ui));
+                });
+            });
+            let o = out.unwrap();
+            (o.response.has_focus(), o.state.cursor.char_range().map(|r| r.primary.index))
+        };
+        assert_eq!(frame(true, None), (true, Some(5)), "focused in the frame it appears, caret at the end");
+        frame(false, Some("!"));
+        assert_eq!(text, "héllo!", "typing goes on at the end without a click");
     }
 }
 

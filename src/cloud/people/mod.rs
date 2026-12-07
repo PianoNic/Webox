@@ -248,7 +248,7 @@ impl Session {
                         last_active.push((people[*i].id.clone(), status.clone(), u.last));
                     }
                 },
-                Err(e) => dbg_conn(&format!("presence: {}", e.chars().take(100).collect::<String>())),
+                Err(e) => dbg_conn(&format!("presence: {}", crate::cloud::report::failure_log(&e))),
             }
         }
         if !details.is_empty() { let _ = self.out.send(Resp::PresenceDetail(details)); }
@@ -296,7 +296,7 @@ impl Session {
             }
             match r {
                 Ok(r) => { self.subs.subscribed(chunk, now); dbg_conn(&format!("usersub subscribe {} contacts ({refresh} refresh) -> {}", chunk.len(), r.status())) }
-                Err(e) => dbg_conn(&format!("usersub subscribe failed: {}", e.to_string().chars().take(100).collect::<String>())),
+                Err(e) => dbg_conn(&format!("usersub subscribe failed: {}", crate::cloud::report::failure_log(&e.to_string()))),
             }
         }
     }

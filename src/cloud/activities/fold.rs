@@ -269,7 +269,7 @@ impl Session {
                     if newer { summaries.insert(pid, a); }
                 }
                 "post" | "share" => if let Some(m) = self.activity(a, key_url) {
-                    if a["parent"]["type"] == "edit" { edits.push((pid, m.text)) } else { list.push(m) }
+                    if a["parent"]["type"] == "edit" { edits.push((pid, m.text, m.html)) } else { list.push(m) }
                 },
                 // The members added within seconds of the space's creation are not announced.
                 "add" if a["object"]["objectType"] == "person" && create_ms.is_some_and(|c| (super::super::people::iso_ms(&st(a, "published")) - c).abs() < 5000) => {}
@@ -287,7 +287,9 @@ impl Session {
             at
         }
         let at = first_at(&list);
-        for (pid, text) in edits { if let Some(&i) = at.get(&pid) { let m = &mut list[i]; m.text = text; m.edited = true; } }
+        // An edit brings its whole text: the plain rendition and the rich text (none when the new text is plain), so a formatted
+        // message edited to plain text no longer draws its old `content`.
+        for (pid, text, html) in edits { if let Some(&i) = at.get(&pid) { let m = &mut list[i]; m.text = text; m.html = html; m.edited = true; } }
         // A deleted message's row is its tombstone ("… deleted …", `merge_acts`): only other rows go.
         list.retain(|m| !m.notice.is_empty() || !deleted.contains(&m.id));
         let at = first_at(&list);

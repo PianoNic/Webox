@@ -51,7 +51,7 @@ type Active = (Wanted, Arc<sentry::Client>, Arc<AtomicBool>);
 static STATUS: Mutex<Status> = Mutex::new(Status::Off);
 
 /// The longest text kept from one message, log line or breadcrumb.
-const MAX_CHARS: usize = 400;
+const MAX_CHARS: usize = 600; // room for a whole service answer (errorCode + a 300-character message, cloud::report::failure_log)
 /// The same message is sent at most once in this time (a failing loop must not flood the server).
 const REPEAT_GAP: Duration = Duration::from_secs(300);
 /// Envelopes waiting for the network; more are dropped.

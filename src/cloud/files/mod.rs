@@ -123,7 +123,7 @@ fn call(agent: &ureq::Agent, token: &str, method: &str, url: &str, body: Option<
     let resp = match body { Some(b) => r.send_json(b), None => r.call() };
     match resp {
         Ok(r) => Ok(r.into_json::<Value>().unwrap_or(Value::Null)),
-        Err(ureq::Error::Status(c, r)) => Err((c, r.into_string().unwrap_or_default().chars().take(300).collect())),
+        Err(ureq::Error::Status(c, r)) => Err((c, crate::cloud::session::error_body(&r.into_string().unwrap_or_default()))),
         Err(e) => Err((0, e.to_string())),
     }
 }
@@ -226,7 +226,7 @@ impl Session {
             match res {
                 Ok(()) => { shared::upload_phase(&r.upload, Phase::Done); if let Some(tx) = jobs { let _ = tx.send(Job::Ui(Req::Messages(r.space.clone()))); } }
                 Err(e) if e == CANCELLED || cancel.load(Ordering::SeqCst) => shared::upload_phase(&r.upload, Phase::Cancelled),
-                Err(e) => { dbg_conn(&format!("file upload failed: {}", e.chars().take(80).collect::<String>())); shared::upload_phase(&r.upload, Phase::Failed(e)) }
+                Err(e) => { dbg_conn(&format!("file upload failed: {}", crate::cloud::report::failure_log(&e))); shared::upload_phase(&r.upload, Phase::Failed(e)) }
             }
         });
         Ok(())
@@ -255,7 +255,7 @@ impl Session {
             match r {
                 Ok(()) => { crate::app::files::mark_downloaded(&path); shared::download_phase(&key, Phase::Done); finish(&path, then); }
                 Err(_) if cancel.load(Ordering::SeqCst) => shared::download_phase(&key, Phase::Cancelled),
-                Err(e) => { dbg_conn(&format!("file download failed: {}", e.chars().take(80).collect::<String>())); shared::download_phase(&key, Phase::Failed(e)) }
+                Err(e) => { dbg_conn(&format!("file download failed: {}", crate::cloud::report::failure_log(&e))); shared::download_phase(&key, Phase::Failed(e)) }
             }
         });
         Ok(())
@@ -293,7 +293,7 @@ fn upload_all(agent: &ureq::Agent, token: &str, r: &SendFiles, key: &[u8], key_u
             match upload_blob(agent, token, hs, &png, None, &r.upload, cancel, false) {
                 Ok(turl) => item.thumb = Some((tw, th, turl.clone(), jose::encrypt_dir_nokid(key, tscr.json(&turl, &ttag).to_string().as_bytes())?)),
                 Err(e) if e == CANCELLED => return Err(e),
-                Err(e) => dbg_conn(&format!("thumbnail upload failed: {}", e.chars().take(60).collect::<String>())),
+                Err(e) => dbg_conn(&format!("thumbnail upload failed: {}", crate::cloud::report::failure_log(&e))),
             }
         }
         items.push(file_item(key_url, &item));

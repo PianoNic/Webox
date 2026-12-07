@@ -400,3 +400,175 @@ fn folding() {
     let who: Vec<&str> = m[0].reactions[0].users.iter().map(|u| u.id.as_str()).collect();
     assert_eq!(who, ["me", "y"]); // live reactions name their actor
 }
+
+/// An edit replaces the rich text too: the list draws `html` before `text`, so a formatted message whose `content` stayed
+/// showed its old wording after every edit (the edit looked lost). An edit to plain text drops the old `content`.
+#[test]
+fn an_edit_replaces_the_rich_text() {
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let (ktx, krx) = std::sync::mpsc::channel();
+    let mut s = super::Session { hist: Default::default(), space_cover_urls: Default::default(), space_covers_done: Default::default(), full_desc: Default::default(), read_marks: Default::default(), covers_done: Default::default(), oracle_done: false, calls: Default::default(), img_jobs: vec![], images_done: Default::default(), uuids: Default::default(), avatars_done: Default::default(), agent: ureq::agent(), token: String::new(), my_email: String::new(), kms_token: String::new(), kms_loop: ktx, svc: Default::default(), device: String::new(),
+        user: "me".into(), kms: None, keys: Default::default(), kms_rx: krx, spaces: Default::default(), out: tx, cover: String::new(), keep: Default::default(), live: Default::default(), extra: Default::default(), typing: Default::default(), subs: Default::default() };
+    let p = |id: &str, t: &str, html: &str, parent: serde_json::Value| {
+        let mut o = json!({"objectType": "comment", "displayName": t});
+        if !html.is_empty() { o["content"] = json!(html); }
+        json!({"id": id, "verb": "post", "object": o, "actor": {"id": "me"}, "parent": parent})
+    };
+    let acts = vec![
+        p("a", "old bold", "<p><strong>old</strong> bold</p>", json!(null)),
+        p("b", "old", "<p><strong>old</strong></p>", json!(null)),
+        p("ea", "new plain", "", json!({"id": "a", "type": "edit"})),
+        p("eb1", "first", "<p><em>first</em></p>", json!({"id": "b", "type": "edit"})),
+        p("eb2", "second", "<p><em>second</em></p>", json!({"id": "b", "type": "edit"})),
+    ];
+    let m = s.fold(&acts, "");
+    assert_eq!(m.len(), 2, "edits are not rows of their own");
+    assert_eq!((m[0].id.as_str(), m[0].text.as_str(), m[0].html.as_str(), m[0].edited, m[0].mine), ("a", "new plain", "", true, true));
+    assert_eq!((m[1].id.as_str(), m[1].text.as_str(), m[1].html.as_str(), m[1].edited), ("b", "second", "<p><em>second</em></p>", true), "the newest edit wins");
+}
+
+/// An edit goes out as a post whose parent is the edited message (its original activity id, type "edit"); a failed edit
+/// says so, with the reason.
+#[test]
+fn an_edit_is_a_post_with_an_edit_parent() {
+    let object = json!({"objectType": "comment", "displayName": "ENC(new)"});
+    let body = super::send::post_body("kms://k/1", object.clone(), crate::cloud::PostKind::Edit("act-1".into()).parent());
+    assert_eq!(body, json!({"verb": "post", "encryptionKeyUrl": "kms://k/1", "object": object, "parent": {"id": "act-1", "type": "edit"}}));
+    let reply = super::send::post_body("kms://k/1", object.clone(), crate::cloud::PostKind::Reply("root".into()).parent());
+    assert_eq!(reply["parent"], json!({"id": "root", "type": "reply"}));
+    assert!(super::send::post_body("kms://k/1", object, crate::cloud::PostKind::New.parent()).get("parent").is_none());
+    assert_eq!(super::friendly_failure(&body), "Couldn't edit the message");
+    let e = "POST https://conv-a.example.com/conversation/api/v1/activities \u{2192} 403 {\"errorCode\":1}";
+    assert_eq!(crate::cloud::report::friendly(&super::send::failure_text(super::friendly_failure(&body), e)),
+        format!("{}: {}", crate::trq!("Couldn't edit the message"), crate::trq!("Don\u{2019}t have permission")));
+}
+
+/// The edit of a message with a file / image / GIF is a `share` (a `post` edit of it is refused: 400 "Posts of edit of
+/// different verb not allowed") without the files (with them: 400 1400102 "Edit activity adding files or links is not
+/// permitted"): the original's object kind and category, the new text, posted to `/content`.
+#[test]
+fn an_edit_of_a_shared_message_is_a_share_without_files() {
+    let orig = json!({"id": "s1", "verb": "share", "object": {"id": "o1", "objectType": "content", "contentCategory": "images",
+        "displayName": "ENC(old)", "content": "ENC(<p>old</p>)", "files": {"items": [{"objectType": "file", "scr": "x"}]}}});
+    let object = json!({"objectType": "comment", "displayName": "ENC(new)"});
+    let edit = super::send::post_body("kms://k/1", object, crate::cloud::PostKind::Edit("s1".into()).parent());
+    let body = super::send::share_edit_body(edit, &orig);
+    assert_eq!(body, json!({"verb": "share", "encryptionKeyUrl": "kms://k/1", "parent": {"id": "s1", "type": "edit"},
+        "object": {"objectType": "content", "contentCategory": "images", "displayName": "ENC(new)"}}));
+    assert_eq!(super::friendly_failure(&body), "Couldn't edit the message");
+    assert_eq!(super::GIF_SHARE_PATH, "/content?transcode=true&async=false");
+}
+
+/// A rejected activity keeps the service's whole reason: the errorCode is never cut, the message loses addresses only.
+/// The user's text is "Couldn't edit the message: <errorCode> <message>", without the request's address or body.
+#[test]
+fn a_rejection_keeps_the_error_code_and_message() {
+    let e = "POST https://conv-k.wbx2.com/conversation/api/v1/activities \u{2192} 400 {\"errorCode\":1400049,\"message\":\"Encryption key url mismatch see https://x.example/y for a@b.example\"}";
+    let r = super::send::rejection(e);
+    assert_eq!(r, super::send::Rejection { status: "400".into(), code: "1400049".into(), message: "Encryption key url mismatch see for".into() });
+    assert_eq!(super::send::rejection("timed out"), Default::default());
+    // The toast text, as `submit` builds it and the job report shows it.
+    let edit = json!({"verb": "post", "parent": {"id": "a", "type": "edit"}});
+    let shown = crate::cloud::report::friendly(&super::send::failure_text(super::friendly_failure(&edit), e));
+    assert_eq!(shown, format!("{}: 1400049 Encryption key url mismatch see for", crate::trq!("Couldn't edit the message")));
+    assert!(!shown.contains("https") && !shown.contains('@'));
+    // A refusal without an errorCode (the share edit sent as a post): the status stands in for it.
+    let e = "POST https://conv-k.wbx2.com/conversation/api/v1/activities \u{2192} 400 {\"message\":\"Posts of edit of different verb not allowed\",\"errors\":[]}";
+    assert_eq!(crate::cloud::report::friendly(&super::send::failure_text(super::friendly_failure(&edit), e)),
+        format!("{}: 400 Posts of edit of different verb not allowed", crate::trq!("Couldn't edit the message")));
+}
+
+/// Manual check, never in CI: edits a message for real between the two throwaway test accounts. `APPDATA` points at a test
+/// account's profile (a folder under `webox-test-accounts`), `LIVE_PEER` is the other test account, `LIVE_EDIT_OK=yes`.
+/// `LIVE_ROLE=edit` posts a plain and a formatted message in the direct chat (or in the group `LIVE_SPACE`) and edits both
+/// through `Req::Post` (`PostKind::Edit`); `LIVE_ROLE=read` (either account) loads the chat and prints the newest messages
+/// as they fold. It never writes anywhere else: no chat with the peer and no `LIVE_SPACE` → it creates one with the peer.
+/// After both edits show it edits the plain one again (an already edited message) and an older message of mine (history);
+/// `LIVE_SPACE_ID` picks a test-account space by its id instead.
+#[test]
+#[ignore]
+fn live_edit() {
+    use crate::cloud::{auth, PostKind, Req, Resp};
+    use std::time::{Duration, Instant};
+    assert_eq!(std::env::var("LIVE_EDIT_OK").as_deref(), Ok("yes"));
+    let peer = std::env::var("LIVE_PEER").unwrap();
+    assert!(peer.starts_with("webox-test-"), "only between the test accounts");
+    let dir = std::path::Path::new(&std::env::var("APPDATA").unwrap()).join("WebOx");
+    assert!(dir.to_string_lossy().contains("webox-test-accounts"), "only with a test account's profile");
+    let mut s = crate::system::load_settings(&dir);
+    let base = auth::saved_broker(s["idbroker_base"].as_str());
+    if auth::needs_refresh(s["issued_at"].as_u64().unwrap_or(0), s["expires_at"].as_u64().unwrap_or(0), auth::ttl_refresh_fraction(None)) {
+        let t = auth::refresh(s["refresh_token"].as_str().unwrap_or(""), &base, s["oauth_device_id"].as_str().unwrap_or("")).expect("token renewal");
+        s["token"] = json!(t.access); s["refresh_token"] = json!(t.refresh); s["expires_at"] = json!(t.expires_at); s["issued_at"] = json!(t.issued_at);
+        crate::system::save_settings(&dir, &s);
+    }
+    let kms = s["refresh_token"].as_str().filter(|r| !r.is_empty()).map(|r| (r.to_string(), base.clone()));
+    let c = crate::cloud::start(s["token"].as_str().unwrap_or("").to_string(), s["device"].as_str().map(String::from), kms);
+    let edit = std::env::var("LIVE_ROLE").as_deref() == Ok("edit");
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let (plain, bold) = (format!("plain probe {stamp}"), format!("**bold probe** {stamp}"));
+    let (mut space, mut step, mut created, t0) = (String::new(), 0, false, Instant::now());
+    let (mut plain_id, mut bold_id, mut hist_id) = (String::new(), String::new(), String::new());
+    while t0.elapsed() < Duration::from_secs(60) && step < 9 {
+        match c.rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(Resp::Spaces(l)) if space.is_empty() => {
+                // The direct chat with the peer, else (the accounts may not open one) the probe space `LIVE_SPACE` of the test
+                // accounts (created with the peer, or alone with `LIVE_ALONE=1`).
+                let title = std::env::var("LIVE_SPACE").ok();
+                let by_id = std::env::var("LIVE_SPACE_ID").ok(); // a test-account space named by its id
+                let d: Vec<_> = l.iter().filter(|x| if let Some(i) = &by_id { &x.id == i } else { match &title {
+                    Some(t) => !x.direct && x.title == *t,
+                    None => x.direct && x.participants.iter().any(|p| p.email.eq_ignore_ascii_case(&peer)),
+                } }).collect();
+                println!("spaces: {} direct with the peer: {} {:?}", l.len(), d.len(), d.first().map(|d| &d.id));
+                let Some(d) = d.first() else {
+                    // No direct chat between the test accounts yet: the plain probe opens it (only ever with the peer).
+                    if edit && !created {
+                        created = true;
+                        match &title {
+                            Some(t) => c.req(Req::Group { title: Some(t.clone()), who: if std::env::var("LIVE_ALONE").is_ok() { vec![] } else { vec![peer.clone()] }, text: plain.clone() }),
+                            None => c.req(Req::Direct { who: peer.clone(), text: plain.clone(), invite: false }),
+                        }
+                    }
+                    continue
+                };
+                space = d.id.clone();
+                if edit {
+                    if !created { c.req(Req::Post { space: space.clone(), text: plain.clone(), markdown: false, mentions: vec![], kind: PostKind::New }); }
+                    c.req(Req::Post { space: space.clone(), text: bold.clone(), markdown: true, mentions: vec![], kind: PostKind::New });
+                } else { step = 8; }
+                c.req(Req::Messages(space.clone()));
+            }
+            Ok(Resp::Messages(sid, l)) if sid == space => {
+                let show = |m: &crate::cloud::Message| println!("  {} mine={} edited={} images={} text={:?} html={:?}", &m.id[..8.min(m.id.len())], m.mine, m.edited, m.images.len(), m.text, m.html);
+                if step == 8 { println!("read:"); for m in l.iter().rev().take(4).rev() { show(m) } step = 9; continue }
+                if plain_id.is_empty() { if let Some(m) = l.iter().find(|m| m.text == plain) { plain_id = m.id.clone(); println!("posted plain"); show(m) } }
+                if bold_id.is_empty() { if let Some(m) = l.iter().find(|m| m.text.contains("bold probe") && !m.html.is_empty()) { bold_id = m.id.clone(); println!("posted bold"); show(m) } }
+                if step == 0 && !plain_id.is_empty() && !bold_id.is_empty() {
+                    step = 1;
+                    c.req(Req::Post { space: space.clone(), text: format!("edited probe {stamp}"), markdown: false, mentions: vec![], kind: PostKind::Edit(plain_id.clone()) });
+                    c.req(Req::Post { space: space.clone(), text: format!("**edited bold** {stamp}"), markdown: true, mentions: vec![], kind: PostKind::Edit(bold_id.clone()) });
+                } else if step >= 1 {
+                    println!("after edits ({} rows):", l.len());
+                    for m in l.iter().filter(|m| m.id == plain_id || m.id == bold_id || m.id == hist_id || m.text.contains(&stamp.to_string())) { show(m) }
+                    let edited = |id: &str, t: &str| l.iter().any(|m| m.id == id && m.edited && m.text == t);
+                    if step == 1 && edited(&plain_id, &format!("edited probe {stamp}")) && edited(&bold_id, &format!("edited bold {stamp}")) {
+                        // An already edited message again (its parent stays the original post) and an older message of mine.
+                        step = 2;
+                        c.req(Req::Post { space: space.clone(), text: format!("edited twice {stamp}"), markdown: false, mentions: vec![], kind: PostKind::Edit(plain_id.clone()) });
+                        if let Some(h) = l.iter().find(|m| m.mine && m.notice.is_empty() && !m.text.contains(&stamp.to_string())) {
+                            hist_id = h.id.clone();
+                            c.req(Req::Post { space: space.clone(), text: format!("history edited {stamp}"), markdown: false, mentions: vec![], kind: PostKind::Edit(hist_id.clone()) });
+                        }
+                    } else if step == 2 && edited(&plain_id, &format!("edited twice {stamp}")) && (hist_id.is_empty() || edited(&hist_id, &format!("history edited {stamp}"))) {
+                        println!("all edits shown (history message: {})", if hist_id.is_empty() { "none" } else { "edited" });
+                        step = 9;
+                    }
+                }
+            }
+            Ok(Resp::Error(e)) => println!("error {e}"),
+            _ => {}
+        }
+    }
+    assert_eq!(step, 9, "timed out");
+}

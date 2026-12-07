@@ -243,7 +243,7 @@ impl Session {
                 dbg_conn("call: space meeting: POST /participant on the space's locus (with ROAP offer)");
                 match self.http("POST", &format!("{l}/participant"), Some(join_body(self.device_body(), &corr, &offer, self.calls.muted, None))) {
                     Err(e) if http_status(&e).is_some_and(|c| (400..500).contains(&c)) && !conv.is_empty() => {
-                        dbg_conn(&format!("call: space meeting: locus join refused ({}), creating it", http_status(&e).unwrap_or(0)));
+                        dbg_conn(&format!("call: space meeting: locus join refused, creating it: {}", scrub(&e)));
                         create(self)
                     }
                     r => r,
@@ -256,7 +256,7 @@ impl Session {
             // Webex does not allow a meeting here (the self space answers 403 to both): say so and hide the button.
             Err(e) if super::can_call::is_refusal(&e) => {
                 media.close(); self.release_audio();
-                dbg_conn("call: space meeting refused (403): calling hidden in this space for the session");
+                dbg_conn(&format!("call: space meeting refused, calling hidden in this space for the session: {}", scrub(&e)));
                 super::can_call::refuse(id);
                 return Err(crate::trq!("Calling isn't available in this space.").into_owned());
             }

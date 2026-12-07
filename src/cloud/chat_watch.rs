@@ -148,7 +148,7 @@ impl Session {
             Fix::CatchUp => dbg_conn("chat watch: socket reconnected and device refreshed less than 30 min ago, catching up only"),
         }
         if let Err(e) = self.catchup(since) {
-            dbg_conn(&format!("chat watch: loading the missed chats failed: {}", e.chars().take(80).collect::<String>()));
+            dbg_conn(&format!("chat watch: loading the missed chats failed: {}", crate::cloud::report::failure_log(&e)));
             w.since_ms = since; // the next check sees the miss again
         }
     }

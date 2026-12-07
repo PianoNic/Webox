@@ -221,6 +221,13 @@ pub struct Meeting { pub title: String, pub start: String, pub link: String }
 /// What a `Req::Post` is: a new message, a reply in the thread of a root message, or an edit of one of my messages.
 pub enum PostKind { New, Reply(String), Edit(String) }
 
+impl PostKind {
+    /// The activity's `parent` (id, type): the thread root for a reply, the edited message for an edit.
+    pub fn parent(&self) -> Option<(&str, &'static str)> {
+        match self { PostKind::New => None, PostKind::Reply(p) => Some((p.as_str(), "reply")), PostKind::Edit(m) => Some((m.as_str(), "edit")) }
+    }
+}
+
 pub enum Req {
     Spaces, Messages(String), Send(String, String), Meetings,
     /// (space, message)

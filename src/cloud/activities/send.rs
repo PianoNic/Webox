@@ -15,7 +15,10 @@ impl Session {
     }
 
     /// Posts one activity to a space.
-    pub(crate) fn submit(&mut self, id: &str, mut body: Value) -> Result<(), String> {
+    pub(crate) fn submit(&mut self, id: &str, body: Value) -> Result<(), String> { self.submit_to(id, body, "/activities") }
+
+    /// Posts one activity to a space at `path` of the conversation service (`/activities`; a share goes to `GIF_SHARE_PATH`).
+    fn submit_to(&mut self, id: &str, mut body: Value, path: &str) -> Result<(), String> {
         body["target"] = json!({"id": id, "objectType": "conversation"});
         let temp = jose::uuid();
         body["clientTempId"] = json!(temp);
@@ -24,12 +27,12 @@ impl Session {
         if body["actor"].is_null() { body["actor"] = json!({"objectType": "person", "id": self.user}); }
         let what = friendly_failure(&body);
         // The answer is the activity as the service stored it: `after_write` applies it instead of a reload.
-        self.http("POST", &self.url("conversation", "/activities"), Some(body)).map(|v| { self.hist.posted = Some((v, temp)); }).map_err(|e| {
-            // Keep the server's reason (status + error code only) in the trace, show the user a short message.
-            let code = e.split(" → ").nth(1).unwrap_or("").split_whitespace().next().unwrap_or("").to_string();
-            let ecode = e.split("\"errorCode\":").nth(1).map(|r| r.chars().take_while(|c| c.is_ascii_digit()).collect::<String>()).unwrap_or_default();
-            dbg_conn(&format!("activity rejected: http {code} errorCode {ecode}"));
-            if code.starts_with('4') { crate::trq!(what).into_owned() } else { e }
+        self.http("POST", &self.url("conversation", path), Some(body)).map(|v| { self.hist.posted = Some((v, temp)); }).map_err(|e| {
+            // The server's reason goes to the trace whole (status, errorCode, message) and to the user in a short sentence
+            // ("Couldn't edit the message: 1400049 <message>"); without one, report.rs turns the raw error into words.
+            let r = rejection(&e);
+            dbg_conn(&format!("activity rejected: http {} errorCode {} message {:?}", r.status, r.code, r.message));
+            failure_text(what, &e)
         })
     }
 
@@ -52,9 +55,14 @@ impl Session {
         let key_url = self.key_url(id)?;
         let key = self.key(&key_url)?;
         let object = comment_object(&r, text, &mut |t| jose::encrypt_dir(&key, &key_url, t.as_bytes()))?;
-        let mut body = json!({"verb": "post", "encryptionKeyUrl": key_url, "object": object});
-        if let Some((pid, kind)) = parent { body["parent"] = json!({"id": pid, "type": kind}); }
-        self.submit(id, body)
+        let body = post_body(&key_url, object, parent);
+        // The edit of a message with a file / image / GIF (a `share`) must be a share too: a `post` edit of it is refused with
+        // 400 "Posts of edit of different verb not allowed" (no errorCode).
+        let shared = parent.filter(|(_, kind)| *kind == "edit").and_then(|(pid, _)| self.hist.acts.get(id)?.iter().find(|a| st(a, "id") == pid && a["verb"] == "share").cloned());
+        match shared {
+            Some(orig) => self.submit_to(id, share_edit_body(body, &orig), GIF_SHARE_PATH),
+            None => self.submit(id, body),
+        }
     }
 
     pub(crate) fn send(&mut self, id: &str, text: &str) -> Result<(), String> { self.post(id, text, None) }
@@ -162,4 +170,53 @@ impl Session {
         self.submit(id, json!({"verb": "add", "encryptionKeyUrl": parent_key, "parent": {"id": msg, "type": "reaction"},
             "object": {"objectType": "reaction2", "displayName": jwe, "hmac": hmac}}))
     }
+}
+
+/// Why the service refused a request: the HTTP status, its `errorCode` and its `message` (empty when it gave none). The
+/// message loses anything that looks like an address (URL, e-mail) and is cut to 120 characters; the code is never cut.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Rejection { pub status: String, pub code: String, pub message: String }
+
+/// Reads a `http()` error ("POST <url> → 400 {\"errorCode\":…,\"message\":…}").
+pub(super) fn rejection(e: &str) -> Rejection {
+    let Some(rest) = e.split(" → ").nth(1) else { return Rejection::default() };
+    let (status, body) = rest.split_once(' ').unwrap_or((rest, ""));
+    let v: Value = serde_json::from_str(body.trim()).unwrap_or(Value::Null);
+    let code = match &v["errorCode"] { Value::Number(n) => n.to_string(), Value::String(s) => s.chars().filter(char::is_ascii_alphanumeric).take(16).collect(), _ => String::new() };
+    let message = st(&v, "message").split_whitespace().filter(|w| !w.contains("://") && !w.contains('@')).collect::<Vec<_>>().join(" ").chars().take(300).collect();
+    Rejection { status: status.to_string(), code, message }
+}
+
+/// The error of a rejected activity: what failed, then the service's errorCode and message ("Couldn't edit the message:
+/// 1400049 <message>", the HTTP status when it gave no errorCode); without a message the raw error (`report::friendly` makes it readable and drops the address and
+/// the body).
+pub(super) fn failure_text(what: &str, e: &str) -> String {
+    let r = rejection(e);
+    let code = if r.code.is_empty() { &r.status } else { &r.code }; // some refusals carry no errorCode: the HTTP status then
+    if r.message.is_empty() { format!("{}: {e}", crate::trq!(what)) } else { format!("{}: {code} {}", crate::trq!(what), r.message) }
+}
+
+/// The edit of a shared message (`orig`, verb "share"): verb "share" with the edit parent, and the original's object (its
+/// files, category) with the new text of `edit` (displayName, content, mentions; the old ones go).
+pub(super) fn share_edit_body(mut edit: Value, orig: &Value) -> Value {
+    let mut o = orig["object"].clone();
+    if let Some(m) = o.as_object_mut() {
+        m.remove("id");
+        m.remove("files");
+        for k in ["displayName", "content", "mentions", "groupMentions"] {
+            m.remove(k);
+            if let Some(v) = edit["object"].get(k) { m.insert(k.to_string(), v.clone()); }
+        }
+    }
+    edit["verb"] = json!("share");
+    edit["object"] = o;
+    edit
+}
+
+/// A message's activity before `submit` adds target, actor and clientTempId. `parent`: the thread root ("reply") or, for an
+/// edit, the edited message's own activity id ("edit"; the message list keeps that id for an edited message).
+pub(super) fn post_body(key_url: &str, object: Value, parent: Option<(&str, &str)>) -> Value {
+    let mut body = json!({"verb": "post", "encryptionKeyUrl": key_url, "object": object});
+    if let Some((pid, kind)) = parent { body["parent"] = json!({"id": pid, "type": kind}); }
+    body
 }

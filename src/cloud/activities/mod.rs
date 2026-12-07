@@ -227,6 +227,7 @@ fn friendly_failure(body: &Value) -> &'static str {
     match (body["verb"].as_str().unwrap_or(""), body["object"]["objectType"].as_str().unwrap_or("")) {
         ("add", "reaction2") => "Couldn't send the reaction",
         ("delete", _) if body["object"]["objectType"] == "activity" => "Couldn't delete the message or reaction",
+        ("post" | "share", _) if body["parent"]["type"] == "edit" => "Couldn't edit the message",
         ("post", _) => "Couldn't send the message",
         ("tag" | "untag", _) => "Couldn't change the favorite",
         ("hide", _) => "Couldn't hide the space",

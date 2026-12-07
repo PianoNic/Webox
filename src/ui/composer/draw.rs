@@ -16,6 +16,10 @@ impl App {
         let shot = if self.shot.is_some() { std::env::var("WEBOX_SHOT_COMPOSER").ok() } else { None };
         self.composer_restore(&ctx, &mut st, &id, cid, &shot, now);
         let edit = matches!(self.compose, Compose::Edit { .. });
+        // A started edit: the edit field gets the keyboard now, caret after the text (every entry point and look draws it here).
+        let editing_msg = match &self.compose { Compose::Edit { msg } => Some(msg.clone()), _ => None };
+        if edit_focus_due(editing_msg.as_deref(), st.edit_focused.as_deref()) { focus_at_end(&ctx, self.drafts.get(&id).map_or(0, |d| d.chars().count())); }
+        st.edit_focused = editing_msg;
         // Finished dialogs / captures, the file shortcuts (Ctrl+O, screen capture), download announcements.
         self.files_frame(&ctx, now);
         self.screen_capture_frame(&ctx, now);

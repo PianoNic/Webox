@@ -54,9 +54,23 @@ pub(super) fn report(user: bool, e: &str) -> (Option<String>, String) {
     (user.then(|| friendly(e)), log)
 }
 
-/// An error without anything that looks like an address, cut to 160 characters.
-fn log_safe(e: &str) -> String {
-    e.split_whitespace().map(|w| if w.contains('@') { "<addr>" } else { w }).collect::<Vec<_>>().join(" ").chars().take(160).collect()
+/// An error without anything that looks like an address (`failure_log`).
+fn log_safe(e: &str) -> String { failure_log(e) }
+
+/// The one form every request failure takes in a log line, breadcrumb or call/file/people trace: addresses lose their query
+/// and fragment (tokens and ids travel there), e-mail addresses become `<addr>`, token-like words `<token>`. The service's
+/// answer is already short (`session::error_body`: errorCode, then the message cut to 300 characters), so only the whole
+/// line is capped, far behind the code.
+pub(crate) fn failure_log(e: &str) -> String {
+    e.split_whitespace().map(|w| {
+        if let Some(at) = w.find("://") {
+            let path = &w[..w[at..].find(['?', '#']).map_or(w.len(), |i| at + i)];
+            path.split('/').map(|s| if s.contains('@') { "<addr>" } else { s }).collect::<Vec<_>>().join("/")
+        }
+        else if w.contains('@') { "<addr>".to_string() }
+        else if w.len() >= 32 && w.chars().any(|c| c.is_ascii_digit()) && w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '=' | '+' | '/')) { "<token>".to_string() }
+        else { w.to_string() }
+    }).collect::<Vec<_>>().join(" ").chars().take(700).collect()
 }
 
 /// A short text for an error. Our own messages stay; a raw HTTP / transport error ("GET https://… → 429 {…}")
@@ -102,6 +116,20 @@ mod tests {
         assert_eq!(job_name(&Job::Locus(json!({"eventType": "locus.difference"}))).0, "locus locus.difference");
         assert_eq!(job_name(&Job::Locus(json!({"tick": true}))).0, "locus keepalive");
         assert_eq!(job_name(&Job::Presence(json!({"eventType": "a b.com"}))).0, "presence ?", "odd values are not passed on");
+    }
+
+    /// A failure line keeps the whole service answer (code and message, even behind a long address) and loses queries,
+    /// e-mail addresses and tokens.
+    #[test]
+    fn a_failure_line_keeps_the_code_and_message() {
+        let msg = "This user is not allowed to join this meeting because the host locked it ".repeat(4);
+        let e = format!("PUT https://locus-k.wbx2.com/locus/api/v1/loci/{}/participant?alternateRedirect=true&token=abc#x \u{2192} 403 {}",
+            "9f3c2d1e-0000-4000-8000-123456789abc", crate::cloud::session::error_body(&format!(r#"{{"errorCode":2409118,"message":"{msg}","trackingId":"CLIENT_1"}}"#)));
+        let l = failure_log(&format!("{e} for a@b.example key eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0123456"));
+        assert!(l.contains(r#"403 {"errorCode":2409118,"message":"This user is not allowed"#), "{l}");
+        assert!(l.contains(msg.trim_end()) || l.contains(&msg[..250]), "the message is whole up to its cap: {l}");
+        assert!(!l.contains("alternateRedirect") && !l.contains("token=") && !l.contains("a@b") && !l.contains("eyJhb") && !l.contains("trackingId"), "{l}");
+        assert!(l.contains("<addr>") && l.contains("<token>"));
     }
 
     #[test]

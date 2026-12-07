@@ -48,7 +48,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
             // runs on the next turn, after the call job.
             if !jobs.urgent_waiting() {
                 // My writes whose live event didn't arrive in time: their space's newest page is loaded (the fallback, see after_write).
-                if let Err(e) = s.echo_overdue() { dbg_conn(&format!("fallback reload failed: {}", e.chars().take(80).collect::<String>())); }
+                if let Err(e) = s.echo_overdue() { dbg_conn(&format!("fallback reload failed: {}", crate::cloud::report::failure_log(&e))); }
                 s.keepalive_tick(); // my own Active heartbeat (cloud/keepalive.rs)
                 if Instant::now() >= refresh_at { refresh_at = Instant::now() + session::refresh_wait(s.refresh_device(gen), backoff::jitter()); }
                 s.list_reload_due(); // a team / archive change elsewhere: one debounced list reload (cloud/live_list/)
@@ -119,8 +119,7 @@ pub fn start(token: String, device: Option<String>, kms_src: Option<(String, Str
                 Job::Ui(Req::Call(c)) => s.call_req(c),
                 Job::Ui(Req::SendGif { space, url, title, width, height }) => s.send_gif(&space, &url, &title, width, height).and_then(|_| s.after_write(&space)),
                 Job::Ui(Req::Post { space, text, markdown, mentions, kind }) => {
-                    let parent = match &kind { PostKind::New => None, PostKind::Reply(p) => Some((p.as_str(), "reply")), PostKind::Edit(m) => Some((m.as_str(), "edit")) };
-                    s.post_rich(&space, &text, markdown, &mentions, parent).and_then(|_| s.after_write(&space))
+                    s.post_rich(&space, &text, markdown, &mentions, kind.parent()).and_then(|_| s.after_write(&space))
                 }
                 Job::Locus(d) => s.locus_event(&d),
                 Job::Ui(Req::SetPresence { status, ttl }) => { s.keep.on_manual(&status, ttl, keepalive_now()); s.set_presence(&status, ttl) }
@@ -244,7 +243,7 @@ pub(super) fn force_refresh(old: &str) -> Option<String> {
     let (r, base) = REFRESH_SRC.read().ok()?.clone()?;
     match crate::cloud::auth::refresh(&r, &base, "") {
         Ok(t) => { if let Ok(mut l) = LIVE_TOKEN.write() { *l = t.access.clone(); } Some(t.access) }
-        Err(e) => { dbg_conn(&format!("forced renewal after 401 failed: {}", e.chars().take(80).collect::<String>())); None }
+        Err(e) => { dbg_conn(&format!("forced renewal after 401 failed: {}", crate::cloud::report::failure_log(&e))); None }
     }
 }
 

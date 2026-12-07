@@ -58,8 +58,9 @@ pub(super) fn uuid_from_users(resp: &Value, email: &str) -> Option<String> {
     m.iter().find(|(k, _)| k.eq_ignore_ascii_case(email)).map(|(_, v)| st(v, "id")).filter(|s| !s.is_empty())
 }
 
-/// `true` for the "no such one-to-one space" answer of the lookup (our `http()` errors read "METHOD url  404 …").
-pub(super) fn is_not_found(e: &str) -> bool { e.contains("  404") }
+/// `true` for the "no such one-to-one space" answer of the lookup (our `http()` errors read "METHOD url → 404 …"; the
+/// old two-space test never matched them, so a first 1:1 failed with "Not found" instead of being created).
+pub(super) fn is_not_found(e: &str) -> bool { http_status(e) == Some(404) }
 
 impl Session {
     /// A person (uuid, the composer's `Person.id` or an e-mail) → uuid; `create` invites unknown e-mail addresses.
@@ -272,7 +273,7 @@ mod tests {
         assert_eq!(users_request("a@b.example", true).0, "/users?shouldCreateUsers=true");
         assert_eq!(uuid_from_users(&json!({"A@b.example": {"id": "u-9"}}), "a@b.example").as_deref(), Some("u-9"));
         assert_eq!(uuid_from_users(&json!({"a@b.example": {"errorCode": 1}}), "a@b.example"), None);
-        assert!(is_not_found("GET https://x/conversations/user/u  404 {}"));
-        assert!(!is_not_found("GET https://x/conversations/user/u  500 {}"));
+        assert!(is_not_found("GET https://x/conversations/user/u \u{2192} 404 {}"));
+        assert!(!is_not_found("GET https://x/conversations/user/u \u{2192} 500 {}") &&!is_not_found("GET https://x/conversations/user/u  404 {}"));
     }
 }

@@ -113,7 +113,7 @@ impl Session {
                     if let Some(f) = &fb { dbg_verbose(&format!("gif job: file host {}, still host {}", s.loc.split('/').nth(2).unwrap_or("?"), f.loc.split('/').nth(2).unwrap_or("?"))); }
                     work.push((j.key, s, fb))
                 }
-                Err(e) => { failed += 1; dbg_conn(&format!("image scr failed: {}", e.chars().take(100).collect::<String>())); }
+                Err(e) => { failed += 1; dbg_conn(&format!("image scr failed: {}", crate::cloud::report::failure_log(&e))); }
             }
         }
         if work.is_empty() { if failed > 0 { dbg_conn(&format!("images: {failed} scr failures")); } return; }

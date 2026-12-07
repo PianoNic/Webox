@@ -26,7 +26,7 @@ impl Session {
         let Some(url) = self.space_cover_urls.get(space).cloned() else { return };
         if !self.space_covers_done.insert(space.to_string()) { return }
         use std::io::Read;
-        let a = match self.http("GET", &url, None) { Ok(a) => a, Err(e) => { dbg_conn(&format!("space cover: {}", e.split('→').nth(1).unwrap_or("").chars().take(30).collect::<String>())); return } };
+        let a = match self.http("GET", &url, None) { Ok(a) => a, Err(e) => { dbg_conn(&format!("space cover: {}", crate::cloud::report::failure_log(e.split('→').nth(1).unwrap_or("")))); return } };
         let urls = &a["imageUrls"];
         let pick = ["Dark.png", "Light.png", "thumbnail"].iter().map(|k| st(urls, k)).find(|u| u.starts_with("https://"))
             .or_else(|| urls.as_object().and_then(|m| m.values().find_map(|x| x.as_str().filter(|s| s.starts_with("https://")).map(String::from))));
