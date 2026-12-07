@@ -94,9 +94,29 @@ pub(crate) fn discord_message_items(m: &Message, flagged: bool, has_replies: boo
     v
 }
 
+/// The entries of a message in an external chat: only what its plugin does (`can`), copying, and nothing that would take the
+/// text elsewhere (forward, quote into a Webex space, reminders, flags, links). The flat look starts with the quick reactions.
+pub(crate) fn external_message_items(m: &Message, can: crate::extras::plugins::chats::Can, flat: bool, quick: Vec<String>) -> Vec<menu::Entry> {
+    let mut v = vec![];
+    if can.react {
+        if flat { v.push(menu::Entry::Reactions(quick)); }
+        v.push(menu::Item::new("react", tr("Add reaction")).icon("reactions-regular").submenu().entry());
+        if flat { v.push(menu::Entry::Sep); }
+    }
+    if m.mine && can.edit { v.push(menu::Item::new("edit", tr("Edit message")).icon("edit-regular").shortcut(tr("Up arrow")).entry()); }
+    if can.reply { v.push(menu::Item::new("reply", tr("Reply")).icon("reply-regular").entry()); }
+    v.push(menu::Item::new("copy-message", tr(if flat { "Copy text" } else { "Copy message" })).icon("copy-regular").entry());
+    if m.mine && can.delete {
+        if flat { v.push(menu::Entry::Sep); }
+        v.push(menu::Item::new("delete", tr("Delete message")).icon("delete-regular").danger().entry());
+    }
+    v
+}
+
 impl App {
     /// The entries of the "···" menu and the right-click menu (after the right-click menu's own text entries).
     pub(crate) fn msg_menu_entries(&self, id: &str, m: &Message) -> Vec<menu::Entry> {
+        if crate::cloud::is_external(id) { return external_message_items(m, self.plugins.chat_can(id), menu::flat(), self.recent_reactions(4)); }
         let flagged = self.flags.contains(&(id.to_string(), m.id.clone()));
         let mut v = if menu::flat() {
             let has_replies = self.messages.get(id).is_some_and(|l| l.iter().any(|x| x.parent == m.id));
@@ -115,6 +135,8 @@ impl App {
     /// Runs a picked entry of `msg_menu_entries` (and the right-click menu's link entries).
     pub(crate) fn msg_menu_do(&mut self, ctx: &egui::Context, id: &str, m: &Message, action: &str, link: Option<&str>) {
         let now = ctx.input(|i| i.time);
+        // An external chat's message: only its own entries; nothing that would send its text or id to Webex.
+        if crate::cloud::is_external(id) && !matches!(action, "reply" | "edit" | "copy-message" | "delete" | "open-link" | "copy-link") { return; }
         match action {
             "reply" => self.start_reply(m),
             "forward" => self.forward_text = Some(m.text.clone()),

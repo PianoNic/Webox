@@ -60,6 +60,24 @@ impl App {
         true
     }
 
+    /// A new message in an external chat whose plugin asked for a notification (`chats.notify`): the rules of
+    /// `notify_incoming` (quiet hours, Do not disturb, "mentions only", the preview setting); nothing while that chat is open in
+    /// the active window. A click opens the chat. Its text stays out of the data API (`Notify::data_view`).
+    pub(crate) fn notify_external(&mut self, n: crate::extras::plugins::chats::Note) {
+        if self.quiet_now() || self.dnd() { return; }
+        if self.window_active() && self.ext.open.as_deref() == Some(n.space.as_str()) && self.selected.is_none() { return; }
+        if self.nb("notif_mentions_only", false) && !n.direct && !n.mention { return; }
+        if self.nb("notif_taskbar_flash", true) && !self.window_active() { self.notify.want_flash = true; }
+        if !self.nb("notif_desktop", true) { return; }
+        let text = if self.nb("notif_preview", true) { n.text } else { crate::trq!("New message").into_owned() };
+        let title = format!("{} ({})", n.title, n.label);
+        let who = if n.author.is_empty() { n.title.clone() } else { n.author.clone() };
+        let t = if n.mention { Toast::new(Kind::Mention, title, text).lead(crate::trq!("{{0}} mentioned you", who), Tone::Mention) }
+            else if n.direct || n.author.is_empty() { Toast::new(Kind::Message, title, text) }
+            else { Toast::new(Kind::Message, title, text).lead(n.author.clone(), Tone::Reply) };
+        self.notify.push(t.avatar(&who, "").space(&n.space));
+    }
+
     /// A plugin's toast (`ui.toast` / `host.toast`). In the window while it is in front; otherwise a desktop toast like a
     /// message's, because the in-window one is gone after 5 s and nobody sees it while Webox is behind other windows or in the
     /// tray (an auto-reply suggestion, a provider error). Quiet hours and Do not disturb keep it in the window.
@@ -312,6 +330,7 @@ impl App {
                 #[cfg(target_os = "linux")]
                 Out::Token(t) => { self.notify.raise_token = Some(t); continue; }
                 Out::Open(Some(s)) if s == OPEN_CALLS => { self.show_main(ctx); self.set_tab(Tab::Calling); }
+                Out::Open(Some(s)) if crate::cloud::is_external(&s) => { self.show_main(ctx); self.open_external(s); }
                 Out::Open(space) => { self.show_main(ctx); if let Some(id) = space { if self.spaces.iter().any(|s| s.id == id) { self.set_tab(Tab::Messaging); self.open_space(id); } } }
                 Out::Button(ts, id) => match id {
                     "join" => { if let Some(l) = &ts.link { system::open(l); } }

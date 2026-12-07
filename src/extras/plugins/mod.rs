@@ -393,6 +393,9 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("chats.sent", 1, chats::sent),
     // The service's name, the heading of its chats and its icon (optional; without it: the plugin's name, "<name> contacts").
     ("chats.provider", 1, chats::provider),
+    ("chats.typing", 1, chats::typing),
+    ("chats.attachment", 1, chats::attachment),
+    ("chats.notify", 1, chats::notify),
     // Video links (plugins/video.rs, docs/plugins.md "Video links"): the answer to `video.play`.
     ("video.source", 1, video::video_source),
     // `{"name"}` -> `{"path"}` or `{"cancelled": true}`: the system's save dialog; blocks the calling (plugin) thread.
@@ -530,6 +533,19 @@ const EVENTS: &[(&str, u32)] = &[
     ("chats.send", 1),
     // Older messages are wanted: `{"space", "before"}` (the id of the oldest one); answered with `chats.messages`.
     ("chats.older", 1),
+    // What the person can do besides sending, each only if the plugin listens to it (its capabilities, `chats::Can`). Each but
+    // `chats.typing` / `chats.attachment` is answered with `chats.sent` (same `id`). A reply: `{"space", "id", "parent", "text"}`.
+    (chats::REPLY, 1),
+    // My message gets a new text: `{"space", "id", "message", "text"}`.
+    (chats::EDIT, 1),
+    // My message is deleted: `{"space", "id", "message"}`.
+    (chats::DELETE, 1),
+    // My reaction is added (`on`) or taken back: `{"space", "id", "message", "emoji", "on"}`.
+    (chats::REACT, 1),
+    // I started or stopped typing: `{"space", "on"}` (a start at most every 5 s while typing). Not answered.
+    (chats::TYPING, 1),
+    // A picture's bytes are wanted: `{"space", "message", "attachment"}`; answered with the `chats.attachment` method.
+    (chats::ATTACHMENT, 1),
     // The person pressed play on a video link: `{"id", "url", "title", "start"}`. Answer `{"take": true}` and give the addresses
     // with `video.source` from a thread of the plugin's own. Plugins are asked in order until one takes it. UI thread.
     ("video.play", 1),
@@ -1148,7 +1164,9 @@ pub(super) mod tests {
         let ev = unsafe { &*(l.inst as *const Ev) };
         let caps: serde_json::Value = serde_json::from_str(ev.caps.as_deref().unwrap()).unwrap();
         for (n, v) in super::METHODS.iter().map(|m| (m.0, m.1)).chain(super::EVENTS.iter().copied()) { assert_eq!(caps[n], v); }
-        assert_eq!(caps.as_object().unwrap().len(), super::METHODS.len() + super::EVENTS.len());
+        // A method and an event may share a name (`chats.typing`, `chats.attachment`: both ways of one thing), with one version.
+        let names: std::collections::HashSet<&str> = super::METHODS.iter().map(|m| m.0).chain(super::EVENTS.iter().map(|e| e.0)).collect();
+        assert_eq!(caps.as_object().unwrap().len(), names.len());
         assert_eq!(ev.toast.as_deref(), Some("{}"));
         assert_eq!(ev.nope, None);
         // Toasts carry the plugin's shown name, not its key.

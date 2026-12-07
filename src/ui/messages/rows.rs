@@ -290,7 +290,7 @@ impl App {
         // Unique per row and frame-stable (the n-th row of the list): ids built from the message id alone clash when the same
         // message / reaction / file shows up twice, which egui reports as "First use of widget ID".
         let seq = next_seq(ui.ctx());
-        // An external chat's (ui/external.rs): no message actions, and no other plugin sees its text.
+        // An external chat's (ui/external.rs): only the actions its plugin does, and no other plugin sees its text.
         let external = cloud::is_external(id);
         // A plugin may rewrite what is shown; without one the message's own text is used as is (no copy per row and frame).
         let rewritten = (!external && self.plugins.rewrites_messages()).then(|| self.plugins.on_message(&m.author, &m.text));
@@ -529,7 +529,9 @@ impl App {
         self.row_context_menu(ui, t, id, m, &ct, row);
         // A closed (read-only) chat has no reply / react / edit toolbar (ui/closed.rs).
         // Nor has a deleted message a plugin keeps: it is gone on the service.
-        if hovered && !external && !self.space_closed(id) && m.deleted == 0 { self.message_toolbar(ui, t, c, id, m, boxr, head, bar_key, ui.clip_rect().top()); }
+        // An external chat's: the actions its plugin does (`chats::Can`), if any.
+        let acts = |s: &Self| !external || { let c = s.plugins.chat_can(id); c.react || c.reply || (m.mine && (c.edit || c.delete)) };
+        if hovered && !self.space_closed(id) && m.deleted == 0 && acts(self) { self.message_toolbar(ui, t, c, id, m, boxr, head, bar_key, ui.clip_rect().top()); }
         // Cozy rows: a grouped message shows its time in the gutter while hovered (the header has it for the first one).
         if hovered && !head && vis && cozy && !m.time.is_empty() {
             let font = FontId::new(11.0, egui::FontFamily::Name("semibold".into()));
@@ -581,7 +583,8 @@ impl App {
     /// "(edited)" / the header's "Edited" of message `m` at `r`: while a plugin listens to `message.edit_tag_clicked` it
     /// is a button (e.g. the plugin's edit history dialog). `salt`: the row's sequence number and which of the two it is.
     fn edit_tag_click(&mut self, ui: &egui::Ui, space: &str, m: &Message, r: Rect, salt: (u32, u8)) {
-        if m.deleted != 0 || !self.plugins.subscribed("message.edit_tag_clicked") { return; }
+        // Never for an external chat: its text goes to no plugin but the one that provides it.
+        if m.deleted != 0 || cloud::is_external(space) || !self.plugins.subscribed("message.edit_tag_clicked") { return; }
         let resp = ui.interact(r, Id::new(("msg-edit-tag", space, &m.id, salt)), Sense::click());
         if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
         if resp.clicked() {

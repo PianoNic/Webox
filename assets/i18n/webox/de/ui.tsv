@@ -536,6 +536,16 @@ On: %1 gets an icon of its own in the navigation that lists only its chats. Off:
 Write a message to %1 (%2)	Nachricht an %1 schreiben (%2)
 The message could not be sent.	Die Nachricht konnte nicht gesendet werden.
 Sending…	Wird gesendet…
+This message was deleted.	Diese Nachricht wurde gelöscht.
+Up arrow	Pfeil nach oben
+Reply	Antworten
+Editing message	Nachricht wird bearbeitet
+Replying to %1	Antwort an %1
+Reply to %1	Antwort an %1 schreiben
+%1 is typing…	%1 schreibt…
+%1 and %2 are typing…	%1 und %2 schreiben…
+Several people are typing…	Mehrere Personen schreiben…
+The message could not be changed.	Die Nachricht konnte nicht geändert werden.
 # Zoom of a received screen share (call window, call inside the conversation)
 Zoom in	Vergrößern
 Zoom out	Verkleinern

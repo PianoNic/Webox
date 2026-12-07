@@ -5,7 +5,8 @@ use crate::ui::widgets::tr;
 impl App {
     /// Reaction chips (emoji | count, then who reacted when a plugin asks for it) with 4 pt spacing, then the add-reaction pill.
     pub(super) fn reactions_row(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, at: egui::Pos2, m: &Message) {
-        if self.reaction_pills() { return self.reaction_pills_row(ui, t, c, at, m); }
+        let can = self.can_react(m);
+        if self.reaction_pills() { return self.reaction_pills_row(ui, t, c, at, m, can); }
         let mut x = at.x;
         let avatars = self.plugins.reaction_avatars(); // None (no plugin): the chips look as they always did
         for (ri, r) in m.reactions.clone().into_iter().enumerate() {
@@ -31,13 +32,14 @@ impl App {
             if let Some(w) = &who { self.chip_avatars_draw(ui, t, c, m, &r, ri, w, right.left() + 6.0 + cw, rect.center().y); }
             // The emoji adds or takes back my reaction; the count shows who reacted (the reactors popover, no tooltip).
             let tip = crate::i18n::tr("ReactionsContentList", if r.mine.is_some() { "Remove reaction" } else { "Add reaction" });
-            if l.on_hover_text(tip.as_ref()).clicked() {
+            if l.on_hover_text(tip.as_ref()).clicked() && can {
                 if r.mine.is_none() { crate::ui::theme::fx::reacted(rect); } // adding one: a design plugin's ripple
                 self.toggle_reaction(&m.id, &r.name);
             }
             self.reactors_hover(&ui.ctx().clone(), m, &r, hit, &rr);
             x = rect.right() + 4.0;
         }
+        if !can { return; }
         // Add-reaction pill (reactions_12): height = row height, width = height + 8.
         let pill = Rect::from_min_size(pos2(x, at.y), Vec2::new(REACT_H + 8.0, REACT_H));
         let resp = ui.interact(pill, Id::new(("react-add", &m.id, cur_seq(ui.ctx()))), Sense::click());
@@ -51,7 +53,7 @@ impl App {
     /// when I reacted), holding the emoji, the count and the reactor's 16 pt picture when exactly one person reacted (or the
     /// WhoReacted plugin's avatars while it is on); then a round "add reaction" pill. A click toggles my reaction, hovering
     /// shows who reacted (the reactors popover).
-    fn reaction_pills_row(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, at: egui::Pos2, m: &Message) {
+    fn reaction_pills_row(&mut self, ui: &mut egui::Ui, t: &Th, c: &Mc, at: egui::Pos2, m: &Message, can: bool) {
         use crate::ui::theme::values::C;
         const ONE: crate::extras::plugins::ReactionAvatars = crate::extras::plugins::ReactionAvatars { max: 1, size: 16.0, hide_self: false };
         let mut x = at.x;
@@ -78,13 +80,14 @@ impl App {
             if let Some(w) = &who { self.chip_avatars_draw(ui, t, c, m, &r, ri, w, cx + cw + 2.0, rect.center().y); }
             if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
             let resp = if r.users.is_empty() { resp.on_hover_text(crate::i18n::tr("ReactionsContentList", if mine { "Remove reaction" } else { "Add reaction" }).as_ref()) } else { resp };
-            if resp.clicked() {
+            if resp.clicked() && can {
                 if !mine { crate::ui::theme::fx::reacted(rect); } // adding one: a design plugin's ripple
                 self.toggle_reaction(&m.id, &r.name);
             }
             self.reactors_hover(&ui.ctx().clone(), m, &r, rect, &resp);
             x = rect.right() + 4.0;
         }
+        if !can { return; }
         // The round "add reaction" pill: opens the emoji picker for this message.
         let pill = Rect::from_min_size(pos2(x, at.y), Vec2::new(32.0, PILL_H));
         let resp = ui.interact(pill, Id::new(("react-add", &m.id, cur_seq(ui.ctx()))), Sense::click());
@@ -94,6 +97,9 @@ impl App {
         if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
         if resp.on_hover_text(tr("Add reaction")).clicked() { self.open_reaction_picker(&ui.ctx().clone(), &m.id, pill); }
     }
+
+    /// Whether I can react to `m`: always in a Webex space, in an external chat if its plugin does reactions.
+    fn can_react(&self, m: &Message) -> bool { !cloud::is_external(&m.id) || self.ext.open.as_deref().is_some_and(|s| self.plugins.chat_can(s).react) }
 
     /// "Add reaction" (toolbar ➕ and the chip row's pill): opens the shared emoji picker (emoji_picker.rs) above `anchor` and
     /// remembers which message the pick is for; `reaction_picker_draw` applies it. A second click closes it.
@@ -249,7 +255,12 @@ impl App {
         // Settings > Customize the interface hides buttons; "···" (all actions) always stays.
         let g = &crate::ui::customize::MSG_BAR;
         let on = |id: &str| self.ui_shown(g, id);
-        let (quick, react, edit, reply, fwd) = (on("quick"), on("react"), m.mine && on("edit"), on("reply"), on("forward"));
+        // An external chat: what its plugin does (`chats::Can`); no forwarding (its text stays with that plugin).
+        let ext = cloud::is_external(id).then(|| self.plugins.chat_can(id));
+        let (quick, react, edit, reply, fwd) = match ext {
+            Some(c) => (c.react && on("quick"), c.react && on("react"), m.mine && c.edit && on("edit"), c.reply && on("reply"), false),
+            None => (on("quick"), on("react"), m.mine && on("edit"), on("reply"), on("forward")),
+        };
         let n = if quick { QUICK.len() } else { 0 } + usize::from(react) + usize::from(edit) + usize::from(reply) + usize::from(fwd) + 1;
         let w = TB_W * n as f32;
         let top = (boxr.top() + if head { -9.0 } else { -20.0 }).max(list_top + 1.0); // never above the message area
@@ -284,15 +295,15 @@ impl App {
                 let shot_open = self.shot.is_some() && self.frames == 6 && std::env::var("WEBOX_SHOT_REACT_PICKER").is_ok(); // screenshot check only
                 if add.clicked() || shot_open { self.open_reaction_picker(&ctx, &m.id, add.rect); }
             }
-            if edit && button(self, ui, Some("edit_12"), None, &format!("{} ({})", tr("Edit"), tr("Shift+Up arrow"))).clicked() { self.start_edit(m); }
-            if reply && button(self, ui, Some("reply_12"), None, tr("Reply in thread")).clicked() { self.start_reply(m); }
+            if edit && button(self, ui, Some("edit_12"), None, &format!("{} ({})", tr("Edit"), tr(if ext.is_some() { "Up arrow" } else { "Shift+Up arrow" }))).clicked() { self.start_edit(m); }
+            if reply && button(self, ui, Some("reply_12"), None, tr(if ext.is_some() { "Reply" } else { "Reply in thread" })).clicked() { self.start_reply(m); }
             if fwd && button(self, ui, Some("forward-message_12"), None, tr("Forward")).clicked() { self.forward_text = Some(m.text.clone()); }
             let more = button(self, ui, Some("more_12"), None, tr("More actions"));
             if more.clicked() {
                 menu::menu_toggle(&ctx, &k_more);
                 menu::menu_close(&ctx, &super::ctx_menu::remind_key(&k_more));
                 menu::menu_close(&ctx, &super::ctx_menu::react_key(&k_more));
-                if menu::menu_is_open(&ctx, &k_more) { self.message_menu_opened(&ctx, id, m, &k_more); }
+                if menu::menu_is_open(&ctx, &k_more) && ext.is_none() { self.message_menu_opened(&ctx, id, m, &k_more); } // no other plugin's entries
             }
             more_rect = more.rect;
             // Border: drawn last so the hover fills don't cover it.

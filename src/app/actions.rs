@@ -114,6 +114,7 @@ impl App {
     }
 
     pub(crate) fn start_reply(&mut self, m: &Message) {
+        if cloud::is_external(&m.id) { return self.external_reply(m); } // ui/external.rs: answered through its plugin
         let root = if m.parent.is_empty() { m.id.clone() } else { m.parent.clone() };
         self.compose = Compose::Reply { root, to: m.author.clone() };
     }
@@ -122,6 +123,7 @@ impl App {
     /// so the draft is put aside here and comes back when editing ends (`end_edit`). The editor gets the message's text as the
     /// data layer has it.
     pub(crate) fn start_edit(&mut self, m: &Message) {
+        if cloud::is_external(&m.id) { return self.external_edit(m); }
         if let Some(id) = self.selected.clone() {
             if !matches!(self.compose, Compose::Edit { .. }) { let own = self.drafts.get(&id).cloned().unwrap_or_default(); self.drafts.insert(edit_stash_key(&id), own); }
             // The message's formatting comes back as the composer's markdown (lists, line breaks, bold, links ...).
@@ -139,6 +141,10 @@ impl App {
     }
 
     pub(crate) fn delete_message(&mut self, msg: &str) {
+        if cloud::is_external(msg) {
+            self.plugins.chat_delete(msg); // shown as Delete only when its plugin deletes
+            return;
+        }
         let Some(id) = self.selected.clone() else { return };
         match &self.client {
             Some(c) => c.req(Req::Delete(id, msg.to_string())),
@@ -148,6 +154,11 @@ impl App {
 
     /// Adds your reaction, or takes it back if you already reacted that way.
     pub(crate) fn toggle_reaction(&mut self, msg: &str, name: &str) {
+        // An external chat's message: its plugin gets the emoji itself (a Webex name such as "thumbsup" turned back into it).
+        if cloud::is_external(msg) {
+            if let Some(e) = crate::ui::messages::chip_emoji(name) { self.plugins.chat_react(msg, &e); }
+            return;
+        }
         let Some(id) = self.selected.clone() else { return };
         let mine = self.messages.get(&id).and_then(|l| l.iter().find(|m| m.id == msg))
             .and_then(|m| m.reactions.iter().find(|r| r.name == name).map(|r| r.mine.clone()));

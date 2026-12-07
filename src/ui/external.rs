@@ -1,8 +1,10 @@
 //! External chats in the window: their rows in the space list, and the open one (extras/plugins/chats.rs holds the data).
 //!
-//! While one is open `App::selected` is None, so nothing made for Webex spaces (composer, drafts, calls, files, GIFs, reactions,
-//! threads, forwarding, shortcuts) can act on it. The message list is the ordinary one without its message actions; the message
-//! box is one of its own, whose text goes to the chat's plugin (`Plugins::chat_send`) and nowhere else.
+//! While one is open `App::selected` is None, so nothing made for Webex spaces (composer, drafts, calls, files, GIFs, threads,
+//! forwarding, shortcuts) can act on it. The message list is the ordinary one; its message actions (reactions, reply, edit,
+//! delete) are those the chat's plugin does (`chats::Can`) and go to that plugin only (`App::toggle_reaction`, `start_reply`,
+//! `start_edit`, `delete_message` hand an external message to it). The message box is one of its own, whose text goes to the
+//! chat's plugin (`Plugins::chat_send`, `chat_reply`, `chat_edit`) and nowhere else.
 //!
 //! Each plugin's chats are either a space of their own (default; Settings > Plugins > the plugin, "Show in its own space"): an
 //! icon in the navigation (the rail, or the server bar) that opens a list of only its chats beside the open one; or listed with
@@ -21,6 +23,15 @@ pub(crate) struct Ext {
     read: (String, String),
     /// The plugins' icons as textures: key -> (icon id, texture).
     icons: std::collections::HashMap<String, (u64, egui::TextureHandle)>,
+    /// My message being edited (full id), and the text in the message box meanwhile (the chat's draft waits).
+    edit: Option<String>,
+    edit_text: String,
+    /// The message the next one answers (full id) and who wrote it.
+    reply: Option<(String, String)>,
+    /// The message box takes the keyboard on the next frame (after "Edit" or "Reply").
+    focus: bool,
+    /// Where I last said that I type, and when (egui time).
+    typed: Option<(String, f64)>,
 }
 
 /// settings.json: plugin key -> whether its chats have a space of their own.
@@ -43,6 +54,23 @@ pub(crate) fn mixed_unread(sources: &[Source], own: impl Fn(&str) -> bool) -> us
 const LINE_H: f32 = 22.0;
 const ROW_H: f32 = 22.0;
 const ROWS_MAX: usize = 6;
+/// A start of my typing is said at most this often (s) while I type.
+const TYPING_EVERY: f64 = 5.0;
+
+/// The typing line: "Anna is typing…", "Anna and Ben are typing…", "Several people are typing…".
+pub(crate) fn typing_line(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [a] => crate::trq!("%1 is typing…", a),
+        [a, b] => crate::trq!("%1 and %2 are typing…", a, b),
+        _ => crate::trq!("Several people are typing…").into_owned(),
+    }
+}
+
+/// Whether I say now that I started typing: text in the box that changed, and no start said in the last 5 s in this chat.
+pub(crate) fn typing_due(text: &str, changed: bool, last: Option<&(String, f64)>, space: &str, now: f64) -> bool {
+    changed && !text.trim().is_empty() && last.is_none_or(|(s, t)| s != space || now - t >= TYPING_EVERY)
+}
 
 impl App {
     pub(crate) fn open_external(&mut self, id: String) {
@@ -85,6 +113,20 @@ impl App {
     pub(crate) fn external_open(&mut self) -> Option<String> {
         if self.selected.is_some() || self.ext.open.as_ref().is_some_and(|id| self.plugins.chat_info(id).is_none()) { self.ext.open = None; }
         self.ext.open.clone()
+    }
+
+    /// "Edit message" on my message `m` of an external chat: its text goes into the message box until it is sent or Esc.
+    pub(crate) fn external_edit(&mut self, m: &Message) {
+        if !m.mine || m.deleted != 0 { return; }
+        self.ext.edit = Some(m.id.clone());
+        self.ext.edit_text = m.text.clone();
+        (self.ext.reply, self.ext.focus) = (None, true);
+    }
+
+    /// "Reply" to `m` of an external chat: the next message answers it.
+    pub(crate) fn external_reply(&mut self, m: &Message) {
+        let who = if m.mine { tr("You").to_string() } else { m.author.clone() };
+        (self.ext.reply, self.ext.edit, self.ext.focus) = (Some((m.id.clone(), who)), None, true);
     }
 
     /// The external chats in the space list: a section per plugin under its heading, each row with where it comes from. In a
@@ -134,34 +176,75 @@ impl App {
         ui.painter().rect_filled(br, 11.0, t.selected);
         ui.painter().galley(br.center() - badge.size() / 2.0, badge, t.text1);
 
-        let mut draft = self.plugins.chat_draft(id);
+        // An edit or reply of another chat (or one the plugin cannot do) ends here.
+        let mine = |m: &str| m.len() > id.len() && m.starts_with(id) && m.as_bytes()[id.len()] == b'/';
+        if self.ext.edit.as_deref().is_some_and(|m| !mine(m) || !info.can.edit) { self.ext.edit = None; }
+        if self.ext.reply.as_ref().is_some_and(|(m, _)| !mine(m) || !info.can.reply) { self.ext.reply = None; }
+        let editing = self.ext.edit.clone();
+        let mut draft = if editing.is_some() { std::mem::take(&mut self.ext.edit_text) } else { self.plugins.chat_draft(id) };
+        let before = draft.clone();
         let rows = draft.matches('\n').count().saturating_add(1).min(ROWS_MAX);
         let box_h = LINE_H + rows as f32 * ROW_H + 20.0;
         let strip = Rect::from_min_max(pos2(full.left(), full.bottom() - box_h), full.max);
         // Messages.
         let body = Rect::from_min_max(pos2(full.left(), head.bottom()), pos2(full.right(), strip.top()));
         let mut b = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
+        let msgs = if info.loaded { self.plugins.chat_messages(id) } else { vec![] };
         if info.loaded {
-            let msgs = self.plugins.chat_messages(id);
             if let Some(last) = msgs.last().filter(|_| self.window_active() && self.settings["read_receipts"] != false) {
                 if self.ext.read.0 != id || self.ext.read.1 != last.id {
                     self.ext.read = (id.to_string(), last.id.clone());
                     self.plugins.chat_read(id, &last.id);
                 }
             }
+            // Pictures come from the plugin (it fetches them from its service); each is asked for once.
+            if info.can.pictures {
+                for m in &msgs { for a in &m.images { if self.photos.image_bytes(&a.key).is_none() { self.plugins.chat_want(m, a); } } }
+            }
             self.message_list(&mut b, t, id, &msgs);
         } else { self.list_loading_view(&mut b, id, super::messages::ListLoad::Loading); }
 
-        // Message box.
+        // Message box. The line above it: editing / replying (with a cross that cancels), else sending, the plugin's status
+        // or who is typing.
         ui.painter().rect_filled(strip, 0.0, t.composer);
-        let (line, error) = if info.sending { (crate::trq!("Sending…").into_owned(), false) } else { info.status.clone() };
+        let banner = match (&editing, &self.ext.reply) {
+            (Some(_), _) => Some(crate::trq!("Editing message").into_owned()),
+            (None, Some((_, who))) => Some(crate::trq!("Replying to %1", who)),
+            _ => None,
+        };
+        let (line, error) = match &banner {
+            Some(b) => (b.clone(), false),
+            None if info.sending => (crate::trq!("Sending…").into_owned(), false),
+            None if !info.status.1 && !info.typing.is_empty() => (typing_line(&info.typing), false),
+            None => info.status.clone(),
+        };
         let col = if error { t.c(C::Danger) } else { t.text2 };
-        super::chrome::fit_text(ui.painter(), strip.left() + 21.0, strip.top() + LINE_H / 2.0 + 2.0, &line, F::Secondary.font(), col, strip.width() - 42.0);
+        let ly = strip.top() + LINE_H / 2.0 + 2.0;
+        let mut cancel = false;
+        if banner.is_some() {
+            let x = Rect::from_center_size(pos2(strip.right() - 32.0, ly), Vec2::splat(20.0));
+            let resp = ui.interact(x, egui::Id::new(("external-cancel", id)), Sense::click());
+            if resp.hovered() { ui.painter().circle_filled(x.center(), 10.0, t.hover); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+            self.icons.paint(ui, "cancel-regular", Rect::from_center_size(x.center(), Vec2::splat(12.0)), t.text2);
+            cancel = resp.on_hover_text(tr("Cancel")).clicked();
+        }
+        super::chrome::fit_text(ui.painter(), strip.left() + 21.0, ly, &line, F::Secondary.font(), col, strip.width() - 74.0);
         let send = Rect::from_center_size(pos2(strip.right() - 32.0, strip.bottom() - 10.0 - ROW_H / 2.0), Vec2::splat(28.0));
         let field = Rect::from_min_max(pos2(strip.left() + 21.0, strip.top() + LINE_H + 8.0), pos2(send.left() - 12.0, strip.bottom() - 10.0));
         let fid = egui::Id::new(("external-edit", id));
-        let enter = ui.memory(|m| m.has_focus(fid)) && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(egui::Modifiers::NONE, Key::Enter)); // Shift+Enter: a new line
-        let hint = crate::trq!("Write a message to %1 (%2)", &info.title, &info.label);
+        if std::mem::take(&mut self.ext.focus) { ui.memory_mut(|m| m.request_focus(fid)); }
+        let focused = ui.memory(|m| m.has_focus(fid));
+        let enter = focused && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(egui::Modifiers::NONE, Key::Enter)); // Shift+Enter: a new line
+        // Esc ends editing or replying; the up arrow in an empty box edits my last message.
+        cancel |= focused && banner.is_some() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        if focused && draft.is_empty() && editing.is_none() && info.can.edit && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowUp) || i.consume_key(egui::Modifiers::SHIFT, Key::ArrowUp)) {
+            if let Some(m) = msgs.iter().rev().find(|m| m.mine && m.deleted == 0 && m.notice.is_empty()) { let m = m.clone(); self.external_edit(&m); return self.plugins.chat_set_draft(id, draft); }
+        }
+        let hint = match (&editing, &self.ext.reply) {
+            (Some(_), _) => tr("Edit message").to_string(),
+            (None, Some((_, who))) => crate::trq!("Reply to %1", who),
+            _ => crate::trq!("Write a message to %1 (%2)", &info.title, &info.label),
+        };
         let mut e = ui.new_child(egui::UiBuilder::new().max_rect(field).layout(egui::Layout::left_to_right(egui::Align::Min)));
         egui::ScrollArea::vertical().id_salt(("external-scroll", id)).max_height(field.height()).auto_shrink([false, true]).show(&mut e, |ui| {
             ui.add(egui::TextEdit::multiline(&mut draft).id(fid).hint_text(RichText::new(hint).color(t.text2)).desired_rows(1).desired_width(field.width() - 12.0)
@@ -172,9 +255,37 @@ impl App {
         if can && resp.hovered() { ui.painter().circle_filled(send.center(), 14.0, t.hover); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
         self.icons.paint(ui, "send-filled", Rect::from_center_size(send.center(), Vec2::splat(16.0)), if can { t.text1 } else { t.c(C::ComposerIconDim) });
         let go = resp.on_hover_text(tr("Send")).clicked();
+        let now = ui.input(|i| i.time);
+        if let Some(msg) = editing {
+            // Editing: the new text goes to the plugin; an unchanged or emptied text just ends editing.
+            let unchanged = msgs.iter().find(|m| m.id == msg).is_some_and(|m| m.text.trim() == draft.trim());
+            if cancel || ((go || enter) && (!can || unchanged)) { self.ext.edit = None; }
+            else if can && (go || enter) {
+                if self.plugins.chat_edit(&msg, draft.trim()) { self.ext.edit = None; ui.memory_mut(|m| m.request_focus(fid)); }
+                else { self.toast(tr("The message could not be changed."), now); }
+            }
+            if self.ext.edit.is_some() { self.ext.edit_text = draft; }
+            return;
+        }
+        if cancel { self.ext.reply = None; }
         if can && (go || enter) {
-            if self.plugins.chat_send(id, draft.trim()) { draft.clear(); ui.memory_mut(|m| m.request_focus(fid)); }
-            else { let now = ui.input(|i| i.time); self.toast(tr("The message could not be sent."), now); }
+            let taken = match self.ext.reply.clone() {
+                Some((parent, _)) => self.plugins.chat_reply(&parent, draft.trim()),
+                None => self.plugins.chat_send(id, draft.trim()),
+            };
+            if taken { draft.clear(); self.ext.reply = None; ui.memory_mut(|m| m.request_focus(fid)); }
+            else { self.toast(tr("The message could not be sent."), now); }
+        }
+        // My typing, if the plugin passes it on: a start at most every 5 s while the text changes, a stop once it is empty.
+        if info.can.typing {
+            if typing_due(&draft, draft != before, self.ext.typed.as_ref(), id, now) {
+                if let Some((old, _)) = self.ext.typed.take().filter(|(s, _)| s != id) { self.plugins.chat_typing(&old, false); }
+                self.plugins.chat_typing(id, true);
+                self.ext.typed = Some((id.to_string(), now));
+            } else if draft.trim().is_empty() && self.ext.typed.as_ref().is_some_and(|(s, _)| s == id) {
+                self.ext.typed = None;
+                self.plugins.chat_typing(id, false);
+            }
         }
         if !draft.is_empty() { self.plugins.chat_set_draft(id, draft); }
     }
@@ -229,5 +340,24 @@ mod tests {
         let back = crate::system::load_settings(&dir);
         assert!(!own_space(&back, "teams") && own_space(&back, "slack") && own_space(&back, "other"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn typing_is_said_at_most_every_five_seconds_and_only_with_text() {
+        let s = |t: f64| Some(("c1".to_string(), t));
+        assert!(typing_due("h", true, None, "c1", 0.0));
+        assert!(!typing_due("h", false, None, "c1", 0.0), "nothing changed");
+        assert!(!typing_due("  ", true, None, "c1", 0.0), "no text");
+        assert!(!typing_due("hi", true, s(10.0).as_ref(), "c1", 14.0));
+        assert!(typing_due("hi", true, s(10.0).as_ref(), "c1", 15.0));
+        assert!(typing_due("hi", true, s(10.0).as_ref(), "c2", 11.0), "another chat");
+    }
+
+    #[test]
+    fn the_typing_line_names_one_or_two_people() {
+        assert_eq!(typing_line(&[]), "");
+        // In the active language (other tests switch it): checked by the names, not by a word of the language.
+        let (one, two, many) = (typing_line(&["Anna".into()]), typing_line(&["Anna".into(), "Ben".into()]), typing_line(&["Ann".into(), "Bea".into(), "Cy".into()]));
+        assert!(one.starts_with("Anna ") && two.starts_with("Anna ") && two.contains(" Ben ") && !many.contains("Ann") && !many.is_empty());
     }
 }

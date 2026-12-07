@@ -145,7 +145,8 @@ impl Hub {
     /// The toasts on screen for the data API: (id, kind, shown at in Unix ms, space, title, body).
     pub(crate) fn data_view(&self, now_ms: i64) -> Vec<ToastView> {
         let clock = self.t0.map(|t| t.elapsed().as_secs_f64());
-        self.toasts.iter().filter(|t| !t.dismissed).map(|t| {
+        // An external chat's notification is not Webex data: no plugin but its own may read its text.
+        self.toasts.iter().filter(|t| !t.dismissed && !t.space.as_deref().is_some_and(crate::cloud::is_external)).map(|t| {
             let kind = match t.kind {
                 Kind::Message => "message", Kind::Mention => "mention", Kind::MissedCall => "missed_call", Kind::MeetingReminder => "meeting",
                 Kind::MessageReminder => "reminder", _ => "info",

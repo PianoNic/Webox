@@ -224,6 +224,10 @@ impl App {
         let out = std::mem::take(&mut *self.plugins.out.lock().unwrap());
         for (plugin, t) in out.toasts { self.plugin_toast(plugin, t, now); }
         for (from, e) in self.plugins.chat_errors() { self.toast(format!("{from}: {e}"), now); }
+        // External chats (extras/plugins/chats.rs): pictures their plugins fetched, and their notifications.
+        let pictures = self.plugins.chat_pictures();
+        if !pictures.is_empty() { self.photos.add_images(pictures); }
+        for n in self.plugins.chat_notes() { self.notify_external(n); }
         for t in out.sends { self.send_text(t, now); }
         for (space, t) in out.sends_to { self.post_to(space, t); }
         if out.kept_changed {

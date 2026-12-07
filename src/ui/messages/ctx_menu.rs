@@ -236,10 +236,9 @@ impl App {
         let total = text.chars().count();
         let sel = ctx.data(|d| d.get_temp::<(String, usize, usize)>(k_sel)).filter(|s| s.0 == m.id && s.1 != s.2).map(|s| (s.1.min(s.2), s.1.max(s.2)));
         let selected = sel.map(|(a, b)| selected_text(&text, &ct.emojis, &ct.links, a, b));
-        let items = if cloud::is_external(id) { // only copying: no message action and no plugin's entry
+        let items = if cloud::is_external(id) { // the actions its plugin does and copying; no other plugin's entry
             let hit = match &hit { Hit::Text { .. } => hit.clone(), _ => Hit::Row };
-            let (what, label) = if msel(&ctx, id).multi { ("copy-selected", "Copy selected messages") } else { ("copy-message", "Copy message") };
-            context_entries(&hit, None, selected.is_some(), false, vec![], vec![menu::Item::new(what, tr(label)).entry()], &[])
+            context_entries(&hit, None, selected.is_some(), m.deleted != 0, vec![], self.message_entries(&ctx, id, m), &[])
         } else if msel(&ctx, id).multi { self.message_entries(&ctx, id, m) } else {
             let file_items = match &hit { Hit::File { key, .. } => self.file_menu_entries(key, false), _ => vec![] };
             let plug: Vec<PluginItem> = ctx.data(|d| d.get_temp(plug_id(&k))).unwrap_or_default();

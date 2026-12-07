@@ -487,7 +487,8 @@ payload version.
   ignored; set a new view or call `ui.dispatch` from here. See [Views](#reference).
 - **`ui.view.shown`** (1) — one of the plugin's views appeared on screen or went. Payload `{"id", "visible"}`, so a
   hidden view needs no updates.
-- **`chats.opened`**, **`chats.read`**, **`chats.send`**, **`chats.older`** (1) — see [External chats](#reference). Each
+- **`chats.opened`**, **`chats.read`**, **`chats.send`**, **`chats.older`**, **`chats.reply`**, **`chats.edit`**,
+  **`chats.delete`**, **`chats.react`**, **`chats.typing`**, **`chats.attachment`** (1) — see [External chats](#reference). Each
   goes only to the plugin that provides the chat.
 - **`video.play`**, **`video.action`** (1) — see [Video links](#reference).
 - **`ui.progress_cancelled`** (1) — Cancel was pressed on one of the plugin's progress cards (`ui.progress`). Payload
@@ -587,8 +588,9 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
   from any thread; sets wake the window at most 30 times a second per plugin.
 - **`ui.view.clear`** (1) — `{"id": "status"}` removes that view, `{}` all of the plugin's views. They also go when the
   plugin is switched off.
-- **`chats.spaces`**, **`chats.messages`**, **`chats.status`**, **`chats.sent`**, **`chats.provider`** (1) — conversations
-  of another service in Webox, see [External chats](#reference). Safe from any thread.
+- **`chats.spaces`**, **`chats.messages`**, **`chats.status`**, **`chats.sent`**, **`chats.provider`**, **`chats.typing`**,
+  **`chats.attachment`**, **`chats.notify`** (1) — conversations of another service in Webox, see
+  [External chats](#reference). Safe from any thread.
 - **`video.source`** (1) — the answer to `video.play`, see [Video links](#reference). Safe from any thread.
 - **`plugin.data_dir`** (1) — `{}` → `{"path": "..."}`: the plugin's own folder (`plugin-files/<plugin key>` in Webox's
   configuration folder), created if missing, readable only by the user on Linux and macOS. It is deleted when the plugin
@@ -606,9 +608,10 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
 <details>
 <summary><b>External chats</b> (methods and events <code>chats.*</code>)</summary>
 
-A plugin can show text conversations of another service in Webox, each row and the open chat with the plugin's `label`
-("Teams"). The message list is the ordinary one; the message box is a plain one whose text goes to the plugin. Check
-`host.has("chats.spaces")` first: older versions of Webox lack all of this.
+A plugin can show conversations of another service in Webox, each row and the open chat with the plugin's `label`
+("Teams"). The message list and its message actions are Webox's own; the message box is a plain one whose text goes to the
+plugin. Check `host.has("chats.spaces")` first: older versions of Webox lack all of this, and `host.has("chats.reply")` (or
+any other name below marked "v2") for the second version.
 
 Where they appear is the person's choice, per plugin (Settings > Plugins > the plugin, **Show in its own space**, on by
 default):
@@ -618,6 +621,13 @@ default):
   chats, under the service's name, next to the open chat.
 - **With the Webex spaces**: in the space list under the plugin's heading ("Teams chats"); their unread chats count for the
   Messaging dot.
+
+**Capabilities.** What the person can do besides sending follows the events the plugin listens to (its `EVENTS`):
+`chats.reply` (Reply), `chats.edit` (Edit message, the up arrow in an empty message box), `chats.delete` (Delete
+message), `chats.react` (reactions: quick reactions, the picker, clicking a chip), `chats.typing` (Webox says when the
+person types) and `chats.attachment` (pictures). Webox draws a control only for an event the plugin listens to; editing
+and deleting only for the person's own messages (`mine`). Forwarding, quoting into a Webex space, reminders, flags and
+message links never exist there.
 
 Methods (answer `{}` or `{"error"}`, safe from any thread):
 
@@ -638,12 +648,34 @@ Methods (answer `{}` or `{"error"}`, safe from any thread):
   messages, or replaces those with the same id, sorted by time. `remove` takes messages out, `replace` first drops what
   was there, `start` says that nothing older exists. The space must be listed. Each message:
   ```text
-  {"id", "author", "author_id"?, "text", "html"?, "mine"?, "published_ms", "edited"?}
+  {"id", "author", "author_id"?, "text", "html"?, "mine"?, "published_ms", "edited"?,
+   "edited_ms"?, "deleted"?, "reply_to"?, "reactions"?: [...], "attachments"?: [...]}      (the second line: v2)
   ```
-  `html` is drawn instead of `text` by the same HTML-subset reader as Webex messages; nothing in it is ever loaded.
+  - `html` is drawn instead of `text` by the same HTML-subset reader as Webex messages; nothing in it is ever loaded.
+    Mentions are part of it (as text).
+  - `edited_ms` (> 0) marks it edited like `edited`.
+  - `deleted`: the message is gone on the service. Webox shows "This message was deleted." in its place, without its
+    text, reactions or pictures, and offers no action on it.
+  - `reply_to`: the id of the message it answers. When `html` does not start with a quote (`<blockquote>`) of its own and
+    that message is loaded, Webox puts a quote of it (author, first line) in front, drawn as a Webex reply's quote.
+  - `reactions`: `[{"emoji", "count", "mine"?, "people"?: [names]}]`, at most 50 per message, 50 names each. `emoji` is
+    the emoji itself ("👍"); a text with letters is left out, so is a count of 0 (and the second of the same emoji).
+  - `attachments`: `[{"id", "kind": "image", "name"?, "mime"?, "size"?, "width"?, "height"?}]`, at most 20. Only pictures
+    (`kind` `image`) are drawn, inline as in Webex; any other kind is left out (name files in `text` / `html`). The
+    bytes come from the plugin only, see `chats.attachment`.
 - **`chats.status`** — `{"text", "error"?}`. A line above the message box of the plugin's chats (`""` clears it).
-- **`chats.sent`** — `{"id", "error"?}`. A `chats.send` is done. With an `error` it is shown and the text goes back into the
-  message box.
+- **`chats.sent`** — `{"id", "error"?}`. A `chats.send`, `chats.reply`, `chats.edit`, `chats.delete` or `chats.react` is
+  done. With an `error` it is shown; the text of a send or reply goes back into the message box. Answer each one: Webox
+  keeps at most 50 waiting (an unanswered edit, delete or reaction is forgotten after 2 minutes).
+- **`chats.typing`** (v2) — `{"space", "person", "name"?, "on"?}`. Someone types in the chat ("Anna is typing…" above the
+  message box); `on` false: stopped. Shown for 10 s unless said again; their next message ends it as well.
+- **`chats.attachment`** (v2) — `{"space", "message", "attachment", "data"}` (base64, at most 16 MB) or `{..., "error"}`:
+  the bytes of a picture Webox asked for with the `chats.attachment` event. Bytes for a picture it did not ask for are
+  refused. With an error the picture shows that it failed to load.
+- **`chats.notify`** (v2) — `{"space", "text", "author"?, "title"?, "mention"?}`. A desktop notification for a new
+  message, shown like a Webex message's: quiet hours, Do not disturb, "mentions only" (`mention`), the preview setting
+  and the taskbar flash apply, and nothing shows while that chat is open in the active window. A click opens the chat.
+  `title` defaults to the chat's title.
 
 Events (only to the plugin that provides the chat, answer ignored, UI thread: return at once):
 
@@ -651,21 +683,36 @@ Events (only to the plugin that provides the chat, answer ignored, UI thread: re
 - **`chats.read`** — `{"space", "id"}`. Its newest message is on screen in the active window. Not sent with read receipts off.
 - **`chats.send`** — `{"space", "id", "text"}`. Send this text, then call `chats.sent` with the same `id`.
 - **`chats.older`** — `{"space", "before"}`. The person scrolled to the top; answer with `chats.messages`.
+- **`chats.reply`** (v2) — `{"space", "id", "parent", "text"}`. Send `text` as an answer to message `parent`; then
+  `chats.sent`.
+- **`chats.edit`** (v2) — `{"space", "id", "message", "text"}`. The person's own message gets this text; then
+  `chats.sent`, and give the changed message with `chats.messages`.
+- **`chats.delete`** (v2) — `{"space", "id", "message"}`. Delete the person's own message (Webox asked first); then
+  `chats.sent`, and `remove` it or give it with `deleted`.
+- **`chats.react`** (v2) — `{"space", "id", "message", "emoji", "on"}`. Add (`on`) or take back the person's reaction.
+  Webox changes the chip at once; give the message again with `chats.messages` when the service has it.
+- **`chats.typing`** (v2) — `{"space", "on"}`. The person started typing (at most once every 5 s while the text changes)
+  or emptied the message box / sent it. Not answered.
+- **`chats.attachment`** (v2) — `{"space", "message", "attachment"}`. A picture is on screen and its bytes are wanted;
+  asked once per picture. Fetch it from the service yourself and answer with the `chats.attachment` method.
 
 Limits per plugin: 500 spaces, 30 spaces with messages (the one updated longest ago is dropped and gets `chats.opened`
-again when it is opened), 1000 messages per space and per call, 50 messages being sent, 32 000 characters of text and
-64 000 bytes of HTML per message (longer HTML is left out), 300 characters per id, 120 per title or name, 24 per label, 40 per heading.
-Control and text-direction characters are taken out.
+again when it is opened), 1000 messages per space and per call, 50 actions waiting for `chats.sent`, 32 000 characters of
+text and 64 000 bytes of HTML per message (longer HTML is left out), 300 characters per id, 120 per title or name, 24 per
+label, 40 per heading, 20 people typing per chat, 20 notifications waiting. Control and text-direction characters are taken
+out.
 
 What Webox guarantees:
 
 - Nothing about an external chat reaches Webex. The chats are kept apart from the spaces, messages, drafts and the selected
-  space, and every id starts with `external:`, which `Client::req` (the one way requests enter the cloud thread,
-  `src/cloud/external.rs`) refuses for every kind of request.
-- What is typed there goes only to the chat's plugin: no send hook, slash command, `message.*` event, menu entry, draft
-  file, read-only copy or data API of another plugin sees it, and no plugin can post into it with `space.send`.
-- Calls, files, GIFs, reactions, threads, editing, forwarding, scheduled sending, link previews and desktop notifications
-  do not exist there.
+  space, and every id (pictures included) starts with `external:`, which `Client::req` (the one way requests enter the
+  cloud thread, `src/cloud/external.rs`) refuses for every kind of request.
+- What is typed there, and every action on its messages, goes only to the chat's plugin: no send hook, slash command,
+  `message.*` event, menu entry of another plugin, draft file, read-only copy or data API (its notifications included)
+  sees it, and no plugin can post into it with `space.send`.
+- Webox never fetches anything of the other service: pictures are only the bytes the plugin hands over, so the service's
+  sign-in never leaves the plugin.
+- Calls, files other than pictures, GIFs, threads, forwarding, scheduled sending and link previews do not exist there.
 - Everything goes when the plugin is switched off. Nothing is written to disk by Webox.
 
 </details>

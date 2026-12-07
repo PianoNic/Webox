@@ -205,7 +205,7 @@ pub(super) fn normalize_breaks(s: &str) -> String {
 
 /// The emoji of a reaction chip: legacy names (thumbsup, heart, ...) through the table, otherwise the emoji characters
 /// inside the name (tone included); `None` when there are none, so such a reaction is skipped instead of drawn as raw text.
-pub(super) fn chip_emoji(name: &str) -> Option<String> {
+pub(crate) fn chip_emoji(name: &str) -> Option<String> {
     if let Some(r) = REACTIONS.iter().find(|r| r.0 == name) { return Some(r.1.to_string()); }
     let cl: Vec<&str> = emoji_text::clusters(name).into_iter().map(|(a, b)| &name[a..b]).collect();
     (!cl.is_empty()).then(|| cl.concat())
