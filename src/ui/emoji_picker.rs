@@ -91,7 +91,7 @@ impl App {
     /// picker's "Recently used", newest first), filled up with 👍 ❤️ 😂 🔥.
     pub(crate) fn recent_reactions(&self, n: usize) -> Vec<String> { quick_reactions(&self.emoji_recents(), n) }
 
-    fn emoji_record(&mut self, ch: &str) {
+    pub(crate) fn emoji_record(&mut self, ch: &str) {
         let mut r = self.emoji_recents();
         r.retain(|x| x != ch);
         r.insert(0, ch.to_string());

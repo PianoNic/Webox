@@ -303,7 +303,7 @@ impl App {
         let wrap = box_w - 2.0 * RADIUS;
         let thumb = self.quote_thumb(id, m);
         let ct = self.measure_cached(ui, c, m, shown, wrap, thumb.as_ref());
-        let who = if m.mine { tr("You").to_string() } else { m.author.clone() };
+        let who = author_line(m, cozy, &self.me.name);
         // The header line's height is that of the name's galley; the galleys themselves are laid out only for rows on screen.
         let hdr_h = if !head { 0.0 } else if cozy { COZY_LINE } else { header_height(ui, &who) };
         let (top_pad, bottom_pad, gap) = if cozy { (COZY_PAD + if head { COZY_GROUP_GAP } else { 0.0 }, COZY_PAD, if head { COZY_GROUP_GAP } else { 0.0 }) } else { (top_pad(), bottom_pad(), 0.0) };
@@ -588,6 +588,16 @@ impl App {
             let p = json!({ "space": space, "id": m.id, "text": m.text, "mine": m.mine, "published_ms": m.published_ms });
             self.plugins.emit("message.edit_tag_clicked", &p.to_string());
         }
+    }
+}
+
+/// The name in a message's header: Webex writes "You" over my own messages; chat-app rows (cozy, WebCord and Discord) my own
+/// display name like anyone else's (the message's author name when the account's is not known yet).
+pub(super) fn author_line(m: &Message, cozy: bool, my_name: &str) -> String {
+    match (m.mine, cozy) {
+        (false, _) => m.author.clone(),
+        (true, false) => tr("You").to_string(),
+        (true, true) => [my_name, m.author.as_str()].into_iter().find(|n| !n.trim().is_empty()).map_or_else(|| tr("You").to_string(), str::to_string),
     }
 }
 

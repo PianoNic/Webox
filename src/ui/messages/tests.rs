@@ -360,3 +360,16 @@ fn folded_deleted_messages_group_into_runs_of_one_day() {
     assert_eq!(rows::fold_runs(&roots, |id| id == "g"), [(0, 2), (3, 1), (4, 1), (7, 1)]);
     assert!(rows::fold_runs(&roots[2..3], |_| false).is_empty());
 }
+
+/// My own messages: "You" in Webex's look, my display name in the chat-app (cozy) look, like Discord.
+#[test]
+fn own_messages_are_headed_by_my_name_in_chat_app_rows() {
+    let you = crate::ui::widgets::tr("You");
+    let mine = Message { mine: true, author: "Max E.".into(), ..Default::default() };
+    let other = Message { author: "Lina Roth".into(), ..Default::default() };
+    assert_eq!(rows::author_line(&mine, false, "Max Muster"), you);
+    assert_eq!(rows::author_line(&mine, true, "Max Muster"), "Max Muster");
+    assert_eq!(rows::author_line(&mine, true, ""), "Max E.", "the account's name not known yet: the message's own");
+    assert_eq!(rows::author_line(&Message { mine: true, ..Default::default() }, true, " "), you);
+    for cozy in [false, true] { assert_eq!(rows::author_line(&other, cozy, "Max Muster"), "Lina Roth"); }
+}

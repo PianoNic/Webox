@@ -614,3 +614,6 @@ Save Changes	Änderungen speichern
 Careful — you have unsaved changes!	Achtung – Sie haben nicht gespeicherte Änderungen!
 Your picture and banner come from your Webex account. Webox shows them but can't change them.	Ihr Bild und Ihr Banner stammen aus Ihrem Webex-Konto. Webox zeigt sie an, kann sie aber nicht ändern.
 Saved on this computer only: you are not signed in.	Nur auf diesem Computer gespeichert: Sie sind nicht angemeldet.
+
+# The floating hover toolbar of a message (ui/messages/hover_bar.rs, conversation variant toolbar: float)
+React with {{0}}	Mit {{0}} reagieren

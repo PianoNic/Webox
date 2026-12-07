@@ -20,7 +20,7 @@
               "variants": { "style": "flat", "header": "none", "sections": "flat", "home": "no_teams", "self_panel": "span" },
               "slots": { "top": "list_top", "footer_top": "voice_panel", "footer": "self_panel", "row": "dm_row" } } } },
           { "size": { "min": 480 }, "node": { "card": "content", "child": { "slot": "conversation",
-            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line", "reactions": "pills", "pickers": "tabs", "call": "inline", "mentions": "compact", "profile_panel": "side", "member_list": "side", "system": "line", "search": "side" },
+            "variants": { "header": "pills", "messages": "cozy", "composer": "box", "receipts": "none", "send": "enter", "replies": "line", "reactions": "pills", "pickers": "tabs", "call": "inline", "mentions": "compact", "profile_panel": "side", "member_list": "side", "system": "line", "toolbar": "float", "search": "side" },
             "slots": { "header": "chat_header", "composer_tools": "composer_tools" } } } } ] },
         "contacts": { "split": "row", "id": "contacts-split", "gap": 0, "items": [
           { "size": { "min": 192, "pref": "{list.width}", "max": 360, "resizable": true },
