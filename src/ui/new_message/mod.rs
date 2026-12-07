@@ -76,6 +76,12 @@ struct PendingDirect { id: String, email: String, group: Vec<Person>, known: Vec
 /// (id, email) of a 1:1 requested from a contact card, picked up by `finish_direct`.
 static PENDING_PERSON: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
 
+/// After a group create request elsewhere ("Select Friends", ui/create_dm.rs): open the new space with exactly `group` once
+/// the list has it (`finish_direct`); `known` are the spaces listed before the request.
+pub(crate) fn expect_group(ctx: &egui::Context, group: Vec<Person>, known: Vec<String>) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("newmsg-pending"), PendingDirect { group, known, ..Default::default() }));
+}
+
 fn key() -> egui::Id { egui::Id::new("new-message-state") }
 pub(crate) fn state(ctx: &egui::Context) -> NewMsg { ctx.data(|d| d.get_temp::<NewMsg>(key())).unwrap_or_default() }
 pub(crate) fn set_state(ctx: &egui::Context, s: NewMsg) { ctx.data_mut(|d| d.insert_temp(key(), s)); }
