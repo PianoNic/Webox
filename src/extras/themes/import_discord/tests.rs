@@ -215,6 +215,10 @@ fn discord_live_import() {
     println!("{d:?} in {:?} -> {}", t.elapsed(), dir.display());
     let Done::Imported(o) = d else { panic!("{d:?}") };
     assert!(o.missing.is_empty(), "{:?}", o.missing);
+    let schemes = super::schemes::load(&dir);
+    for s in &schemes { println!("scheme {} ({}): {} variables{}", s.id, s.name, s.vars.len(), s.gradient.as_ref().map_or(String::new(), |(g, _)| format!(", {} stops at {} deg", g.stops.len(), g.angle))); }
+    assert!(schemes.iter().filter(|s| s.gradient.is_none()).count() == super::schemes::STANDARD.len() && schemes.len() > 10, "{}", schemes.len());
+    assert!(schemes.iter().all(|s| s.vars.len() == super::schemes::wanted().len()), "every mapped variable resolved");
     let changed: Vec<String> = ICONS.iter().filter_map(|ic| {
         let sig = signature(&std::fs::read_to_string(dir.join(ic.file)).unwrap());
         (sig != ic.sig).then(|| format!("{}: {sig}", ic.export))
@@ -333,13 +337,43 @@ fn icons_are_extracted_from_a_saved_sample() {
         assert_eq!(dir.join(ic.file).is_file(), found, "{}", ic.export);
         assert_eq!(o.missing.contains(&ic.export.to_string()), !found, "{}", ic.export);
     }
-    assert_eq!(Stamp::read(&dir).unwrap().missing.unwrap().len(), ICONS.len() - 3);
+    assert_eq!(Stamp::read(&dir).unwrap().missing.unwrap().len(), ICONS.len() - 3 + 1, "and no colour schemes in this sample");
     assert_eq!(plan(&dir, 2), Plan::Nothing);
     // A record from before the missing icons were noted: every icon counts, so it imports once more.
     let mut old = Stamp::read(&dir).unwrap();
     old.missing = None;
     old.write(&dir);
     assert_eq!(plan(&dir, 2), Plan::Import);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The colour schemes come with the import: the theme classes from a style file and the gradient presets from the main
+/// script (hand-made samples, `tests/fixtures/discord/schemes-sample.*`), written as `schemes.json`. An import from before
+/// the schemes existed is incomplete, so it runs once more; a client without them imports everything else.
+#[test]
+fn colour_schemes_are_imported_with_the_rest() {
+    let css = include_str!("../../../../tests/fixtures/discord/schemes-sample.css");
+    let js = include_str!("../../../../tests/fixtures/discord/schemes-sample.js");
+    let mut f = Fake::new(format!("e={{{}}};{};{js}", all_icons(), sound_modules("")), String::new());
+    f.files.insert(format!("{ORIGIN}/assets/a1.css"), css.as_bytes().to_vec());
+    let dir = tmp("schemes");
+    let Done::Imported(o) = update(&f, &dir, true, 1, &no()) else { panic!() };
+    assert!(!o.missing.contains(&super::schemes::FILE.to_string()), "{:?}", o.missing);
+    let s = super::schemes::load(&dir);
+    assert_eq!(s.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["light", "ash", "dark", "onyx", "sample_dawn", "sample_night"]);
+    assert_eq!(plan(&dir, 2), Plan::Nothing);
+    // the schemes file gone (an import from before them): incomplete
+    std::fs::remove_file(dir.join(super::schemes::FILE)).unwrap();
+    assert_eq!(plan(&dir, 2), Plan::Import);
+    // a client without them: everything else is imported, the file is noted as missing and removed, the theme keeps its colours
+    f.files.insert(format!("{ORIGIN}/assets/a1.css"), b".x{color:red}".to_vec());
+    let main = format!("e={{{}}};{}", all_icons(), sound_modules(""));
+    f.files.insert(format!("{ORIGIN}/assets/web.abc.js"), main.into_bytes());
+    std::fs::write(dir.join(super::schemes::FILE), "{}").unwrap();
+    let Done::Imported(o) = update(&f, &dir, true, 3, &no()) else { panic!() };
+    assert!(o.missing.contains(&super::schemes::FILE.to_string()));
+    assert!(!dir.join(super::schemes::FILE).exists() && super::schemes::load(&dir).is_empty());
+    assert_eq!(plan(&dir, 4), Plan::Nothing, "not imported again on every start for them");
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -172,10 +172,12 @@ impl App {
         let p = ui.painter().clone();
         p.add(egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(if t.light { 20 } else { 60 }) }.as_shape(r, RADIUS));
         p.rect_filled(r, RADIUS, t.c(C::NightPanel));
+        // A dark veil in dark themes, a light one in light ones (a Discord light colour scheme), so the text keeps its contrast.
+        let veil = |a: u8| if t.light { Color32::from_white_alpha(a.saturating_add(40)) } else { Color32::from_black_alpha(a) };
         match self.my_cover(&ctx) {
             Some((tex, size)) => {
                 egui::Image::from_texture(egui::load::SizedTexture::new(tex, r.size())).uv(super::profile_panel::fill_uv(size, r)).corner_radius(RADIUS).paint_at(ui, r);
-                p.rect_filled(r, RADIUS, Color32::from_black_alpha(150));
+                p.rect_filled(r, RADIUS, veil(150)); // the name and status stay readable over the cover
             }
             None => {
                 let (id, email) = (self.me.id.clone(), self.me.email.clone());
@@ -183,7 +185,7 @@ impl App {
                 let avg = self.photos.avg_color(&id).or_else(|| self.photos.avg_color(&email));
                 if let Some(c) = avg.map(super::profile_panel::banner_tint) {
                     p.rect_filled(r, RADIUS, c);
-                    p.rect_filled(r, RADIUS, Color32::from_black_alpha(110));
+                    p.rect_filled(r, RADIUS, veil(110));
                 }
             }
         }

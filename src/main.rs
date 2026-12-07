@@ -151,8 +151,9 @@ enum Act {
     ComposerTool(&'static str),
 }
 
-/// What a resolved theme was resolved for: theme, plugin generation, minute, my name, and the last flag of `apply_theme`.
-type ThemeKey = (ThemeId, u64, i64, String, bool);
+/// What a resolved theme was resolved for: theme, plugin generation, minute, my name, the last flag of `apply_theme`, and the
+/// Discord theme's colour scheme.
+type ThemeKey = (ThemeId, u64, i64, String, bool, Option<String>);
 
 struct App {
     cfg: PathBuf, settings: serde_json::Value, client: Option<cloud::Client>, status: String,

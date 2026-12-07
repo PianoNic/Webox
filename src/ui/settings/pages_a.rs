@@ -171,6 +171,11 @@ impl App {
         let tail_id = egui::Id::new("appearance-tail");
         let tail = ui.ctx().data(|d| d.get_temp::<f32>(tail_id)).unwrap_or(300.0);
         let mut grid_bottom = 0.0;
+        // The Discord theme brings its own: Discord's colour schemes (ui/settings/themes_page.rs), when they were found.
+        if self.themes.active.as_deref() == Some(crate::extras::themes::DISCORD) && !self.themes.discord_schemes.is_empty() {
+            section(ui, t, tr("Color scheme"), tr("Discord's themes, from Discord's web client on this computer."), true, |ui| self.discord_scheme_picker(ui, t));
+            grid_bottom = ui.cursor().top();
+        } else {
         section(ui, t, tr("Themes"), &crate::trq!("Choose how you want {{APP_NAME}} to look."), true, |ui| {
             let cur = ThemeId::from_key(&self.ss("theme", "MomentumDark")).unwrap_or_default();
             let room = ui.clip_rect().bottom() - ui.cursor().top() - tail - 24.0; // 24: the page's bottom padding
@@ -179,6 +184,7 @@ impl App {
             if hc { ui.add_space(4.0); kit::text_block(ui, tr("To choose this theme, first turn off high contrast in Windows settings."), kit::SECOND, t.text2, 0.0); }
             if let Some(id) = pick { self.sset("theme", json!(id.key())); self.applied = None; }
         });
+        }
         // Layout: a shortcut to the active theme package (Settings > Themes): the built-in look, the built-in WebCord theme (code
         // name Night Chat: a server bar, its own dark palette, compact) or the built-in Discord theme. Another theme selects none.
         section(ui, t, tr("Layout"), tr("How the window is arranged. WebCord puts your teams and favourite spaces in a bar on the left and brings its own dark colours and the compact density. Discord is WebCord in Discord's colours, with Discord's font, icons and sounds downloaded onto this computer."), false, |ui| {

@@ -619,3 +619,7 @@ Saved on this computer only: you are not signed in.	Nur auf diesem Computer gesp
 
 # The floating hover toolbar of a message (ui/messages/hover_bar.rs, conversation variant toolbar: float)
 React with {{0}}	Mit {{0}} reagieren
+Color scheme	Farbschema
+Discord's themes, from Discord's web client on this computer.	Discords Designs, aus Discords Web-Client auf diesem Computer.
+Default	Standard
+Color	Farbe

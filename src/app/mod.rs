@@ -391,9 +391,11 @@ impl App {
         // high contrast follows the system colours, so it is resolved every frame.
         // A theme package may fix the Momentum theme it builds on (`extends`, e.g. Night Chat's dark one); high contrast keeps
         // the system colours. A package change clears the cache (theme_package_frame).
-        let base = self.themes.active_pkg().and_then(|p| p.base);
+        // The Discord theme's colour scheme (ui/settings/themes_page.rs) decides between its light and dark base.
+        let scheme = self.discord_scheme_pick().map(|i| (self.themes.discord_schemes[i].id.clone(), self.themes.discord_schemes[i].light));
+        let base = match &scheme { Some((_, light)) => Some(if *light { ThemeId::Light } else { ThemeId::Dark }), None => self.themes.active_pkg().and_then(|p| p.base) };
         let id = match self.theme_id(ctx) { ThemeId::HighContrast => ThemeId::HighContrast, id => base.unwrap_or(id) };
-        let key = (id, self.plugins.generation, (ctx.input(|i| i.time) / 60.0) as i64, self.me.name.clone(), base.is_some());
+        let key = (id, self.plugins.generation, (ctx.input(|i| i.time) / 60.0) as i64, self.me.name.clone(), base.is_some(), scheme.map(|s| s.0));
         if id != ThemeId::HighContrast {
             if let Some((k, t)) = &self.theme_cache {
                 if *k == key && Some(ctx.style().visuals.selection.stroke.color) == self.theme_sel { return *t; }
@@ -415,6 +417,11 @@ impl App {
         // Token overrides for `Th::tk`; the first match counts, so each later patch's block goes in front.
         let mut ov: Vec<(&'static str, Color32)> = vec![];
         if let Some(p) = self.themes.active_pkg() { apply_mode(&mut t, &p, hc, &mut ov); }
+        // The Discord theme's colour scheme over its own colours, and a gradient scheme's backdrop (ui/theme/backdrop.rs).
+        let scheme = self.discord_scheme_pick().map(|i| self.themes.discord_schemes[i].clone());
+        if let Some(s) = &scheme { apply_block(&mut t, &s.mode(), hc, &mut ov); }
+        crate::ui::theme::backdrop::set(scheme.as_ref().filter(|_| !hc).and_then(|s| s.backdrop().map(|(g, ink, alpha)|
+            crate::ui::theme::backdrop::Backdrop { id: s.id.clone(), gradient: g.clone(), ink, alpha })));
         // Theme patches in the person's order (Settings > Themes), later ones winning. Design plugins come in through the legacy
         // adapter (docs/theming-engine.md §5): palette (1.0) -> roles, accents (1.3) -> the accent roles and token overrides of
         // `accents::apply`, computed for the theme as patched so far, decorations (1.4) -> the resolved decorations (the last
@@ -474,7 +481,12 @@ impl App {
 /// Windows high contrast is on (the high-contrast mapping wins; geometry and fonts still apply). Its core tokens also reach
 /// `Th::tk` / `Th::at` through `ov`, in front of what earlier blocks put there.
 fn apply_mode(t: &mut Th, p: &crate::extras::themes::Package, hc: bool, ov: &mut Vec<(&'static str, Color32)>) {
-    let m = p.mode(t.light);
+    let light = t.light;
+    apply_block(t, p.mode(light), hc, ov);
+}
+
+/// One block of colours and values (a package's mode, or a Discord colour scheme), as [`apply_mode`] describes.
+fn apply_block(t: &mut Th, m: &crate::extras::themes::package::Mode, hc: bool, ov: &mut Vec<(&'static str, Color32)>) {
     for (name, v) in &m.values {
         if !(hc && matches!(v, crate::ui::theme::values::Value::Color(_))) { crate::ui::theme::values::set(name, *v); }
     }

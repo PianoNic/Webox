@@ -1,0 +1,10 @@
+@font-face{font-family:Other;src:url(/assets/x.woff2)}
+:root{--saturation-factor:1;--grey-10-hsl:0 calc(var(--saturation-factor, 1)*0%) 10%;--grey-10:hsl(var(--grey-10-hsl)/1);--grey-20-hsl:0 calc(var(--saturation-factor, 1)*0%) 20%;--grey-20:hsl(var(--grey-20-hsl)/1);--grey-90-hsl:0 calc(var(--saturation-factor, 1)*0%) 90%;--grey-90:hsl(var(--grey-90-hsl)/1);--white:#fff;--red-50:#cc2222;--blue-hsl:210 calc(var(--saturation-factor, 1)*100%) 50%}
+.visual-refresh{--grey-20-hsl:0 calc(var(--saturation-factor, 1)*0%) 25%}
+@supports (color:color-mix(in lch,red,blue)){.theme-darker{--background-base-lowest:#ff00ff}}
+.theme-light{--background-base-lowest:var(--white);--background-base-lower:var(--grey-90);--text-default:var(--grey-10);--text-muted:hsl(var(--blue-hsl)/0.5)}
+.theme-dark{--background-base-lowest:var(--grey-20);--background-base-lower:var(--grey-20);--text-default:var(--white);--text-muted:var(--grey-90);--status-danger:var(--red-50)}
+.theme-darker{--background-base-lowest:color-mix(in oklab,var(--grey-10) 100%,var(--custom-theme-base-color) var(--custom-theme-base-color-amount));--background-base-lower:var(--grey-20);--text-default:var(--white);--text-muted:var(--grey-90);--border-subtle:hsl(var(--grey-90-hsl)/0.25)}
+.theme-midnight{--background-base-lowest:#000;--background-base-lower:#080808;--text-default:var(--white);--text-muted:var(--grey-90)}
+.theme-dark .other_abc{color:red}
+.theme-dark.custom-theme-background{--custom-background-gradient-color:0 0 0;--custom-background-gradient-lowest-opacity:clamp(0,calc(var(--custom-background-gradient-opacity-multiplier, 1)*0.6),1);--custom-background-gradient-opacity-chat:clamp(0,calc(var(--custom-background-gradient-opacity-multiplier, 1)*0.5),1)}

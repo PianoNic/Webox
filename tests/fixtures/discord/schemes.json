@@ -1,0 +1,58 @@
+{
+  "standard": {
+    "light": {
+      "background-base-lowest": "#e8e8ec", "background-base-lower": "#f6f6f8", "background-base-low": "#efeff2",
+      "background-surface-high": "#ffffff", "background-surface-higher": "#ffffff", "background-surface-highest": "#ffffff",
+      "background-mod-subtle": "#6c6c7a1a", "background-mod-normal": "#6c6c7a26", "background-mod-strong": "#6c6c7a33",
+      "chat-background-default": "#ececf0", "modal-background": "#ffffff", "input-background-default": "#ffffff",
+      "text-default": "#2a2a32", "text-muted": "#6a6a76", "text-strong": "#101014", "text-subtle": "#4c4c56", "text-link": "#1462c8",
+      "text-feedback-critical": "#c42f2f", "text-feedback-positive": "#1f8a46",
+      "interactive-icon-default": "#5c5c68", "interactive-icon-hover": "#202028", "interactive-text-default": "#4c4c56",
+      "border-subtle": "#6c6c7a29", "border-normal": "#6c6c7a3d", "border-focus": "#1d76d8",
+      "status-positive": "#2c9450", "status-danger": "#d23a3f", "channels-default": "#6a6a76",
+      "scrollbar-thin-thumb": "#c4c4cc", "scrollbar-auto-thumb": "#b0b0ba"
+    },
+    "ash": {
+      "background-base-lowest": "#1f2024", "background-base-lower": "#27282d", "background-base-low": "#2c2d33",
+      "background-surface-high": "#303137", "background-surface-higher": "#34353b", "background-surface-highest": "#393a41",
+      "background-mod-subtle": "#8e8e9a1f", "background-mod-normal": "#8e8e9a29", "background-mod-strong": "#8e8e9a33",
+      "chat-background-default": "#2e2f35", "modal-background": "#303137", "input-background-default": "#0000001f",
+      "text-default": "#e9e9ee", "text-muted": "#9a9aa4", "text-strong": "#f8f8fb", "text-subtle": "#b0b0b8", "text-link": "#5aa0f0",
+      "text-feedback-critical": "#f27f7b", "text-feedback-positive": "#62b47c",
+      "interactive-icon-default": "#a8a8b0", "interactive-icon-hover": "#f8f8fb", "interactive-text-default": "#a8a8b0",
+      "border-subtle": "#8e8e9a1f", "border-normal": "#8e8e9a33", "border-focus": "#6aa6f2",
+      "status-positive": "#3f9e62", "status-danger": "#d8434a", "channels-default": "#82828c",
+      "scrollbar-thin-thumb": "#55565f", "scrollbar-auto-thumb": "#61626b"
+    },
+    "dark": {
+      "background-base-lowest": "#131316", "background-base-lower": "#1b1b1f", "background-base-low": "#212125",
+      "background-surface-high": "#25252a", "background-surface-higher": "#29292e", "background-surface-highest": "#2d2e33",
+      "background-mod-subtle": "#9696a01f", "background-mod-normal": "#9696a029", "background-mod-strong": "#9696a033",
+      "chat-background-default": "#232328", "modal-background": "#25252a", "input-background-default": "#0000001f",
+      "text-default": "#eeeef1", "text-muted": "#97979f", "text-strong": "#fafafb", "text-subtle": "#acacb3", "text-link": "#4f97ee",
+      "text-feedback-critical": "#f77f7b", "text-feedback-positive": "#5fb47a",
+      "interactive-icon-default": "#acacb3", "interactive-icon-hover": "#fafafb", "interactive-text-default": "#acacb3",
+      "border-subtle": "#9696a01f", "border-normal": "#9696a033", "border-focus": "#6ba8f4",
+      "status-positive": "#3e9e61", "status-danger": "#d93f45", "channels-default": "#82838b",
+      "scrollbar-thin-thumb": "#5f606a", "scrollbar-auto-thumb": "#676870"
+    },
+    "onyx": {
+      "background-base-lowest": "#000000", "background-base-lower": "#0a0a0c", "background-base-low": "#111114",
+      "background-surface-high": "#18181b", "background-surface-higher": "#1c1c20", "background-surface-highest": "#212125",
+      "background-mod-subtle": "#9696a01a", "background-mod-normal": "#9696a024", "background-mod-strong": "#9696a02e",
+      "chat-background-default": "#141417", "modal-background": "#18181b", "input-background-default": "#ffffff0d",
+      "text-default": "#eeeef1", "text-muted": "#8f8f98", "text-strong": "#ffffff", "text-subtle": "#a6a6ad", "text-link": "#4f97ee",
+      "border-subtle": "#9696a01a", "border-normal": "#9696a02e", "border-focus": "#6ba8f4",
+      "status-positive": "#3e9e61", "status-danger": "#d93f45", "channels-default": "#7c7d85"
+    }
+  },
+  "gradients": [
+    { "id": "TEST_MEADOW", "light": true, "angle": 160, "midpoint": 40, "stops": [["#7fd1b9", 5], ["#a6d96a", 55], ["#f2e394", 95]] },
+    { "id": "TEST_EMBER", "light": false, "angle": 135, "midpoint": 30, "stops": [["#5a1a2e", 10], ["#a33b20", 50], ["#e0912f", 90]] },
+    { "id": "TEST_TIDE", "light": false, "angle": 200, "midpoint": 50, "stops": [["#0b2440", 0], ["#1d5b79", 45], ["#3aa39b", 100]] }
+  ],
+  "overlay": {
+    "dark": { "lowest": 0.9, "lower": 0.85, "low": 0.8, "chat": 0.8, "high": 0.75, "higher": 0.7, "highest": 0.65 },
+    "light": { "lowest": 0.85, "lower": 0.8, "low": 0.75, "chat": 0.85, "high": 0.7, "higher": 0.65, "highest": 0.95 }
+  }
+}

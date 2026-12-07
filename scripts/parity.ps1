@@ -221,6 +221,13 @@ $Scenes = [ordered]@{
     'night_chat_member_list'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_MEMBER_LIST = '12' }
     'discord_member_list'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_MEMBER_LIST = '24' }
 }
+# The Discord theme's colour schemes with a hand-made schemes file (tests/fixtures/discord/schemes.json; no Discord data):
+# a standard light scheme, a dark and a light gradient scheme, and the picker on the Appearance page.
+$SchemeFixture = Join-Path $PSScriptRoot '../tests/fixtures/discord/schemes.json'
+$Scenes['discord_scheme_light'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_DISCORD_SCHEMES = $SchemeFixture; WEBOX_SHOT_DISCORD_SCHEME = 'light' }
+$Scenes['discord_scheme_gradient'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_DISCORD_SCHEMES = $SchemeFixture; WEBOX_SHOT_DISCORD_SCHEME = 'test_ember' }
+$Scenes['discord_scheme_gradient_light'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_DISCORD_SCHEMES = $SchemeFixture; WEBOX_SHOT_DISCORD_SCHEME = 'test_meadow' }
+$Scenes['discord_scheme_picker'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'appearance'; WEBOX_SHOT_DISCORD_SCHEMES = $SchemeFixture; WEBOX_SHOT_DISCORD_SCHEME = 'test_tide' }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample
 # meetings at fixed times of today, which turn "running" or "over" as the day goes on): rendered and compared only with
