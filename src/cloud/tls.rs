@@ -34,16 +34,10 @@ const WEBEX_CLOUD: &str = "wbx2.com";
 /// websocket. Call sites add their timeouts.
 pub fn agent() -> ureq::AgentBuilder { agent_for(WEBEX_CLOUD) }
 
-/// Idle keep-alive connections an agent keeps per host. ureq's default is 1: with the job loop, the picture and avatar
-/// threads talking to the same host at once, every connection but one was closed after its request and the next request
-/// paid for a new TCP + TLS handshake.
-pub const IDLE_PER_HOST: usize = 4;
-
-/// A ureq agent builder for calls to `url` (or a bare host): the shared trust store, `proxy_for` that host, a few idle
-/// connections per host, and the request meter / rate guard (`http_meter.rs`).
+/// A ureq agent builder for calls to `url` (or a bare host): the shared trust store and `proxy_for` that host.
 pub fn agent_for(url: &str) -> ureq::AgentBuilder {
     let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| url.to_string());
-    let b = ureq::AgentBuilder::new().tls_config(config()).max_idle_connections_per_host(IDLE_PER_HOST).middleware(super::http_meter::Meter);
+    let b = ureq::AgentBuilder::new().tls_config(config());
     match proxy_for(&host).and_then(|p| p.to_ureq()) { Some(p) => b.proxy(p), None => b }
 }
 
@@ -220,12 +214,5 @@ mod tests {
         assert!(parse_proxy("http://[::1]:3128").unwrap().to_ureq().is_none());
         assert!(parse_proxy("http://u@proxy.corp:3128").unwrap().to_ureq().is_some());
         let _ = agent_for("https://api.github.com/repos").build(); // builds with or without a proxy in this environment
-    }
-
-    /// Every agent keeps more than ureq's single idle connection per host, so parallel requests to one host reuse theirs.
-    #[test]
-    fn agents_keep_several_connections_per_host() {
-        let a = format!("{:?}", agent().build());
-        assert!(a.contains(&format!("max_idle_per_host: {IDLE_PER_HOST}")), "{a}");
     }
 }

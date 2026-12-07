@@ -53,9 +53,7 @@ impl Session {
             .set("TrackingID", &format!("CLIENT_{}", jose::uuid())).set("User-Agent", crate::cloud::auth::USER_AGENT);
         if !self.device.is_empty() && webex_host(url) && !url.contains("idbroker") { r = r.set("cisco-device-url", &self.device); }
         let span = crate::platform::telemetry::span("http.client", &crate::platform::telemetry::http_desc(method, url));
-        let managed = super::http_meter::Managed::enter(); // the 429 / 503 back-off below is this function's (http_meter.rs)
         let resp = match body { Some(b) => r.send_json(b), None => r.call() };
-        drop(managed);
         match &resp { Ok(r) => span.http_status(r.status()), Err(ureq::Error::Status(c, _)) => span.http_status(*c), Err(e) => span.failed(&e.to_string()) }
         match resp {
             // a signalling request sent through a wait leaves the wait for polling as it is
@@ -134,6 +132,19 @@ impl Session {
             let _ = self.out.send(Resp::Covers(vec![("@default".into(), buf)]));
             return;
         }
+    }
+    /// Change your display name: SCIM 1.0 partial update (`PATCH identity/scim/<org>/v1/Users/<me>`, the resource with only
+    /// `displayName`), then the name is read back (also after a refusal), so the app shows what Webex stored.
+    pub(super) fn set_display_name(&mut self, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() { return Err("The display name can't be empty.".into()) }
+        let base = self.svc.get("identity").cloned().unwrap_or_else(|| "https://identity.webex.com".into());
+        let org = self.svc.get(header_plus::ORG_KEY).cloned().unwrap_or_default();
+        if org.is_empty() || self.user.is_empty() { return Err("Your account isn't loaded yet.".into()) }
+        let url = format!("{base}/identity/scim/{org}/v1/Users/{}", self.user);
+        let r = self.http("PATCH", &url, Some(json!({ "schemas": ["urn:scim:schemas:core:1.0"], "displayName": name })));
+        self.me(); // also after a refusal: the app showed the new name at once and gets the stored one back
+        r.map(|_| ())
     }
     /// Your own name from the identity service (SCIM Users/me).
     pub(super) fn me(&mut self) {

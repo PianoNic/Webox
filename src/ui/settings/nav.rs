@@ -19,7 +19,14 @@ pub(crate) enum Page {
     Plugins,
     /// Webox only: theme packages (data only; extras/themes).
     Themes,
+    /// The grouped navigation only (chat themes): your account at a glance, Discord's "My Account" (account_page.rs).
+    Account,
+    /// The grouped navigation only (chat themes): the profile editor with a live preview, Discord's "Profiles".
+    Profiles,
 }
+
+/// The pages only the grouped navigation shows (not in [`NAV`]): (page, English title, icon).
+pub(crate) const ACCOUNT_PAGES: [(Page, &str, &str); 2] = [(Page::Account, "My Account", "user-regular"), (Page::Profiles, "Profiles", "edit-regular")];
 
 /// (page, English title (translated with `tr` when drawn), icon, depth) in display order.
 pub(crate) const NAV: [(Page, &str, &str, u8); 27] = [
@@ -61,7 +68,7 @@ pub(crate) fn row_icon(p: Page) -> &'static str {
         Page::MeetLobby => "waiting-room-regular",
         Page::CallDock => "dock-window-regular",
         Page::CallBlock => "blocked-regular",
-        _ => NAV.iter().find(|n| n.0 == p).map_or("", |n| n.2),
+        _ => NAV.iter().map(|n| (n.0, n.2)).chain(ACCOUNT_PAGES.iter().map(|a| (a.0, a.2))).find(|n| n.0 == p).map_or("", |n| n.1),
     }
 }
 
@@ -70,13 +77,11 @@ pub(crate) fn row_icon(p: Page) -> &'static str {
 pub(crate) enum Row {
     /// A page; its sub-pages follow it while it is open.
     Page(Page),
-    /// Opens the profile editor (the profile menu's "Edit profile").
-    EditProfile,
 }
 
 /// The grouped navigation: (English category header, rows). Every top-level page of [`NAV`] is in exactly one group.
 pub(crate) const GROUPS: [(&str, &[Row]); 3] = [
-    ("User Settings", &[Row::EditProfile, Row::Page(Page::General), Row::Page(Page::Privacy)]),
+    ("User Settings", &[Row::Page(Page::Account), Row::Page(Page::Profiles), Row::Page(Page::General), Row::Page(Page::Privacy)]),
     ("App Settings", &[Row::Page(Page::Appearance), Row::Page(Page::Accessibility), Row::Page(Page::Audio), Row::Page(Page::Video),
         Row::Page(Page::Share), Row::Page(Page::Notifications), Row::Page(Page::Shortcuts), Row::Page(Page::Messaging),
         Row::Page(Page::Meetings), Row::Page(Page::Calling), Row::Page(Page::Devices), Row::Page(Page::Accessories)]),
@@ -87,7 +92,9 @@ pub(crate) const GROUPS: [(&str, &[Row]); 3] = [
 pub(crate) fn children(p: Page) -> impl Iterator<Item = Page> { NAV.into_iter().map(|n| n.0).filter(move |c| parent(*c) == Some(p)) }
 
 /// The page title in the active language.
-pub(crate) fn title(p: Page) -> &'static str { NAV.iter().find(|n| n.0 == p).map_or("", |n| crate::ui::widgets::tr(n.1)) }
+pub(crate) fn title(p: Page) -> &'static str {
+    NAV.iter().map(|n| (n.0, n.1)).chain(ACCOUNT_PAGES.iter().map(|a| (a.0, a.1))).find(|n| n.0 == p).map_or("", |n| crate::ui::widgets::tr(n.1))
+}
 pub(crate) fn parent(p: Page) -> Option<Page> {
     match p {
         Page::SmartAudio => Some(Page::Audio), Page::NotifMessages | Page::NotifCalls | Page::NotifMeetings => Some(Page::Notifications),
@@ -105,7 +112,8 @@ pub(crate) fn by_name(s: &str) -> Option<Page> {
         "notifmeetings" => Page::NotifMeetings, "appearance" => Page::Appearance, "accessibility" => Page::Accessibility, "shortcuts" => Page::Shortcuts,
         "privacy" => Page::Privacy, "messaging" => Page::Messaging, "meetings" => Page::Meetings, "join" => Page::MeetJoin, "layout" => Page::MeetLayout,
         "lobby" => Page::MeetLobby, "calling" => Page::Calling, "dock" => Page::CallDock, "block" => Page::CallBlock, "devices" => Page::Devices,
-        "accessories" => Page::Accessories, "customize" | "sidebar" => Page::Customize, "plugins" => Page::Plugins, "themes" => Page::Themes, "development" | "dev" => Page::Development, _ => return None,
+        "accessories" => Page::Accessories, "customize" | "sidebar" => Page::Customize, "plugins" => Page::Plugins, "themes" => Page::Themes, "development" | "dev" => Page::Development,
+        "account" => Page::Account, "profiles" => Page::Profiles, _ => return None,
     })
 }
 
@@ -246,7 +254,14 @@ mod tests {
 
     #[test]
     fn the_grouped_navigation_has_every_top_level_page_once() {
-        let rows: Vec<Page> = GROUPS.iter().flat_map(|g| g.1.iter()).filter_map(|r| match r { Row::Page(p) => Some(*p), Row::EditProfile => None }).collect();
+        let rows: Vec<Page> = GROUPS.iter().flat_map(|g| g.1.iter()).map(|Row::Page(p)| *p).collect();
+        // My Account and Profiles open the user settings, in Discord's order, as pages (no dialog).
+        assert_eq!(rows[..2], [Page::Account, Page::Profiles]);
+        for (p, t, i) in ACCOUNT_PAGES {
+            assert!(!NAV.iter().any(|n| n.0 == p), "{t}: the tree navigation of the default theme keeps its rows");
+            assert!(!title(p).is_empty() && row_icon(p) == i, "{t}");
+            assert!(crate::icons::known(i), "{i}");
+        }
         for (p, t, _, d) in NAV {
             let n = rows.iter().filter(|x| **x == p).count();
             assert_eq!(n, usize::from(d == 0), "{t}");

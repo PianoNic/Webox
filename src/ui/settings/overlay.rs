@@ -75,8 +75,9 @@ impl App {
                 ui.add_space(super::video_page::PINNED_GAP);
             }
             self.settings_page_body(ui, t, now, page);
-            ui.add_space(80.0);
+            ui.add_space(80.0 + if page == Page::Profiles { super::account_page::BAR_H } else { 0.0 });
         });
+        if page == Page::Profiles { self.profiles_unsaved_bar(ui, t, Rect::from_min_max(pos2(body.left(), body.top()), pos2(body.left() + w, body.bottom())), now); }
     }
 
     /// The grouped navigation in column `col`: search, then the groups (scrolling), then Sign Out and the version. `overlay`
@@ -91,7 +92,6 @@ impl App {
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list).layout(egui::Layout::top_down(egui::Align::Min)));
         lui.set_clip_rect(list);
         lui.spacing_mut().item_spacing.y = 0.0;
-        let mut edit_profile = false;
         let mut sign = false;
         // `icons: leading`: a monochrome icon in front of every row, in the label's colour.
         let icons = self.layout.variant(crate::ui::layout::Component::SettingsNav, "icons") == "leading";
@@ -102,17 +102,9 @@ impl App {
                 let (hr, _) = ui.allocate_exact_size(Vec2::new(iw, 28.0), Sense::hover());
                 let g = super::pill::caps_galley(ui, t, &crate::trq!(*header), iw - 20.0);
                 ui.painter().galley(pos2(hr.left() + 10.0, hr.center().y - g.size().y / 2.0), g, t.text2);
-                for row in *rows {
-                    match *row {
-                        Row::EditProfile => {
-                            let label = crate::tr!("ApplicationMenuController", "Edit profile");
-                            if nav_row(ui, &mut self.icons, t, &label, icons.then_some("user-regular"), false, 0.0, None, iw).clicked() { edit_profile = true; }
-                        }
-                        Row::Page(p) => {
-                            self.nav_page_row(ui, t, s, p, 0.0, iw, icons);
-                            if s.open.contains(&p) { for c in nav::children(p) { self.nav_page_row(ui, t, s, c, 14.0, iw, icons); } }
-                        }
-                    }
+                for &Row::Page(p) in *rows {
+                    self.nav_page_row(ui, t, s, p, 0.0, iw, icons);
+                    if s.open.contains(&p) { for c in nav::children(p) { self.nav_page_row(ui, t, s, c, 14.0, iw, icons); } }
                 }
             }
             nav_divider(ui, t);
@@ -129,7 +121,6 @@ impl App {
             }
             ui.add_space(if overlay { 60.0 } else { 12.0 });
         });
-        if edit_profile { crate::ui::menu::menu_open(ui.ctx(), crate::ui::app_dialogs::EDIT_PROFILE); }
         if sign {
             if self.client.is_some() { self.sc.sign_out_ask = true; } else { self.need_login = true; self.login_error.clear(); }
         }
