@@ -154,6 +154,11 @@ $Scenes = [ordered]@{
     'night_chat_call_group' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's6'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_CALL_PEOPLE = '1' }
     'night_chat_call_video' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_CALL_VIDEO = '1' }
     'night_chat_call_voice' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's3' }
+    # The inline DM call in Discord's look (black stage, round avatars, the grouped control bar), connecting and connected,
+    # in both chat themes.
+    'night_chat_call_connecting' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_CALL = 'connecting'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2' }
+    'discord_call'               = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_CALL = 'connected'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2' }
+    'discord_call_connecting'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_CALL = 'connecting'; WEBOX_SHOT_CALL_IN = 's2'; WEBOX_SHOT_OPEN = 's2' }
     # Dialogs in the footer look of both chat themes (WebCord, and Discord without its downloaded font): a confirmation with a
     # destructive action and a text-input dialog.
     'night_chat_dialog_confirm' = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's6'; WEBOX_SHOT_DIALOG = 'leave' }

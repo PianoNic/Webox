@@ -1,5 +1,8 @@
-//! The call inside its conversation (a layout's `conversation` variant `call: inline`, WebCord): a stage above the messages
-//! with the call's tiles and a round control bar, resizable at its bottom edge (double-click: back to the default height),
+//! The call inside its conversation (a layout's `conversation` variant `call: inline`, WebCord and Discord), drawn like
+//! Discord's DM call: a black stage above the messages with everyone as a large round avatar side by side (a green ring
+//! while they talk, a red badge while muted; the tiles of the grid once a camera or a share is on), and below them a bar of
+//! grouped rounded buttons (microphone and camera with their menus; share and more; the red hang up), resizable at its
+//! bottom edge (double-click: back to the default height),
 //! a "pop out" button to the call window (closing that window brings the call back here) and a full-screen button that
 //! gives the stage the whole conversation. Where the stage's parts go comes from the layout (`surfaces.call_inline`, contract
 //! `call_stage@1`); the tiles and the controls are drawn here, hard-coded like every call surface's (a layout chooses the
@@ -22,10 +25,35 @@ const CONTROLS_H: f32 = 72.0;
 const TOP_H: f32 = 44.0;
 const TILE_GAP: f32 = 8.0;
 const TILE_RADIUS: f32 = 8.0;
-/// Round control buttons and the microphone's split button (toggle + chevron to the device menu).
-const BTN: f32 = 48.0;
-const BTN_GAP: f32 = 16.0;
-const MIC_W: f32 = 76.0;
+/// The control bar's buttons (Discord's DM call): 48 x 40, a 24 wide chevron on the microphone's and the camera's (their
+/// menus), 8 apart in a group and 16 between the groups; the hang up a bit wider; 20 pt icons.
+const BTN_W: f32 = 48.0;
+const BTN_H: f32 = 40.0;
+const CHEV_W: f32 = 24.0;
+const HANG_W: f32 = 56.0;
+const IN_GAP: f32 = 8.0;
+const GROUP_GAP: f32 = 16.0;
+const BTN_R: u8 = 8;
+const ICON: f32 = 20.0;
+/// The avatars of an audio call: this large at most, this far apart, the ring of whoever talks and the muted badge.
+const AVATAR: f32 = 80.0;
+const AVATAR_GAP: f32 = 24.0;
+const RING_W: f32 = 3.0;
+const BADGE: f32 = 26.0;
+/// Discord's colours for its call: the darkest stage, the buttons' surface (hovered, pressed, switched on), the red of a
+/// muted microphone (and its tinted button), hang up (hovered), the speaking ring.
+const STAGE_BG: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
+const BTN_BG: Color32 = Color32::from_rgb(0x1E, 0x1F, 0x22);
+const BTN_HOVER: Color32 = Color32::from_rgb(0x2E, 0x30, 0x35);
+const BTN_DOWN: Color32 = Color32::from_rgb(0x38, 0x3A, 0x40);
+const BTN_ON: Color32 = Color32::from_rgb(0x4E, 0x50, 0x58);
+const MUTED_BG: Color32 = Color32::from_rgb(0x3D, 0x1F, 0x22);
+const RED: Color32 = Color32::from_rgb(0xF2, 0x3F, 0x42);
+const HANG: Color32 = Color32::from_rgb(0xDA, 0x37, 0x3C);
+const HANG_HOVER: Color32 = Color32::from_rgb(0xA1, 0x28, 0x28);
+const SPEAKING: Color32 = Color32::from_rgb(0x23, 0xA5, 0x5A);
+/// The "..." menu of the control bar.
+const MORE_MENU: &str = "inline-more";
 
 /// The inline call's own state (per call; the height stays for the next one).
 #[derive(Default)]
@@ -89,6 +117,55 @@ pub(crate) fn speaker_rects(n: usize, area: Rect, gap: f32) -> Vec<Rect> {
     let left = strip.center().x - ((n - 1) as f32 * w + (n - 2) as f32 * gap * k) / 2.0;
     v.extend((0..n - 1).map(|i| Rect::from_min_size(pos2(left + i as f32 * (w + gap * k), strip.center().y - h / 2.0), Vec2::new(w, h))));
     v
+}
+
+/// An audio call's avatars in `area`: `n` circles side by side, centred, `AVATAR` large (smaller when they don't fit).
+pub(crate) fn avatar_rects(n: usize, area: Rect) -> Vec<Rect> {
+    if n == 0 || area.width() <= 0.0 || area.height() <= 0.0 { return vec![]; }
+    let fit = (area.width() - AVATAR_GAP * (n - 1) as f32) / n as f32;
+    let d = AVATAR.min(fit).min(area.height() - 2.0 * RING_W - 4.0).max(16.0);
+    let gap = AVATAR_GAP.min(((area.width() - d * n as f32) / (n.max(2) - 1) as f32).max(0.0));
+    let left = area.center().x - (n as f32 * d + (n - 1) as f32 * gap) / 2.0;
+    (0..n).map(|i| Rect::from_min_size(pos2(left + i as f32 * (d + gap), area.center().y - d / 2.0), Vec2::splat(d))).collect()
+}
+
+/// The control bar's buttons, centred on `c`: the microphone and the camera (each with its menu chevron), then share and
+/// "...", then hang up.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bar { pub mic: Rect, pub mic_menu: Rect, pub cam: Rect, pub cam_menu: Rect, pub share: Rect, pub more: Rect, pub hang: Rect }
+
+pub(crate) fn bar_rects(c: egui::Pos2) -> Bar {
+    let split = BTN_W + CHEV_W;
+    let total = 2.0 * split + IN_GAP + GROUP_GAP + 2.0 * BTN_W + IN_GAP + GROUP_GAP + HANG_W;
+    let top = c.y - BTN_H / 2.0;
+    let mut x = c.x - total / 2.0;
+    let mut take = |w: f32, gap: f32| { let r = Rect::from_min_size(pos2(x, top), Vec2::new(w, BTN_H)); x += w + gap; r };
+    let (mic, cam, share, more, hang) = (take(split, IN_GAP), take(split, GROUP_GAP), take(BTN_W, IN_GAP), take(BTN_W, GROUP_GAP), take(HANG_W, 0.0));
+    let halves = |r: Rect| (Rect::from_min_max(r.min, pos2(r.left() + BTN_W, r.bottom())), Rect::from_min_max(pos2(r.left() + BTN_W, r.top()), r.max));
+    let ((mic, mic_menu), (cam, cam_menu)) = (halves(mic), halves(cam));
+    Bar { mic, mic_menu, cam, cam_menu, share, more, hang }
+}
+
+/// One rounded button of the bar (`corners`: a split button's half): its fill by state, the icon, the focus ring.
+#[allow(clippy::too_many_arguments)]
+fn bar_button(ui: &mut egui::Ui, ic: &mut icons::Icons, id: &str, r: Rect, corners: egui::CornerRadius, icon: &'static str, icon_px: f32,
+    fill: [Color32; 3], icon_col: Color32, enabled: bool, focus: Color32) -> egui::Response {
+    let resp = ui.interact(r, ui.id().with(id), if enabled { Sense::click() } else { Sense::hover() });
+    let f = if !enabled { fill[0] } else if resp.is_pointer_button_down_on() { fill[2] } else if resp.hovered() { fill[1] } else { fill[0] };
+    ui.painter().rect_filled(r, corners, f);
+    ic.paint(ui, icon, Rect::from_center_size(r.center(), Vec2::splat(icon_px)), if enabled { icon_col } else { icon_col.gamma_multiply(0.4) });
+    if resp.has_focus() { ui.painter().rect_stroke(r.expand(1.5), corners, Stroke::new(2.0_f32, focus), egui::StrokeKind::Outside); }
+    if resp.hovered() && enabled { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+    resp
+}
+
+/// A button's three fills (normal, hovered, pressed) from its normal one.
+fn shades(c: Color32) -> [Color32; 3] {
+    if c == BTN_BG { return [BTN_BG, BTN_HOVER, BTN_DOWN]; }
+    if c == HANG { return [HANG, HANG_HOVER, HANG_HOVER.gamma_multiply(0.85)]; }
+    let lift = |k: f32| Color32::from_rgb(
+        (c.r() as f32 + (255.0 - c.r() as f32) * k) as u8, (c.g() as f32 + (255.0 - c.g() as f32) * k) as u8, (c.b() as f32 + (255.0 - c.b() as f32) * k) as u8);
+    [c, lift(0.08), lift(0.14)]
 }
 
 /// One tile: a person (with their camera picture when it comes), or the screen someone shares.
@@ -174,7 +251,7 @@ impl App {
         let full = self.call.win.inline.full;
         let h = if full { room.height() } else { stage_height(self.call.win.inline.h, room.height()) };
         let stage = Rect::from_min_size(room.min, Vec2::new(room.width(), if full { h } else { h - HANDLE_H }));
-        ui.painter().rect_filled(stage, 0.0, t.win);
+        ui.painter().rect_filled(stage, 0.0, STAGE_BG);
         let connected = v.state == CallState::Connected && !v.ended;
         // The layout's arrangement of the stage (`surfaces.call_inline`): the stage's rect and variants, a participants panel.
         let cp = self.call_place(crate::ui::layout::Surface::Inline, stage, connected && self.call.win.roster.open);
@@ -200,6 +277,9 @@ impl App {
         let share = (v.state == CallState::Connected && !v.ended).then(|| self.call.remote_share.clone()).flatten().map(|n| if n.is_empty() { v.name.clone() } else { n });
         let (my_id, my_name, my_email) = (self.me.id.clone(), self.me.name.clone(), self.me.email.clone());
         let list = tiles(&self.call.roster, (&v.name, &v.email), (&my_name, &my_email), self.call.muted, self.call.mute.peer_muted, share.as_deref());
+        // No camera and no share: Discord's round avatars side by side.
+        let pictures = share.is_some() || self.call.video.wanted || (v.state == CallState::Connected && !v.ended && self.call.video.remote);
+        if !pictures { self.inline_avatars(ui, t, v, &list, area); return; }
         let rects = if grid { grid_rects(list.len(), area, TILE_GAP) } else { speaker_rects(list.len(), area, TILE_GAP) };
         let one_peer = !self.call.roster.group || list.iter().filter(|x| !x.me && !x.share).count() == 1;
         for (tile, r) in list.iter().zip(rects) {
@@ -249,6 +329,32 @@ impl App {
         }
     }
 
+    /// An audio call: everyone as a large round avatar, centred side by side; a green ring around whoever talks, a red
+    /// badge on whoever is muted, the other side dimmed until the call is connected.
+    fn inline_avatars(&mut self, ui: &mut egui::Ui, t: &Th, v: &CallView, list: &[Tile], area: Rect) {
+        let ctx = ui.ctx().clone();
+        let (my_id, my_email) = (self.me.id.clone(), self.me.email.clone());
+        let waiting = !live(v) && !v.ended;
+        for (tile, r) in list.iter().zip(avatar_rects(list.len(), area)) {
+            let d = r.width();
+            let photo = if tile.me { self.photo_for(&ctx, &my_id, &my_email) } else if tile.key == "peer" { v.photo } else { self.photo_for(&ctx, "", &tile.email) };
+            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r));
+            avatar_photo(&mut c, &mut self.icons, t, &tile.name, d, false, None, None, photo);
+            if waiting && !tile.me { ui.painter().circle_filled(r.center(), d / 2.0, Color32::from_black_alpha(140)); }
+            if self.call.win.inline.speaker.as_deref() == Some(tile.key.as_str()) && live(v) {
+                ui.painter().circle_stroke(r.center(), d / 2.0 + RING_W / 2.0 + 1.0, Stroke::new(RING_W, SPEAKING));
+            }
+            if tile.muted {
+                let b = BADGE.min(d * 0.4);
+                let at = r.center() + Vec2::splat(d / 2.0 * std::f32::consts::FRAC_1_SQRT_2);
+                ui.painter().circle_filled(at, b / 2.0 + 3.0, STAGE_BG);
+                ui.painter().circle_filled(at, b / 2.0, RED);
+                self.icons.paint(ui, "microphone-muted-regular", Rect::from_center_size(at, Vec2::splat(b * 0.6)), Color32::WHITE);
+            }
+            ui.interact(r, ui.id().with(("inline-avatar", &tile.key)), Sense::hover()).on_hover_text(&tile.name);
+        }
+    }
+
     /// The top band: the call's name at the left (its state until it is connected; no timer, like the voice panel), "pop out"
     /// and full screen at the right.
     fn inline_top(&mut self, ui: &mut egui::Ui, t: &Th, v: &CallView, band: Rect, full: bool) {
@@ -265,52 +371,70 @@ impl App {
         }
     }
 
-    /// The round control bar, centred: camera, share (once connected), the microphone with its device menu, hang up.
+    /// The control bar, centred (Discord's DM call): the microphone and the camera, each with a chevron to its menu (audio
+    /// devices; camera and self view); share (once connected) and "..." (participants, raise hand, pop out, full screen);
+    /// then the red hang up. Every button dispatches the call window's action.
     fn inline_controls(&mut self, ui: &mut egui::Ui, t: &Th, band: Rect, connected: bool, now: f64) {
         let ctx = ui.ctx().clone();
-        let n_round = if connected { 3.0 } else { 2.0 };
-        let total = n_round * BTN + MIC_W + n_round * BTN_GAP;
-        let y = band.center().y;
-        let mut x = band.center().x - total / 2.0;
+        let b = bar_rects(band.center());
         let mut acts = vec![];
-        let von = self.call.video.wanted;
-        if round_at(ui, &mut self.icons, "inline-video", pos2(x + BTN / 2.0, y), BTN, if von { "camera-regular" } else { "camera-muted-regular" }, if von { t.selected } else { t.badge }, Color32::WHITE, t.focus)
-            .on_hover_text(super::super::call::video::video_tip(von)).clicked() { acts.push(Act::CallVideo); }
-        x += BTN + BTN_GAP;
-        if connected {
-            let (sharing, pending) = (self.call.sharing, self.call.share_pending);
-            let tip = if sharing { tr("Stop sharing") } else if pending { tr("Starting share… (click to cancel)") } else { tr("Share content") };
-            if round_at(ui, &mut self.icons, "inline-share", pos2(x + BTN / 2.0, y), BTN, "share-screen-regular", if sharing { t.green } else if pending { t.accent } else { t.selected }, Color32::WHITE, t.focus)
-                .on_hover_text(tip).clicked() { acts.push(Act::CallShare); }
-            x += BTN + BTN_GAP;
-        }
-        // The microphone: mute on the left, the chevron opens the audio devices (the call window's device menu).
+        let (l, r) = (egui::CornerRadius { nw: BTN_R, sw: BTN_R, ne: 0, se: 0 }, egui::CornerRadius { nw: 0, sw: 0, ne: BTN_R, se: BTN_R });
+        let full = egui::CornerRadius::same(BTN_R);
+        let divider = |ui: &egui::Ui, x: f32| ui.painter().line_segment([pos2(x, b.mic.top() + 10.0), pos2(x, b.mic.bottom() - 10.0)], Stroke::new(1.0_f32, Color32::from_white_alpha(28)));
+        let menu_on = |k: &[&str]| k.iter().any(|k| crate::ui::menu::menu_is_open(&ctx, k));
+        // The microphone: mute; its chevron opens the audio devices (the call window's device menu).
         let muted = self.call.muted;
-        let mic = Rect::from_min_size(pos2(x, y - BTN / 2.0), Vec2::new(MIC_W, BTN));
-        let split = mic.left() + BTN;
-        let (lr, rr) = (Rect::from_min_max(mic.min, pos2(split, mic.bottom())), Rect::from_min_max(pos2(split, mic.top()), mic.max));
-        let left = ui.interact(lr, ui.id().with("inline-mute"), Sense::click());
-        let right = ui.interact(rr, ui.id().with("inline-devices"), Sense::click());
-        let open = ["call-devices", "call-mic", "call-spk"].iter().any(|k| crate::ui::menu::menu_is_open(&ctx, k));
-        let base = if muted { t.badge } else { t.selected };
-        let shade = |r: &egui::Response, c: Color32| if r.is_pointer_button_down_on() { c.gamma_multiply(0.7) } else if r.hovered() { c.gamma_multiply(0.85) } else { c };
-        let r2 = (BTN / 2.0) as u8;
-        ui.painter().rect_filled(lr, egui::CornerRadius { nw: r2, sw: r2, ne: 0, se: 0 }, shade(&left, base));
-        ui.painter().rect_filled(rr, egui::CornerRadius { nw: 0, sw: 0, ne: r2, se: r2 }, shade(&right, if open { t.accent } else { base }));
-        ui.painter().line_segment([pos2(split, mic.top() + 12.0), pos2(split, mic.bottom() - 12.0)], Stroke::new(1.0_f32, Color32::from_white_alpha(70)));
-        self.icons.paint(ui, if muted { "microphone-muted-regular" } else { "microphone-regular" }, Rect::from_center_size(lr.center() + Vec2::new(2.0, 0.0), Vec2::splat(24.0)), Color32::WHITE);
-        self.icons.paint(ui, if open { "arrow-up-filled" } else { "arrow-down-filled" }, Rect::from_center_size(rr.center() - Vec2::new(2.0, 0.0), Vec2::splat(12.0)), Color32::WHITE);
-        for resp in [&left, &right] {
-            if resp.has_focus() { ui.painter().rect_stroke(resp.rect.expand(1.5), 4.0, Stroke::new(2.0_f32, t.focus), egui::StrokeKind::Inside); }
-            if resp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
-        }
-        if left.on_hover_text(self.mute_tip()).clicked() { acts.push(Act::CallMute); }
-        if right.on_hover_text(tr("Audio devices")).clicked() { crate::ui::menu::menu_toggle(&ctx, "call-devices"); }
-        x += MIC_W + BTN_GAP;
-        if round_at(ui, &mut self.icons, "inline-hang", pos2(x + BTN / 2.0, y), BTN, "handset-down-slash-regular", t.badge, Color32::WHITE, t.focus)
+        let (fill, ink) = if muted { (MUTED_BG, RED) } else { (BTN_BG, Color32::WHITE) };
+        let dev_open = menu_on(&["call-devices", "call-mic", "call-spk"]);
+        if bar_button(ui, &mut self.icons, "inline-mute", b.mic, l, if muted { "microphone-muted-regular" } else { "microphone-regular" }, ICON, shades(fill), ink, true, t.focus)
+            .on_hover_text(self.mute_tip()).clicked() { acts.push(Act::CallMute); }
+        if bar_button(ui, &mut self.icons, "inline-devices", b.mic_menu, r, if dev_open { "arrow-up-filled" } else { "arrow-down-filled" }, 12.0, shades(if dev_open { BTN_ON } else { fill }), ink, true, t.focus)
+            .on_hover_text(tr("Audio devices")).clicked() { crate::ui::menu::menu_toggle(&ctx, "call-devices"); }
+        divider(ui, b.mic.right());
+        // The camera; its chevron opens the camera and self-view menu ("Video options").
+        let von = self.call.video.wanted;
+        let vid_open = menu_on(&["call-video"]);
+        if bar_button(ui, &mut self.icons, "inline-video", b.cam, l, if von { "camera-regular" } else { "camera-muted-regular" }, ICON, shades(if von { BTN_ON } else { BTN_BG }), Color32::WHITE, true, t.focus)
+            .on_hover_text(super::super::call::video::video_tip(von)).clicked() { acts.push(Act::CallVideo); }
+        if bar_button(ui, &mut self.icons, "inline-video-menu", b.cam_menu, r, if vid_open { "arrow-up-filled" } else { "arrow-down-filled" }, 12.0, shades(if vid_open || von { BTN_ON } else { BTN_BG }), Color32::WHITE, true, t.focus)
+            .on_hover_text(tr("Video options")).clicked() { crate::ui::menu::menu_toggle(&ctx, "call-video"); }
+        divider(ui, b.cam.right());
+        // Share: once connected (greyed before); green while ours runs.
+        let (sharing, pending) = (self.call.sharing, self.call.share_pending);
+        let tip = if sharing { tr("Stop sharing") } else if pending { tr("Starting share… (click to cancel)") } else { tr("Share content") };
+        if bar_button(ui, &mut self.icons, "inline-share", b.share, full, "share-screen-regular", ICON, shades(if sharing { SPEAKING } else if pending { BTN_ON } else { BTN_BG }), Color32::WHITE, connected, t.focus)
+            .on_hover_text(tip).clicked() { acts.push(Act::CallShare); }
+        let more_open = menu_on(&[MORE_MENU]);
+        if bar_button(ui, &mut self.icons, "inline-more", b.more, full, "more-regular", ICON, shades(if more_open { BTN_ON } else { BTN_BG }), Color32::WHITE, true, t.focus)
+            .on_hover_text(tr("More options")).clicked() { crate::ui::menu::menu_toggle(&ctx, MORE_MENU); }
+        if bar_button(ui, &mut self.icons, "inline-hang", b.hang, full, "handset-down-slash-regular", ICON, shades(HANG), Color32::WHITE, true, t.focus)
             .on_hover_text(tr("Hang up")).clicked() { acts.push(Act::CallHangUp); }
+        if let Some(a) = self.inline_more_menu(&ctx, t, b.more, connected, now) { acts.push(a); }
         for a in acts { let _ = self.dispatch(a, Origin::Ui, &ctx); }
-        self.device_menu(&ctx, t, now, rr);
+        self.device_menu(&ctx, t, now, b.mic_menu);
+        self.video_menu(&ctx, t, now, b.cam_menu);
+    }
+
+    /// The "..." menu: the participants panel and raise hand (as in the call window's bar), pop out, full screen.
+    fn inline_more_menu(&mut self, ctx: &egui::Context, t: &Th, anchor: Rect, connected: bool, now: f64) -> Option<Act> {
+        if !crate::ui::menu::menu_is_open(ctx, MORE_MENU) { return None; }
+        let (roster, full) = (self.call.win.roster.open, self.call.win.inline.full);
+        let me = self.call.roster.me().cloned().filter(|_| self.call.roster.group && connected);
+        let mut items = vec![];
+        if connected { items.push(Item::new("roster", if roster { tr("Hide participants panel") } else { tr("Participants panel") }).icon("participant-list-regular").entry()); }
+        if let Some(m) = &me { items.push(Item::new("hand", if m.hand { tr("Lower hand") } else { tr("Raise hand") }).icon(if m.hand { "lower-hand-regular" } else { "raise-hand-regular" }).entry()); }
+        if !items.is_empty() { items.push(Entry::Sep); }
+        items.push(Item::new("popout", tr("Pop out")).icon("pop-out-regular").entry());
+        items.push(Item::new("full", if full { tr("Exit full screen") } else { tr("Full screen") }).icon(if full { "fullscreen-exit-regular" } else { "fullscreen-regular" }).entry());
+        let id = webex_menu(ctx, &mut self.icons, t, MORE_MENU, anchor, Side::Above, Align::Center, true, &items)?;
+        match id.as_str() {
+            "roster" => self.call.win.roster.open = !roster,
+            "hand" => if let Some(m) = me { self.send_control(crate::cloud::locus::controls::Ctl::Hand(m.id, !m.hand), now) },
+            "popout" => return Some(Act::CallPopout),
+            "full" => self.call.win.inline.full = !full,
+            _ => {}
+        }
+        None
     }
 
     /// The drag handle under the stage: drag to resize (the messages give or take the room), double-click for the default.
@@ -341,11 +465,11 @@ pub(crate) fn state_id(state: &CallState, ended: bool, reconnecting: bool) -> &'
     }
 }
 
-/// The conversation of a call: the direct space with the other side (`email`), else the space it was joined from
-/// (`joined`), while that space is still in the list.
+/// The conversation of a call: the one it was started from or belongs to (`joined`, `CallUi::space`) while that space is
+/// still in the list, else the direct space with the other side (`email`).
 pub(crate) fn space_of_call<'a>(spaces: &'a [Space], email: &str, joined: Option<&str>) -> Option<&'a str> {
-    let direct = (!email.is_empty()).then(|| spaces.iter().find(|s| s.direct && s.participants.iter().any(|p| p.email.eq_ignore_ascii_case(email)))).flatten();
-    direct.or_else(|| joined.and_then(|id| spaces.iter().find(|s| s.id == id))).map(|s| s.id.as_str())
+    let direct = || (!email.is_empty()).then(|| spaces.iter().find(|s| s.direct && s.participants.iter().any(|p| p.email.eq_ignore_ascii_case(email)))).flatten();
+    joined.and_then(|id| spaces.iter().find(|s| s.id == id)).or_else(direct).map(|s| s.id.as_str())
 }
 
 /// A call shows inside its conversation when the layout asks for it, a call is on screen that does not ring here (the
@@ -422,6 +546,103 @@ mod tests {
         assert_eq!(space_of_call(&spaces, "", Some("g1")), Some("g1"), "a space meeting: the space it was joined from");
         assert_eq!(space_of_call(&spaces, "bob@x", Some("gone")), None, "no conversation for it");
         assert_eq!(space_of_call(&spaces, "bob@x", None), None);
+        assert_eq!(space_of_call(&spaces, "anna@x", Some("g1")), Some("g1"), "the conversation it was started from comes first");
+    }
+
+    /// The call shows in its conversation (the inline layout): where `inline_call_space` looks.
+    fn inline_here<'a>(c: &crate::ui::call::CallUi, spaces: &'a [Space]) -> Option<&'a str> {
+        let cur = c.cur.as_ref()?;
+        let sp = space_of_call(spaces, &cur.email, c.space.as_deref());
+        (inline_possible(true, Some(&cur.state), sp.is_some()) && !c.win.inline.popped).then_some(sp).flatten()
+    }
+
+    /// A direct space with Webox Testtwo whose participants carry no addresses yet (the conversation list sent none), and
+    /// another direct space with a person whose address is known.
+    fn call_spaces() -> Vec<Space> {
+        let p = |n: &str, e: &str| Person { name: n.into(), email: e.into(), ..Default::default() };
+        vec![
+            Space { id: "dm-two".into(), title: "Webox Testtwo".into(), direct: true, participants: vec![p("Me", ""), p("Webox Testtwo", "")], ..Default::default() },
+            Space { id: "dm-anna".into(), title: "Anna".into(), direct: true, participants: vec![p("Me", "me@x"), p("Anna", "anna@x")], ..Default::default() },
+        ]
+    }
+
+    fn shown(state: CallState, name: &str, email: String) -> Option<crate::ui::call::Shown> {
+        Some(crate::ui::call::Shown { state, name: name.into(), email, since: 0.0, confirmed: true, ended_at: None })
+    }
+
+    #[test]
+    fn an_outgoing_call_from_a_direct_space_header_stays_in_that_space() {
+        let spaces = call_spaces();
+        let mut c = crate::ui::call::CallUi::default();
+        // `call.start_in` from the header: the dial knows the conversation, even though its participants carry no address.
+        c.dial_from = Some("dm-two".into());
+        c.dial(&spaces, "two@x", "Webox Testtwo", 0.0);
+        assert_eq!(c.dial_from, None, "taken by the dial");
+        assert_eq!(inline_here(&c, &spaces), Some("dm-two"), "Connecting...: inline from the first frame, no call window");
+        // The locus reports the other side without an address, then with another one of theirs: still that conversation.
+        for (email, state) in [("", CallState::Dialing), ("sip:two@x", CallState::Ringing), ("two.alias@x", CallState::Connected)] {
+            let e = c.on_event_space(&spaces, email, &state);
+            c.cur = shown(state, "Webox Testtwo", e);
+            assert_eq!(inline_here(&c, &spaces), Some("dm-two"), "{email}");
+        }
+        assert_eq!(c.on_event_space(&spaces, "", &CallState::Connected), "two.alias@x", "an event without an address keeps the shown one");
+    }
+
+    #[test]
+    fn an_outgoing_call_to_a_person_finds_their_direct_space() {
+        let spaces = call_spaces();
+        let mut c = crate::ui::call::CallUi::default();
+        // From a profile popout / the contacts: no conversation given, the direct space with the address is the call's.
+        c.dial(&spaces, "Anna@X", "Anna", 0.0);
+        assert_eq!(c.space.as_deref(), Some("dm-anna"));
+        let e = c.on_event_space(&spaces, "", &CallState::Ringing);
+        c.cur = shown(CallState::Ringing, "Anna", e);
+        assert_eq!(inline_here(&c, &spaces), Some("dm-anna"));
+        // Someone without a direct space: the call window, as before.
+        let mut c = crate::ui::call::CallUi::default();
+        c.dial(&spaces, "bob@x", "Bob", 0.0);
+        assert_eq!(inline_here(&c, &spaces), None);
+    }
+
+    #[test]
+    fn an_answered_incoming_call_shows_in_the_callers_direct_space() {
+        let spaces = call_spaces();
+        let mut c = crate::ui::call::CallUi::default();
+        let e = c.on_event_space(&spaces, "anna@x", &CallState::Incoming);
+        c.cur = shown(CallState::Incoming, "Anna", e);
+        assert_eq!(inline_here(&c, &spaces), None, "ringing: the toast");
+        assert_eq!(c.space.as_deref(), Some("dm-anna"));
+        for state in [CallState::Connecting, CallState::Connected] {
+            let e = c.on_event_space(&spaces, "anna@x", &state);
+            c.cur = shown(state, "Anna", e);
+            assert_eq!(inline_here(&c, &spaces), Some("dm-anna"));
+        }
+    }
+
+    #[test]
+    fn a_call_after_a_popped_out_call_ended_starts_inline_again() {
+        let spaces = call_spaces();
+        let mut c = crate::ui::call::CallUi::default();
+        c.dial(&spaces, "anna@x", "Anna", 0.0);
+        c.win.inline.popped = true; // "Pop out"
+        c.win.inline.full = true;
+        assert_eq!(inline_here(&c, &spaces), None, "popped out: the call window");
+        // It ends; its end screen is still on screen (a few seconds) when the next call starts.
+        if let Some(cur) = c.cur.as_mut() { cur.state = CallState::Ended("left".into()); cur.ended_at = Some(1.0); }
+        c.dial_from = Some("dm-two".into());
+        c.dial(&spaces, "two@x", "Webox Testtwo", 2.0);
+        assert!(!c.win.inline.popped && !c.win.inline.full);
+        assert_eq!(inline_here(&c, &spaces), Some("dm-two"));
+        // The same for an incoming call that rings in over the end screen.
+        c.win.inline.popped = true;
+        if let Some(cur) = c.cur.as_mut() { cur.state = CallState::Ended("left".into()); cur.ended_at = Some(3.0); }
+        let e = c.on_event_space(&spaces, "anna@x", &CallState::Incoming);
+        assert!(!c.win.inline.popped && e == "anna@x" && c.space.as_deref() == Some("dm-anna"));
+        // A popped-out call that goes on stays popped out (a later event is no new call).
+        c.cur = shown(CallState::Connected, "Anna", e);
+        c.win.inline.popped = true;
+        let _ = c.on_event_space(&spaces, "anna@x", &CallState::Connected);
+        assert!(c.win.inline.popped);
     }
 
     #[test]
@@ -441,6 +662,42 @@ mod tests {
         assert!((r[0].top() - r[1].top()).abs() < 0.01 && ((r[0].left() - area.left()) - (area.right() - r[1].right())).abs() < 0.01);
         let s = speaker_rects(3, area, 8.0);
         assert!(s[0].width() > s[1].width() && s[1].top() > s[0].bottom());
+    }
+
+    #[test]
+    fn an_audio_call_shows_round_avatars_centred_side_by_side() {
+        let area = Rect::from_min_size(pos2(100.0, 50.0), Vec2::new(800.0, 300.0));
+        let r = avatar_rects(2, area);
+        assert_eq!(r.len(), 2);
+        assert!(r.iter().all(|a| a.width() == AVATAR && a.height() == AVATAR), "80 pt circles");
+        assert!((r[0].top() - r[1].top()).abs() < 0.01 && (r[0].center().y - area.center().y).abs() < 0.01);
+        assert!(((r[0].left() - area.left()) - (area.right() - r[1].right())).abs() < 0.01, "centred");
+        assert!((r[1].left() - r[0].right() - AVATAR_GAP).abs() < 0.01);
+        // Many people in a narrow stage: smaller, still inside and apart.
+        let narrow = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(300.0, 200.0));
+        let r = avatar_rects(6, narrow);
+        assert!(r.iter().all(|a| narrow.expand(0.5).contains_rect(*a) && a.width() < AVATAR));
+        assert!(r.windows(2).all(|w| w[1].left() >= w[0].right() - 0.01));
+        assert!(avatar_rects(0, area).is_empty());
+    }
+
+    #[test]
+    fn the_control_bar_is_centred_grouped_and_ends_with_hang_up() {
+        let b = bar_rects(pos2(500.0, 100.0));
+        assert!(((b.mic.left() - 500.0) + (b.hang.right() - 500.0)).abs() < 0.01, "centred");
+        let row = [b.mic, b.mic_menu, b.cam, b.cam_menu, b.share, b.more, b.hang];
+        assert!(row.iter().all(|r| r.height() == BTN_H && (r.center().y - 100.0).abs() < 0.01));
+        assert!(row.windows(2).all(|w| w[1].left() >= w[0].right() - 0.01), "left to right, no overlap");
+        assert_eq!((b.mic.width(), b.mic_menu.width(), b.share.width()), (BTN_W, CHEV_W, BTN_W));
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        assert!(near(b.mic.right(), b.mic_menu.left()), "the chevron is the microphone's other half");
+        assert!(near(b.cam.left() - b.mic_menu.right(), IN_GAP));
+        assert!(near(b.cam.right(), b.cam_menu.left()), "the camera's chevron");
+        assert!(near(b.share.left() - b.cam_menu.right(), GROUP_GAP), "a new group");
+        assert!(near(b.more.left() - b.share.right(), IN_GAP));
+        assert!(near(b.hang.left() - b.more.right(), GROUP_GAP), "hang up on its own");
+        assert_eq!(shades(BTN_BG), [BTN_BG, BTN_HOVER, BTN_DOWN]);
+        assert_eq!(shades(HANG)[0], Color32::from_rgb(0xDA, 0x37, 0x3C));
     }
 
     #[test]
