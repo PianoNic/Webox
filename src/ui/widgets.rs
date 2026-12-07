@@ -63,7 +63,9 @@ pub(crate) fn fill_convex_aa(p: &egui::Painter, pts: &[egui::Pos2], tex: egui::T
 /// The perimeter of `r` with per-corner radii (top-left, bottom-left, bottom-right, top-right), clockwise from the top-left
 /// corner's start: arcs with enough points for a smooth curve at `ppp`, straight edges cut into pieces of at most `max_seg`.
 pub(crate) fn rounded_rect_points(r: Rect, radii: [f32; 4], ppp: f32, max_seg: f32) -> Vec<egui::Pos2> {
-    let max = r.width().min(r.height()) / 2.0;
+    // An empty, inverted or unbounded rect (a panel narrower than nothing, the first pass) has no outline to draw.
+    if !r.is_finite() || !r.is_positive() { return Vec::new(); }
+    let max = (r.width().min(r.height()) / 2.0).max(0.0);
     // (corner, direction from the arc centre to the corner, start angle in screen degrees), clockwise on screen.
     let corners = [(r.left_top(), Vec2::new(-1.0, -1.0), 180.0f32), (r.right_top(), Vec2::new(1.0, -1.0), 270.0), (r.right_bottom(), Vec2::new(1.0, 1.0), 0.0), (r.left_bottom(), Vec2::new(-1.0, 1.0), 90.0)];
     let rad = [radii[0], radii[3], radii[2], radii[1]];
@@ -292,6 +294,26 @@ pub(crate) fn vscroll() -> super::autoscroll::VScroll { super::autoscroll::VScro
 /// `Response::hovered()` already works that way; this is for the manual checks (hover toolbars, custom hover fills). Also
 /// clip-aware (a scrolled-away row isn't hovered).
 pub(crate) fn hover_ok(ui: &egui::Ui, rect: Rect) -> bool { ui.rect_contains_pointer(rect) }
+
+#[cfg(test)]
+mod rounded_rect_tests {
+    use super::*;
+
+    /// Cards, images and gradients of a panel that is narrower or lower than nothing (a tiny window, a collapsed panel, the
+    /// first pass): the corner radius used to clamp to `0..=min(w, h) / 2`, which panicked when that went negative
+    /// (WEBOX-CLIENT-3, `min = 0.0, max = -100.5`).
+    #[test]
+    fn empty_and_inverted_rects_do_not_panic() {
+        let at = |w: f32, h: f32| Rect::from_min_size(pos2(10.0, 10.0), Vec2::new(w, h));
+        for r in [at(0.0, 0.0), at(-201.0, 40.0), at(300.0, -201.0), at(-5.0, -5.0), Rect::NOTHING, Rect::NAN, Rect::EVERYTHING] {
+            for max_seg in [f32::INFINITY, 24.0] { assert!(rounded_rect_points(r, [10.0, 0.0, 4.0, 10.0], 1.25, max_seg).is_empty(), "{r:?}"); }
+        }
+        // Radii bigger than the rect, or NaN, are no problem either.
+        let _ = rounded_rect_points(at(3.0, 300.0), [f32::NAN, 500.0, -4.0, f32::INFINITY], 1.25, 24.0);
+        // A normal rect still gets its rounded corners.
+        assert!(rounded_rect_points(at(200.0, 100.0), [10.0; 4], 1.0, f32::INFINITY).len() > 8);
+    }
+}
 
 #[cfg(test)]
 mod presence_badge_tests {

@@ -45,7 +45,7 @@ impl Geo {
     pub(crate) fn caret(&self, anchor: Rect) -> Option<[egui::Pos2; 3]> {
         if !self.compact { return None }
         let r = self.rect;
-        let cx = anchor.center().x.clamp(r.left() + CARET_INSET, r.right() - CARET_INSET);
+        let cx = crate::ui::clamp::within_x(anchor.center().x, r, CARET_INSET);
         Some([pos2(cx - CARET_HW, r.bottom()), pos2(cx + CARET_HW, r.bottom()), pos2(cx, r.bottom() + CARET_H)])
     }
     /// Area that keeps clicks inside the popup (the compact one includes the caret).

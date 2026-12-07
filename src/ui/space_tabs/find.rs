@@ -11,7 +11,7 @@ impl App {
         let (bg, border) = if light { (Color32::WHITE, hex(0xEDEDED)) } else { (hex(0x121212), hex(0x3B3B3B)) };
         let screen = ctx.screen_rect();
         let (w, h, arrow) = (400.0, 330.0, 10.0);
-        let x = (anchor.center().x + 28.0 - w).clamp(8.0, screen.right() - w - 8.0);
+        let x = crate::ui::clamp::clamp_safe(anchor.center().x + 28.0 - w, 8.0, screen.right() - w - 8.0);
         let y = anchor.bottom() + 4.0;
         let outer = Rect::from_min_size(pos2(x, y), Vec2::new(w, h));
         let body = Rect::from_min_max(pos2(x, y + arrow), outer.max);
@@ -23,7 +23,7 @@ impl App {
                 p.add(egui::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(if light { 40 } else { 140 }) }.as_shape(body, 5.0));
                 p.rect_filled(body, 5.0, bg);
                 p.rect_stroke(body, 5.0, Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
-                let cx = (anchor.center().x).clamp(body.left() + 20.0, body.right() - 20.0);
+                let cx = crate::ui::clamp::within_x(anchor.center().x, body, 20.0);
                 p.add(egui::Shape::convex_polygon(vec![pos2(cx - 9.0, body.top() + 1.0), pos2(cx + 9.0, body.top() + 1.0), pos2(cx, body.top() - arrow)], bg, Stroke::NONE));
                 p.line_segment([pos2(cx - 9.0, body.top()), pos2(cx, body.top() - arrow)], Stroke::new(1.0_f32, border));
                 p.line_segment([pos2(cx + 9.0, body.top()), pos2(cx, body.top() - arrow)], Stroke::new(1.0_f32, border));

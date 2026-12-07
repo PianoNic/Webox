@@ -188,7 +188,7 @@ impl App {
         let home = pip_rect(area, v.left, v.top, full_screen);
         let r = match v.drag { Some(off) => {
             let p = ui.ctx().pointer_latest_pos().unwrap_or(home.min + off);
-            let min = pos2((p.x - off.x).clamp(area.left(), area.right() - PIP.x), (p.y - off.y).clamp(area.top(), area.bottom() - PIP.y));
+            let min = pos2(crate::ui::clamp::clamp_safe(p.x - off.x, area.left(), area.right() - PIP.x), crate::ui::clamp::clamp_safe(p.y - off.y, area.top(), area.bottom() - PIP.y));
             Rect::from_min_size(min, PIP)
         } None => home };
         let resp = ui.interact(r, ui.id().with("self-view"), Sense::click_and_drag());

@@ -255,7 +255,7 @@ pub(crate) fn menu_impl(ctx: &egui::Context, icons: &mut icons::Icons, t: &Th, k
         pt.rect_filled(body, br, p.bg);
         pt.rect_stroke(body, br, Stroke::new(1.0_f32, p.border), egui::StrokeKind::Inside);
         if caret && side != Side::Right {
-            let cx = anchor.center().x.clamp(body.left() + 22.0, body.right() - 22.0);
+            let cx = crate::ui::clamp::within_x(anchor.center().x, body, 22.0);
             let (base_y, tip_y) = if side == Side::Below { (body.top(), body.top() - cd) } else { (body.bottom(), body.bottom() + cd) };
             let (a, b, tip) = (pos2(cx - 11.0, base_y), pos2(cx + 11.0, base_y), pos2(cx, tip_y));
             pt.add(egui::Shape::convex_polygon(vec![pos2(a.x, base_y + if side == Side::Below { 1.0 } else { -1.0 }), pos2(b.x, base_y + if side == Side::Below { 1.0 } else { -1.0 }), tip], p.bg, Stroke::NONE));

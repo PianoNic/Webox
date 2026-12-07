@@ -31,6 +31,7 @@ pub(crate) mod customize; // Settings > Customize the interface: shown / hidden 
 pub(crate) mod settings_shortcuts;
 pub(crate) mod space_menu;
 pub(crate) mod widgets;
+pub(crate) mod clamp; // clamping that never panics on an empty range (a window or panel narrower than its contents)
 pub(crate) mod shot_input; // --screenshot: scripted pointer / wheel events
 pub(crate) mod edit_overlay; // editing a message: an overlay over the conversation
 pub(crate) mod autoscroll; // middle-click autoscroll of every vscroll list

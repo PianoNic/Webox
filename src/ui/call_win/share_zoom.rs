@@ -88,7 +88,7 @@ impl ShareZoom {
 
 /// `c` limited so the picture (`disp`) covers the room where it is larger, centred where it is smaller.
 fn clamp_center(c: Vec2, disp: Vec2, room: Vec2) -> Vec2 {
-    let axis = |c: f32, d: f32, r: f32| if d <= r || d <= 0.0 { 0.5 } else { let h = r / (2.0 * d); c.clamp(h, 1.0 - h) };
+    let axis = |c: f32, d: f32, r: f32| if d <= r || d <= 0.0 { 0.5 } else { let h = r / (2.0 * d); crate::ui::clamp::clamp_safe(c, h, 1.0 - h) };
     Vec2::new(axis(c.x, disp.x, room.x), axis(c.y, disp.y, room.y))
 }
 
@@ -198,6 +198,15 @@ mod tests {
 
     const PIC: Vec2 = Vec2::new(1920.0, 1080.0);
     fn stage() -> Rect { Rect::from_min_size(pos2(100.0, 50.0), Vec2::new(960.0, 540.0)) }
+
+    /// A stage of no size, a negative one (a collapsed call stage) or NaN keeps the centre without panicking.
+    #[test]
+    fn empty_or_nan_stage_does_not_panic() {
+        for room in [Vec2::ZERO, Vec2::new(-100.5, -40.0), Vec2::splat(f32::NAN), Vec2::new(10.0, f32::NAN)] {
+            let c = clamp_center(Vec2::new(0.3, 0.9), PIC, room);
+            assert!(!c.x.is_nan() && !c.y.is_nan(), "{room:?}: {c:?}");
+        }
+    }
 
     #[test]
     fn fitted_by_default_and_centred() {

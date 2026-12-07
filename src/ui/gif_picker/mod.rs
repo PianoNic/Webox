@@ -266,7 +266,7 @@ pub(crate) fn place(screen: Rect, button: Rect) -> Placement {
     let central = window.shrink(SHADOW_M);
     let body = Rect::from_min_max(central.min, pos2(central.right(), central.bottom() - CARET_H));
     let content = Rect::from_min_size(central.min + Vec2::splat(1.0), Vec2::new(W, H));
-    let tx = button.center().x.round().clamp(central.left() + CARET_W / 2.0, central.right() - CARET_W);
+    let tx = crate::ui::clamp::clamp_safe(button.center().x.round(), central.left() + CARET_W / 2.0, central.right() - CARET_W);
     Placement { window, body, content, tip: pos2(tx, central.bottom()) }
 }
 

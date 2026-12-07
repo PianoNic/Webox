@@ -75,7 +75,7 @@ pub(crate) fn header_layout(full: Rect, cy: f32, status_w: f32, device_w: f32) -
     let want = x0 + w * SEARCH_AT - SEARCH_W / 2.0 - NAV_W;
     let (mut take_l, mut take_r, mut search_w) = (0.0, 0.0, SEARCH_W);
     let start = if right_nat - left_nat >= mid_w {
-        want.clamp(left_nat, right_nat - mid_w)
+        crate::ui::clamp::clamp_safe(want, left_nat, right_nat - mid_w)
     } else {
         // Both side columns give up the shortfall equally, each down to its minimum.
         let over = mid_w - (right_nat - left_nat);
@@ -176,5 +176,13 @@ mod tests {
         let (l, _) = lay(748.0, 115.0, 172.0);
         assert!(!l.device_label && l.device.width() == DEVICE_ICON_W);
         assert!(l.status.is_none());
+    }
+
+    /// A tiny, zero or inverted header (the first pass, a collapsed window) and odd text widths lay out without panicking.
+    #[test]
+    fn tiny_zero_and_negative_headers_do_not_panic() {
+        for w in [300.0, 100.0, 1.0, 0.0, -201.0] {
+            for (status_w, device_w) in [(115.0, 172.0), (0.0, 0.0), (5000.0, 5000.0), (f32::NAN, f32::NAN)] { let _ = lay(w, status_w, device_w); }
+        }
     }
 }

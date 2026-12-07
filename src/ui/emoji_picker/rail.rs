@@ -112,7 +112,7 @@ impl App {
         let mut pick: Option<String> = None;
         let n = flat.len();
         if n > 0 {
-            let step = |st: &mut Ui, d: isize| { let cur = st.sel.map_or(-1, |s| s as isize); st.sel = Some((cur + d).clamp(0, n as isize - 1) as usize); st.scroll_to_sel = true; };
+            let step = |st: &mut Ui, d: isize| { let cur = st.sel.map_or(-1, |s| s as isize); st.sel = Some((cur + d).min(n as isize - 1).max(0) as usize); st.scroll_to_sel = true; };
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown)) { step(&mut st, cols as isize); }
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) { step(&mut st, -(cols as isize)); }
             if q.is_empty() {

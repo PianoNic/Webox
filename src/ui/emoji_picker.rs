@@ -167,7 +167,7 @@ impl App {
         let mut close = embed.is_none() && ctx.input(|i| i.key_pressed(Key::Escape));
         let n = flat.len();
         if n > 0 {
-            let step = |st: &mut Ui, d: isize| { let cur = st.sel.map_or(-1, |s| s as isize); st.sel = Some((cur + d).clamp(0, n as isize - 1) as usize); st.scroll_to_sel = true; };
+            let step = |st: &mut Ui, d: isize| { let cur = st.sel.map_or(-1, |s| s as isize); st.sel = Some((cur + d).min(n as isize - 1).max(0) as usize); st.scroll_to_sel = true; };
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown)) { step(&mut st, cols as isize); }
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) { step(&mut st, -(cols as isize)); }
             if q.is_empty() {
@@ -194,7 +194,7 @@ impl App {
             if embed.is_none() {
                 p.rect_filled(rect, 6.0, body);
                 p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
-                let cx = anchor.center().x.clamp(rect.left() + 14.0, rect.right() - 14.0);
+                let cx = crate::ui::clamp::within_x(anchor.center().x, rect, 14.0);
                 p.add(egui::Shape::convex_polygon(vec![pos2(cx - 8.0, rect.bottom() - 0.5), pos2(cx + 8.0, rect.bottom() - 0.5), pos2(cx, rect.bottom() + 8.0)], body, Stroke::NONE));
                 p.line_segment([pos2(cx - 8.0, rect.bottom()), pos2(cx, rect.bottom() + 8.0)], Stroke::new(1.0_f32, edge));
                 p.line_segment([pos2(cx + 8.0, rect.bottom()), pos2(cx, rect.bottom() + 8.0)], Stroke::new(1.0_f32, edge));
