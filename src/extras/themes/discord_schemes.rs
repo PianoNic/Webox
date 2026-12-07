@@ -65,7 +65,11 @@ pub const MAP: &[(To, &str)] = &[
     (To::Value("message_list.diff.added"), "text-feedback-positive"), (To::Value("search.field.background"), "input-background-default"),
     (To::Value("composer.popup.border"), "border-normal"), (To::Value("composer.send.border"), "border-normal"),
     (To::Value("composer.icon.dim"), "channels-default"), (To::Value("spinner.track"), "background-mod-strong"),
-    (To::Value("night.panel.background"), "background-base-low"), (To::Value("night.panel.border"), "border-subtle"),
+    // The edges Discord draws, and only those: the user panel's border (`.panels`: `border: 1px solid var(--border-muted)`),
+    // the channel list's top and left line (`.sidebarList`: `var(--app-frame-border)`) and the member list's seam
+    // (`.container` of the member list: `border-inline-start: 1px solid var(--border-subtle)`).
+    (To::Value("night.panel.background"), "background-base-low"), (To::Value("night.panel.border"), "border-muted"),
+    (To::Value("space_list.border"), "app-frame-border"), (To::Value("member_list.border"), "border-subtle"),
 ];
 
 /// The Discord variables Webox keeps (those [`MAP`] names), each once.
@@ -149,7 +153,16 @@ impl Scheme {
                 To::Value(k) => m.values.push((k.to_string(), Value::Color(c))),
             }
         }
+        // The profile panel's ring: Discord's `--shadow-border` (`0 0 0 1px`, white at 8 % in its dark themes, black at 8 % in
+        // the light one), a shadow, so not among the colour variables.
+        let ring = if self.light { Color32::from_black_alpha(20) } else { Color32::from_white_alpha(20) };
+        m.values.push(("profile_panel.border".to_string(), Value::Color(ring)));
         if let Some((_, o)) = &self.gradient {
+            // `.custom-theme-background .panels { border-color: var(--app-frame-border) }`.
+            if let Some(c) = self.vars.get("app-frame-border") {
+                m.values.retain(|x| x.0 != "night.panel.border");
+                m.values.push(("night.panel.border".to_string(), Value::Color(*c)));
+            }
             let ink = if self.light { Color32::WHITE } else { Color32::BLACK };
             let over = |a: f32| crate::alpha(ink, a);
             let mut role = |name: &'static str, c: Color32| { m.roles.retain(|x| x.0 != name); m.roles.push((name, c)) };

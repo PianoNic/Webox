@@ -93,7 +93,9 @@
       "select.text": "#DBDEE1",
       "select.list.background": "#2B2D31",
       "select.list.border": "#1E1F22",
-      "select.row.background:hovered": "#35373C"
+      "select.row.background:hovered": "#35373C",
+      "night.panel.border": "#97979F0A",
+      "profile_panel.border": "#FFFFFF14"
     },
     "roles": {
       "win": "#121214",

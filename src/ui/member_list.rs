@@ -140,6 +140,8 @@ impl App {
     pub(crate) fn member_list(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, r: Rect, now: f64) {
         let ctx = ui.ctx().clone();
         ui.painter().rect_filled(r, 0.0, t.c(C::MemberList));
+        // Discord's seam at its left edge (`border-inline-start: 1px solid var(--border-subtle)`).
+        ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0_f32, t.c(C::MemberListBorder)));
         let _ = ui.interact(r, ui.id().with("member-list"), Sense::click()); // clicks on the panel stay in it
         let members = self.members_live(space);
         let total = members.len();

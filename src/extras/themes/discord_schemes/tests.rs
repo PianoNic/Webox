@@ -110,6 +110,27 @@ fn a_scheme_maps_onto_webox_colours() {
 }
 
 #[test]
+fn only_discords_edges_with_its_colours() {
+    let s = from_json(&serde_json::from_str(SCHEMES).unwrap());
+    let value = |m: &Mode, k: &str| m.values.iter().filter(|x| x.0 == k).map(|x| x.1).collect::<Vec<_>>();
+    // the user panel takes `--border-muted` (Discord's `.panels`), not `--border-subtle`
+    assert!(MAP.iter().any(|m| m.0 == To::Value("night.panel.border") && m.1 == "border-muted"));
+    assert!(MAP.iter().any(|m| m.0 == To::Value("space_list.border") && m.1 == "app-frame-border"));
+    assert!(MAP.iter().any(|m| m.0 == To::Value("member_list.border") && m.1 == "border-subtle"));
+    // the profile panel's ring is Discord's `--shadow-border`: white at 8 % in a dark scheme, black at 8 % in the light one
+    for sc in s.iter() {
+        let ring = if sc.light { Color32::from_black_alpha(20) } else { Color32::from_white_alpha(20) };
+        assert_eq!(value(&sc.mode(), "profile_panel.border"), vec![Value::Color(ring)], "{}", sc.id);
+    }
+    // a gradient scheme: `.custom-theme-background .panels` takes `--app-frame-border`, once
+    let mut g = s.iter().find(|s| s.gradient.is_some()).unwrap().clone();
+    let frame = Color32::from_rgba_unmultiplied(200, 200, 210, 31);
+    g.vars.insert("app-frame-border".into(), frame);
+    g.vars.insert("border-muted".into(), Color32::from_rgba_unmultiplied(200, 200, 210, 10));
+    assert_eq!(value(&g.mode(), "night.panel.border"), vec![Value::Color(frame)]);
+}
+
+#[test]
 fn gradients_follow_css() {
     let g = Gradient { stops: vec![(Color32::BLACK, 20.0), (Color32::WHITE, 80.0)], angle: 180.0, midpoint: 50.0 };
     assert_eq!(g.at(0.0), Color32::BLACK);

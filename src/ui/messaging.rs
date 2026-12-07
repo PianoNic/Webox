@@ -5,8 +5,9 @@ use crate::*;
 /// between the cards, so its tabs and icons never collide in a small window; never below `space_list.width.min`.
 fn list_width_max(screen_w: f32, rail_w: f32, gap: f32) -> f32 { L::ListWidthMax.get().min(screen_w - rail_w - gap - L::ConvWidthMin.get()).max(L::ListWidthMin.get()) }
 
-/// The flat space list's frame (`space_list` variant `style: flat`): its fill with the rounded top-left corner, and a 1 pt border along its left and top edges
-/// that follows the corner.
+/// The flat space list's frame (`space_list` variant `style: flat`): its fill with the rounded top-left corner, and a 1 pt
+/// `space_list.border` line along its left and top edges that follows the corner (Discord's `.sidebarList` with
+/// `.sidebarListRounded`); no line on its right: the conversation's fill sets it off.
 fn night_list_frame(p: &egui::Painter, r: Rect, t: &Th) {
     let k = L::ListCorner.get();
     p.rect_filled(r, egui::CornerRadius { nw: k as u8, ..Default::default() }, t.card);
@@ -15,7 +16,7 @@ fn night_list_frame(p: &egui::Painter, r: Rect, t: &Th) {
     let mut pts = vec![pos2(x, r.bottom())];
     pts.extend((0..=12).map(|i| { let a = std::f32::consts::PI * (1.0 + 0.5 * i as f32 / 12.0); c + (k - 0.5) * Vec2::new(a.cos(), a.sin()) }));
     pts.push(pos2(r.right(), y));
-    p.add(egui::Shape::line(pts, Stroke::new(1.0_f32, t.sep)));
+    p.add(egui::Shape::line(pts, Stroke::new(1.0_f32, t.c(C::SpaceListBorder))));
 }
 
 impl App {

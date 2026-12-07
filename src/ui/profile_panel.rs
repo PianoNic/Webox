@@ -1,6 +1,6 @@
 //! The profile panel beside a 1:1 conversation (`conversation` variant `profile_panel: side`, WebCord): opened and closed
 //! with `panel.toggle` `profile` (the header's person button), kept open across conversations and restarts. It floats: a
-//! rounded card with a 1 pt border and a soft shadow, 8 pt from the window's edge, the header, the bottom and the messages.
+//! rounded card with a 1 pt ring (no drop shadow), 8 pt from the window's edge, the header, the bottom and the messages.
 //!
 //! From the top: a banner (the person's cover, else a colour from their picture), round "Call" and "…" buttons on it, the
 //! large picture overlapping the banner with its presence dot, the name, e-mail and status line, a card with the directory
@@ -74,11 +74,12 @@ impl App {
     pub(crate) fn profile_panel(&mut self, ui: &mut egui::Ui, t: &Th, space: &Space, person: Option<&Person>, r: Rect, now: f64) {
         let ctx = ui.ctx().clone();
         let bg = t.c(C::ProfilePanel);
-        // The card: rounded on all corners, a soft shadow and a 1 pt border, set off from the conversation behind it.
-        ui.painter().add(egui::Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_black_alpha(if t.light { 24 } else { 70 }) }.as_shape(r, RADIUS));
+        // The card: rounded on all corners and set off from the conversation behind it only by its fill and a 1 pt
+        // `profile_panel.border` ring (Discord's profile sidebar: `box-shadow: var(--shadow-border)`, no drop shadow).
         ui.painter().rect_filled(r, RADIUS, bg);
         let p = ui.painter_at(r);
-        let border = |p: &egui::Painter| { p.rect_stroke(r, RADIUS, Stroke::new(1.0_f32, t.sep), egui::StrokeKind::Inside); };
+        let ring = t.c(C::ProfilePanelBorder);
+        let border = |p: &egui::Painter| { p.rect_stroke(r, RADIUS, Stroke::new(1.0_f32, ring), egui::StrokeKind::Inside); };
         let _ = ui.interact(r, ui.id().with("profile-panel"), Sense::click()); // clicks on the panel stay in it
         let Some(person) = person else {
             p.text(pos2(r.center().x, r.top() + 40.0), egui::Align2::CENTER_CENTER, tr("No profile information available"), F::Body.font(), t.text2);

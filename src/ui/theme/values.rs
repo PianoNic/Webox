@@ -257,6 +257,9 @@ registry! {
     /// Night Chat's self panel under the space list and the empty "Active now" card, and the panel's border.
     NightPanel = "night.panel.background" => Def::Rgb(0x202024),
     NightPanelBorder = "night.panel.border" => Def::Rgb(0x252529),
+    /// The flat space list's 1 pt line along its top and left edges round its corner (Discord's `.sidebarList`:
+    /// `border-top` / `border-inline-start: 1px solid var(--app-frame-border)`).
+    SpaceListBorder = "space_list.border" => Def::Role(r_sep),
     /// The self panel's microphone and headphones buttons while muted / deafened: the slashed icon in red on a red tint.
     SelfPanelActive = "self_panel.button.active" => Def::Rgb(0xF23F43),
     SelfPanelActiveBg = "self_panel.button.background:active" => Def::Alpha(0xF23F43, 0.12),
@@ -287,6 +290,9 @@ registry! {
     /// The profile panel beside a 1:1 conversation (`conversation` variant `profile_panel: side`): its surface, the card with
     /// the details, the round buttons on the banner (white glyphs) and the full-width button at the bottom.
     ProfilePanel = "profile_panel.background" => Def::Role(r_card),
+    /// The profile panel's 1 pt ring (Discord's `--shadow-border` round the profile sidebar: white at 8 % in its dark themes,
+    /// black at 8 % in the light one), its only edge: no drop shadow.
+    ProfilePanelBorder = "profile_panel.border" => Def::Role(r_sep),
     ProfilePanelCard = "profile_panel.card.background" => Def::Role(r_conv),
     ProfilePanelBannerButton = "profile_panel.banner_button.background" => Def::Alpha(0x000000, 0.45),
     ProfilePanelBannerButtonHover = "profile_panel.banner_button.background:hovered" => Def::Alpha(0x000000, 0.65),
@@ -295,6 +301,8 @@ registry! {
     /// The member list beside a group space (`conversation` variant `member_list: side`): its surface (the channel list's),
     /// a member's row under the pointer, the names (brighter under the pointer) and the small tag of bots and external people.
     MemberList = "member_list.background" => Def::Role(r_card),
+    /// The 1 pt seam at the member list's left edge (Discord's `border-inline-start: 1px solid var(--border-subtle)`).
+    MemberListBorder = "member_list.border" => Def::Role(r_sep),
     MemberListRowHover = "member_list.row.background:hovered" => Def::Role(r_hover),
     MemberListName = "member_list.name.text" => Def::Role(r_text2_lit),
     MemberListNameHover = "member_list.name.text:hovered" => Def::Role(r_text1),
