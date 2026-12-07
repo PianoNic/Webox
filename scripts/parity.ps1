@@ -228,6 +228,8 @@ $Scenes['discord_scheme_light'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OP
 $Scenes['discord_scheme_gradient'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_DISCORD_SCHEMES = $SchemeFixture; WEBOX_SHOT_DISCORD_SCHEME = 'test_ember' }
 $Scenes['discord_scheme_gradient_light'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_DISCORD_SCHEMES = $SchemeFixture; WEBOX_SHOT_DISCORD_SCHEME = 'test_meadow' }
 $Scenes['discord_scheme_picker'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'appearance'; WEBOX_SHOT_DISCORD_SCHEMES = $SchemeFixture; WEBOX_SHOT_DISCORD_SCHEME = 'test_tide' }
+# Discord's app-icon picker with four made-up icons (ui/settings/themes_page.rs), the second chosen.
+$Scenes['discord_app_icon_picker'] = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SETTINGS = 'appearance'; WEBOX_SHOT_DISCORD_SCHEMES = $SchemeFixture; WEBOX_SHOT_DISCORD_APP_ICON = '1' }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample
 # meetings at fixed times of today, which turn "running" or "over" as the day goes on): rendered and compared only with

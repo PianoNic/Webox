@@ -16,6 +16,7 @@
 //! A theme with `"userAssets": true` reads `user:` fonts and icons from `<config>/themes-user/<id>/` ([`user_root`]). That
 //! folder belongs to the person, not to the package: updates, uninstalling and installing again leave it alone. Plugins get
 //! its path (`themes.user_assets_dir`) and ask for a reload after filling it (`themes.reload`, [`Themes::reload`]).
+pub mod discord_app_icons;
 pub mod discord_schemes;
 pub mod import_discord;
 pub mod package;
@@ -116,6 +117,8 @@ pub struct Themes {
     pub import_looked: bool,
     /// The Discord theme's colour schemes (`discord_schemes`), read from its imported files whenever it loads.
     pub discord_schemes: Arc<Vec<discord_schemes::Scheme>>,
+    /// The Discord theme's app icons (`discord_app_icons`), read with the schemes.
+    pub discord_app_icons: Arc<Vec<discord_app_icons::AppIcon>>,
     sample: bool,
 }
 
@@ -124,7 +127,7 @@ impl Themes {
         let root = plugin_root.with_file_name("themes");
         if !sample { store::clean(&root); }
         let mut t = Themes { installed: if sample { vec![] } else { store::read(&root) }, root, user_root: user_root(config), images_dir: config.join("theme-images"), dev: None,
-            entries: HashMap::new(), builtin: vec![], design: vec![], active: None, gen: 0, applied: 0, started: false, fonts_on: false, watch: None, fetching: HashSet::new(), sample, import: None, import_looked: false, discord_schemes: Arc::default() };
+            entries: HashMap::new(), builtin: vec![], design: vec![], active: None, gen: 0, applied: 0, started: false, fonts_on: false, watch: None, fetching: HashSet::new(), sample, import: None, import_looked: false, discord_schemes: Arc::default(), discord_app_icons: Arc::default() };
         // The built-in packages, with their user assets. A repository install of a theme that is built in now (the Discord theme
         // was one) gives way to it; the person's choice and imported files keep their id.
         for (id, _) in BUILTIN {
@@ -155,7 +158,10 @@ impl Themes {
             Ok(src) => package::load_with(&src, Some(&self.user_root)),
             Err(e) => (None, vec![Finding { error: true, file: package::MANIFEST.into(), path: String::new(), msg: e }]),
         };
-        if id == DISCORD { self.discord_schemes = Arc::new(discord_schemes::load(&self.user_root.join(DISCORD))); }
+        if id == DISCORD {
+            self.discord_schemes = Arc::new(discord_schemes::load(&self.user_root.join(DISCORD)));
+            self.discord_app_icons = Arc::new(discord_app_icons::load(&self.user_root.join(DISCORD)));
+        }
         let e = self.entries.entry(id.to_string()).or_default();
         if let Some(p) = pkg { e.pkg = Some(Arc::new(p)); }
         e.findings = findings;
