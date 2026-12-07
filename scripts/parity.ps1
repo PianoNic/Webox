@@ -181,6 +181,11 @@ $Scenes = [ordered]@{
     'discord_select_friends_1'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SELECT_FRIENDS = '1' }
     'discord_select_friends_3'    = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_SELECT_FRIENDS = '3' }
     'discord_create_server'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_CREATE_SERVER = '1' }
+    # Discord's member list beside a group space (conversation variant member_list: side), made-up members: moderators, online
+    # people with a status message, in a meeting and in a call, a bot and an external guest, people offline; WebCord with 12
+    # members (no search field), Discord with 24 (the search field shows).
+    'night_chat_member_list'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_MEMBER_LIST = '12' }
+    'discord_member_list'       = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's1'; WEBOX_SHOT_MEMBER_LIST = '24' }
 }
 
 # Scenes that follow the wall clock (call history times "now - n minutes", the moving camera test pattern, the sample

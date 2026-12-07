@@ -243,6 +243,8 @@ impl eframe::App for App {
             if self.frames == 1 && std::env::var("WEBOX_SHOT_PROFILE_PANEL").is_ok_and(|v| v == "1") { self.settings["profile_panel"] = json!(true); }
             // WEBOX_SHOT_VOICE=muted|deafened: the microphone muted, or deafened (not saved).
             if self.frames == 1 { if let Ok(v) = std::env::var("WEBOX_SHOT_VOICE") { if v == "deafened" { self.toggle_deafen() } else { self.toggle_mic_mute() } } }
+            // WEBOX_SHOT_MEMBER_LIST=<n> opens the member list beside a group space with n made-up members in s1 (not saved).
+            if self.frames == 1 { if let Some(n) = std::env::var("WEBOX_SHOT_MEMBER_LIST").ok().and_then(|v| v.parse().ok()) { self.member_list_shot(n); } }
             // WEBOX_SHOT_MENU=gear|status|filters|more|row opens that menu (row needs the first list row's dots; opens for s1).
             if self.frames == 40 {
                 if let Ok(m) = std::env::var("WEBOX_SHOT_MENU") {
