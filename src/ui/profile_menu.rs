@@ -52,6 +52,18 @@ pub(crate) fn open_status_dialog(ctx: &egui::Context, current: &str) {
     ctx.data_mut(|d| { d.insert_temp(egui::Id::new("status-dialog-text"), current.to_string()); d.insert_temp(egui::Id::new("status-clear-after"), CLEAR_DEFAULT); });
 }
 
+/// A theme widget's "menu.status" (the Discord-like self panel): opens the status menu at `at` (the widget's box), or closes it
+/// when it is already open, so a second click on the panel closes it like Discord's. The press of that click does not close
+/// it first: the menu's click-elsewhere check leaves out its anchor, which is this same box.
+pub(crate) fn status_menu_toggle(ctx: &egui::Context, at: Option<Rect>) {
+    if menu::menu_is_open(ctx, "status") {
+        for k in ["status", "status-avail", "status-dnd", "status-help"] { menu::menu_close(ctx, k); }
+        return;
+    }
+    ctx.data_mut(|d| match at { Some(r) => d.insert_temp(egui::Id::new(ANCHOR), r), None => d.remove::<Rect>(egui::Id::new(ANCHOR)) });
+    menu::menu_open(ctx, "status");
+}
+
 /// True while the emoji picker belongs to the status dialog.
 pub(crate) fn status_emoji_active(ctx: &egui::Context) -> bool { ctx.data(|d| d.get_temp::<bool>(egui::Id::new(STATUS_EMOJI))).unwrap_or(false) }
 
@@ -367,5 +379,26 @@ mod tests {
         assert!(menu::menu_is_open(&ctx, "status-dialog"));
         assert!(!menu::menu_is_open(&ctx, "status"));
         assert_eq!(ctx.data(|d| d.get_temp::<String>(egui::Id::new("status-dialog-text"))).as_deref(), Some("Mittagspause"));
+    }
+
+    /// The self panel's click opens the menu at the panel, a second click closes it (with its submenus), a third opens it again.
+    #[test]
+    fn self_panel_click_toggles_the_menu() {
+        let ctx = egui::Context::default();
+        let panel = Rect::from_min_size(pos2(72.0, 700.0), Vec2::new(240.0, 52.0));
+        status_menu_toggle(&ctx, Some(panel));
+        assert!(menu::menu_is_open(&ctx, "status"));
+        assert_eq!(ctx.data(|d| d.get_temp::<Rect>(egui::Id::new(ANCHOR))), Some(panel));
+        menu::menu_open(&ctx, "status-help"); // a submenu was open too
+        status_menu_toggle(&ctx, Some(panel));
+        assert!(!menu::menu_is_open(&ctx, "status"));
+        assert!(!menu::menu_is_open(&ctx, "status-help"));
+        status_menu_toggle(&ctx, Some(panel));
+        assert!(menu::menu_is_open(&ctx, "status"));
+        // Asked without a widget (the header avatar's place): the anchor is dropped.
+        status_menu_toggle(&ctx, None);
+        status_menu_toggle(&ctx, None);
+        assert!(menu::menu_is_open(&ctx, "status"));
+        assert_eq!(ctx.data(|d| d.get_temp::<Rect>(egui::Id::new(ANCHOR))), None);
     }
 }

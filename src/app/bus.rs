@@ -228,10 +228,10 @@ impl App {
                 crate::platform::system::save_settings(&self.cfg, &self.settings);
             }
             Act::MenuStatus => {
-                // The status menu opens at the widget that asked (Night Chat's self panel), else at the header's avatar.
+                // The status menu opens at the widget that asked (Night Chat's self panel), else at the header's avatar; asked
+                // again while open, it closes (profile_menu::status_menu_toggle).
                 let at = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("view-anchor")));
-                ctx.data_mut(|d| match at { Some(r) => d.insert_temp(egui::Id::new(crate::ui::profile_menu::ANCHOR), r), None => d.remove::<Rect>(egui::Id::new(crate::ui::profile_menu::ANCHOR)) });
-                crate::ui::menu::menu_open(ctx, "status")
+                crate::ui::profile_menu::status_menu_toggle(ctx, at)
             }
             Act::ConvTab(tab) => {
                 // A direct conversation's people tab is its profile; a tab clicked again shows the messages (like a side panel).
