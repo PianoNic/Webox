@@ -170,6 +170,7 @@ impl App {
     /// Places a call to `email`, with our camera on when `video` ("Video call").
     pub(crate) fn start_call_with(&mut self, email: &str, name: &str, now: f64, video: bool) {
         if self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none()) { self.toast(tr("A call is already in progress."), now); return; }
+        if !email.trim().is_empty() && !self.person_callable(&cloud::Person { email: email.trim().to_string(), ..Default::default() }) { self.toast(tr("Calling isn't available."), now); return; }
         if let Err(e) = cloud::locus::call_allowed(email, std::env::var(cloud::locus::GUARD_ENV).ok().as_deref()) { self.toast(e, now); return; }
         if self.client.is_none() { self.toast(tr("Not connected"), now); return; }
         let choice = self.call_choice(); // joined muted / deafened when so

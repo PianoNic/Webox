@@ -45,9 +45,10 @@ pub(crate) const ROW_FIELDS: [&str; 13] = ["id", "title", "sub", "sub_color", "s
 pub(crate) const LIST_FIELDS: [&str; 2] = ["team", "page"];
 /// The values `conversation` hands the view in its `header` slot, as `chat.<field>`: the selected space's `id`, `title`,
 /// `direct`, `sub` (a 1:1 partner's presence line, else the team's name) and `sub_color`, `favorite`, `closed`, `meeting`
-/// (a meeting runs in it), `in_call` (I am in a call), `tab` (the shown tab: messages, people, content, meetings, apps) and
-/// `members` (how many people are in it).
-pub(crate) const CHAT_FIELDS: [&str; 11] = ["id", "title", "direct", "sub", "sub_color", "favorite", "closed", "meeting", "in_call", "tab", "members"];
+/// (a meeting runs in it), `in_call` (I am in a call), `tab` (the shown tab: messages, people, content, meetings, apps),
+/// `members` (how many people are in it) and `can_call` (calls / a meeting can be started or joined there; hide the call
+/// buttons when false).
+pub(crate) const CHAT_FIELDS: [&str; 12] = ["id", "title", "direct", "sub", "sub_color", "favorite", "closed", "meeting", "in_call", "tab", "members", "can_call"];
 /// The values `conversation` hands the view in its `composer_tools` slot, as `composer.<field>`: whether the GIF and emoji
 /// pickers are open and whether there is text to send.
 pub(crate) const COMPOSER_FIELDS: [&str; 3] = ["gif_open", "emoji_open", "has_text"];

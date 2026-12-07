@@ -1450,7 +1450,8 @@ composer's height pushing the list, reply and edit banners, the jump button abov
   `space.favorite`, `call.start`, `call.hang_up`, `call.popout`.
 - Slots: `header` (a view that draws the header, as high as its root; it gets the open space as `chat`: `chat.id`,
   `chat.title`, `chat.direct`, `chat.sub` and `chat.sub_color` (a 1:1 partner's presence line, else the team's name),
-  `chat.favorite`, `chat.closed`, `chat.meeting`, `chat.in_call`, `chat.tab` and `chat.members`), `composer_tools` (a view
+  `chat.favorite`, `chat.closed`, `chat.meeting`, `chat.in_call`, `chat.tab`, `chat.members` and `chat.can_call`, false where
+  Webex allows no call or meeting: hide the call buttons then), `composer_tools` (a view
   at the boxed composer's right, as wide as it wants; it gets `composer.gif_open`, `composer.emoji_open` and
   `composer.has_text`).
 - Variants: `header`: `banner` (the cover banner), `bar` (48 pt, no cover, the tabs in a row below), `pills` (a 49 pt bar

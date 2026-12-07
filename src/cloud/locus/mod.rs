@@ -665,6 +665,7 @@ pub fn remote_roap(r: &Value) -> Option<(String, u32, Option<String>)> {
 #[cfg(test)]
 mod tests;
 
+pub mod can_call;
 pub mod controls;
 mod session;
 pub mod share;

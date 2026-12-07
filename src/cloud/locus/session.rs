@@ -188,7 +188,16 @@ impl Session {
         let body = join_body(self.device_body(), &corr, &offer, self.calls.muted, Some(&addr));
         let url = self.url("locus", "/loci/call?alternateRedirect=true");
         dbg_conn("call: POST /loci/call (with ROAP offer)");
-        let r = match self.http("POST", &url, Some(body)) { Ok(r) => r, Err(e) => { media.close(); self.release_audio(); return Err(crate::trq!("Call failed: {{0}}", scrub(&e))); } };
+        let r = match self.http("POST", &url, Some(body)) {
+            Ok(r) => r,
+            Err(e) if super::can_call::is_refusal(&e) => {
+                media.close(); self.release_audio();
+                dbg_conn("call: dial refused (403): calling hidden for this person for the session");
+                super::can_call::refuse(&addr);
+                return Err(crate::trq!("Calling isn't available in this space.").into_owned());
+            }
+            Err(e) => { media.close(); self.release_audio(); return Err(crate::trq!("Call failed: {{0}}", scrub(&e))); }
+        };
         self.adopt(&r, media, corr, true, None)
     }
 
@@ -242,7 +251,17 @@ impl Session {
             }
             None => create(self),
         };
-        let r = match r { Ok(r) => r, Err(e) => { media.close(); self.release_audio(); return Err(crate::trq!("Joining the meeting failed: {{0}}", scrub(&e))); } };
+        let r = match r {
+            Ok(r) => r,
+            // Webex does not allow a meeting here (the self space answers 403 to both): say so and hide the button.
+            Err(e) if super::can_call::is_refusal(&e) => {
+                media.close(); self.release_audio();
+                dbg_conn("call: space meeting refused (403): calling hidden in this space for the session");
+                super::can_call::refuse(id);
+                return Err(crate::trq!("Calling isn't available in this space.").into_owned());
+            }
+            Err(e) => { media.close(); self.release_audio(); return Err(crate::trq!("Joining the meeting failed: {{0}}", scrub(&e))); }
+        };
         self.adopt(&r, media, corr, true, Some((id.to_string(), sp.title)))
     }
 

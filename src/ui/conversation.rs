@@ -158,9 +158,12 @@ impl App {
             let peer = person.as_ref().filter(|p| !p.email.is_empty()).map(|p| (p.email.clone(), p.name.clone()))
                 .or_else(|| space.participants.iter().find(|p| !p.email.is_empty() && !p.email.eq_ignore_ascii_case(&self.me.email)).map(|p| (p.email.clone(), p.name.clone())));
             let mut call_peer = None; // Some(with video)
-            if put(self, ui, 0).on_hover_text(tr("Video call")).clicked() { call_peer = Some(true); }
-            if put(self, ui, 1).on_hover_text(tr("Audio call")).clicked() { call_peer = Some(false); }
-            if put(self, ui, 2).on_hover_text(tr("Screen share")).clicked() { call_peer = Some(false); }
+            // Where calling is impossible (`calls_offered`) the three call buttons are left out, not disabled.
+            if self.calls_offered(space) {
+                if put(self, ui, 0).on_hover_text(tr("Video call")).clicked() { call_peer = Some(true); }
+                if put(self, ui, 1).on_hover_text(tr("Audio call")).clicked() { call_peer = Some(false); }
+                if put(self, ui, 2).on_hover_text(tr("Screen share")).clicked() { call_peer = Some(false); }
+            }
             if let Some(video) = call_peer { match &peer { Some((e, n)) => self.act(Act::CallStart { email: e.clone(), name: n.clone(), video }, ui.ctx()), None => self.toast(crate::cloud::locus::call_allowed("", None).err().unwrap_or_default(), now) } }
             if put(self, ui, 3).on_hover_text(tr("Schedule a meeting. Share the link and meet later")).clicked() {
                 let inv: Vec<String> = peer.iter().map(|(e, _)| e.clone()).collect();
@@ -169,27 +172,30 @@ impl App {
             if put(self, ui, 4).on_hover_text(tr("AI summary")).clicked() { self.toast(tr("The AI summary is not available in this version"), now) }        } else {
             // "Meet" starts the space's meeting; while one runs it is the green "Join" ("Meeting in progress"). Both join the
             // space's meeting through its locus (cloud/locus/session.rs `join_space`); audio only.
+            // Where no meeting can be started or joined (`calls_offered`) the pill is left out and the calendar moves right.
             let (label, tip) = meet_pill(space.meeting);
             let galley = ui.painter().layout_no_wrap(label.to_string(), F::BodyLarge.font(), Color32::WHITE);
-            let w = (galley.size().x + 26.0).max(65.0);
+            let w = if self.calls_offered(space) { (galley.size().x + 26.0).max(65.0) } else { 0.0 };
             let pill = Rect::from_center_size(pos2(banner.right() - 26.0 - w / 2.0, cy), Vec2::new(w, 28.0));
-            let in_call = self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none());
-            let presp = ui.interact(pill, ui.id().with("meet-pill"), if in_call { Sense::hover() } else { Sense::click() });
-            let down = presp.is_pointer_button_down_on();
-            let fill = match (in_call, space.meeting) {
-                (true, _) => t.at(tok!("button-primary-background:disabled")),
-                // the call buttons' emerald (-60 / -70 hover / -80 pressed) for "join the running meeting"
-                (false, true) => if down { t.c(C::CallButtonDown) } else if presp.hovered() { t.c(C::CallButtonHover) } else { t.c(C::CallButton) },
-                // the enabled primary button (button-primary-background, as in ui/invite.rs)
-                (false, false) => if down { t.at(tok!("button-primary-background:pressed")) } else if presp.hovered() { t.at(tok!("button-primary-background:hovered")) } else { t.white_btn },
-            };
-            ui.painter().rect_filled(pill, 14.0, fill);
-            let text = if in_call { t.at(tok!("button-primary-text:disabled")) } else if space.meeting { Color32::WHITE } else { t.white_btn_text };
-            ui.painter().text(pill.center(), egui::Align2::CENTER_CENTER, label, F::BodyLarge.font(), text);
-            if presp.hovered() && !in_call { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-            if presp.on_hover_text(if in_call { tr("A call is already in progress.") } else { tip }).clicked() { self.join_space_meeting(space, now); }
+            if w > 0.0 {
+                let in_call = self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none());
+                let presp = ui.interact(pill, ui.id().with("meet-pill"), if in_call { Sense::hover() } else { Sense::click() });
+                let down = presp.is_pointer_button_down_on();
+                let fill = match (in_call, space.meeting) {
+                    (true, _) => t.at(tok!("button-primary-background:disabled")),
+                    // the call buttons' emerald (-60 / -70 hover / -80 pressed) for "join the running meeting"
+                    (false, true) => if down { t.c(C::CallButtonDown) } else if presp.hovered() { t.c(C::CallButtonHover) } else { t.c(C::CallButton) },
+                    // the enabled primary button (button-primary-background, as in ui/invite.rs)
+                    (false, false) => if down { t.at(tok!("button-primary-background:pressed")) } else if presp.hovered() { t.at(tok!("button-primary-background:hovered")) } else { t.white_btn },
+                };
+                ui.painter().rect_filled(pill, 14.0, fill);
+                let text = if in_call { t.at(tok!("button-primary-text:disabled")) } else if space.meeting { Color32::WHITE } else { t.white_btn_text };
+                ui.painter().text(pill.center(), egui::Align2::CENTER_CENTER, label, F::BodyLarge.font(), text);
+                if presp.hovered() && !in_call { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+                if presp.on_hover_text(if in_call { tr("A call is already in progress.") } else { tip }).clicked() { self.join_space_meeting(space, now); }
+            }
             // A 28 pt round S button, 6 pt before the pill.
-            let cal = Rect::from_center_size(pos2(pill.left() - 6.0 - 14.0, cy), Vec2::splat(28.0));
+            let cal = Rect::from_center_size(pos2(pill.left() - if w > 0.0 { 6.0 } else { 0.0 } - 14.0, cy), Vec2::splat(28.0));
             let cresp = ui.interact(cal, ui.id().with("cal-btn"), Sense::click());
             if cresp.hovered() { ui.painter().circle_filled(cal.center(), 14.0, t.hover); }
             ui.painter().circle_stroke(cal.center(), 13.5, Stroke::new(1.0_f32, t.at(tok!("button-secondary-border:disabled"))));
@@ -336,7 +342,9 @@ impl App {
         if button(self, ui, &mut x, "calendar-add-regular", "schedule", !closed, false, None).on_hover_text(tr("Schedule a meeting. Share the link and meet later")).clicked() {
             self.open_scheduler(&space.title, &invite);
         }
-        if space.direct {
+        if !self.calls_offered(space) {
+            // No calling here: no call or meeting buttons at all.
+        } else if space.direct {
             // Share, audio and video call: all three place the 1:1 call through the guarded call path; video with our camera on.
             let peer = person.filter(|p| !p.email.is_empty()).map(|p| (p.email.clone(), p.name.clone()))
                 .or_else(|| space.participants.iter().find(|p| !p.email.is_empty() && !p.email.eq_ignore_ascii_case(&self.me.email)).map(|p| (p.email.clone(), p.name.clone())));
@@ -404,7 +412,7 @@ impl App {
         let given = crate::ui::view::Given { key: "chat-header", avatar: None, vals: vec![
             V::Str(Cow::Borrowed(&space.id)), V::Str(Cow::Borrowed(&space.title)), V::Bool(space.direct), V::Str(Cow::Owned(sub)), V::Color(sub_col),
             V::Bool(space.favorite), V::Bool(space.closed), V::Bool(space.meeting), V::Bool(in_call),
-            V::Str(Cow::Borrowed(crate::app::bus::conv_tab_id(self.conv_tab))), V::Num(space.participants.len() as f64)] };
+            V::Str(Cow::Borrowed(crate::app::bus::conv_tab_id(self.conv_tab))), V::Num(space.participants.len() as f64), V::Bool(self.calls_offered(space))] };
         self.draw_view(ui, t, view, bar, Some(&given));
         let at = |k: &str| ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::new(k))).unwrap_or(Rect::from_min_size(pos2(bar.right() - 40.0, bar.top() + 8.0), Vec2::splat(32.0)));
         let gear_items = self.gear_entries(space);
@@ -421,6 +429,7 @@ impl App {
     /// "Meet" / "Join": joins (or starts) the group space's meeting; the call window shows it under the space's name.
     pub(crate) fn join_space_meeting(&mut self, space: &Space, now: f64) {
         if space.direct { return; }
+        if !self.calls_offered(space) { self.toast(tr("Calling isn't available in this space."), now); return; }
         if self.call.cur.as_ref().is_some_and(|c| c.ended_at.is_none()) { self.toast(tr("A call is already in progress."), now); return; }
         if self.client.is_none() { self.toast(tr("Not connected"), now); return; }
         let choice = self.call_choice(); // joined muted / deafened when so
@@ -429,6 +438,19 @@ impl App {
         c.req(Req::Call(crate::cloud::locus::CallReq::JoinSpace(space.id.clone(), choice)));
         self.call.space = Some(space.id.clone());
         self.call.cur = Some(super::call::Shown { state: crate::cloud::locus::CallState::Connecting, name: space.title.clone(), email: String::new(), since: now, confirmed: false, ended_at: None });
+    }
+
+    /// Whether calls / meetings are offered in `space` (`cloud::locus::can_call`, the reason logged once). Every call
+    /// and meeting button asks this; where it is false they are hidden.
+    pub(crate) fn calls_offered(&self, space: &Space) -> bool {
+        use crate::cloud::locus::can_call;
+        can_call::can_call_logged(space, &self.me, can_call::Entitlements::current())
+    }
+
+    /// Whether a person's card offers calling them: never myself, not without the entitlement or after a refusal.
+    pub(crate) fn person_callable(&self, p: &Person) -> bool {
+        use crate::cloud::locus::can_call;
+        can_call::can_call_person(p, &self.me, can_call::Entitlements::current())
     }
 
     /// A group space's own custom cover (the data side's `space_cover`); None = flat header. Never the user's own cover.

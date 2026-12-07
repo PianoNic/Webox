@@ -102,10 +102,10 @@
             "grow": true },
           { "spacer": {}, "w": 8 },
           { "row": [
-              { "stack": [{ "icon": "handset-regular", "size": 20, "color": "{chat.meeting ? 'green' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32,
+              { "stack": [{ "icon": "handset-regular", "size": 20, "color": "{chat.meeting ? 'green' : 'text2'}", "hover_color": "text1" }], "w": 32, "h": 32, "when": "chat.can_call",
                 "action": "call.start_in", "args": { "space": "{chat.id}", "video": false }, "enabled": "not chat.closed and not chat.in_call",
                 "tooltip": "{chat.direct ? t('Audio call') : chat.meeting ? t('Meeting in progress') : t('Start a meeting in the space')}" },
-              { "stack": [{ "icon": "video-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32, "when": "chat.direct",
+              { "stack": [{ "icon": "video-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32, "when": "chat.direct and chat.can_call",
                 "action": "call.start_in", "args": { "space": "{chat.id}", "video": true }, "enabled": "not chat.closed and not chat.in_call",
                 "tooltip": "{t('Video call')}" },
               { "stack": [{ "icon": "pin-list-regular", "size": 20, "color": "text2", "hover_color": "text1" }], "w": 32, "h": 32,
