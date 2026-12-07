@@ -62,6 +62,7 @@ pub const ICONS: &[Icon] = &[
     Icon { file: "icons/chat.svg", export: "ChatIcon", sig: "f5bb8c59ee13c465" },
     Icon { file: "icons/checkmark-large.svg", export: "CheckmarkLargeIcon", sig: "6b654a326e2d8ef4" },
     Icon { file: "icons/chevron-small-down.svg", export: "ChevronSmallDownIcon", sig: "d2abbd0c6274191e" },
+    Icon { file: "icons/chevron-small-left.svg", export: "ChevronSmallLeftIcon", sig: "81aab629a01b19c7" },
     Icon { file: "icons/chevron-small-right.svg", export: "ChevronSmallRightIcon", sig: "4fbe9d46026e6031" },
     Icon { file: "icons/chevron-small-up.svg", export: "ChevronSmallUpIcon", sig: "e153f02d63c111de" },
     Icon { file: "icons/circle-check.svg", export: "CircleCheckIcon", sig: "1b56edfed673315e" },

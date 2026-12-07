@@ -410,3 +410,19 @@ fn app_icons_are_imported_with_the_rest() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+
+/// Left and right arrows come in matching pairs (the title bar's back and forward buttons, ...): wherever the theme maps both
+/// directions of an icon, they are the same Discord icon family, mirrored (`chevron-small-left` / `chevron-small-right`).
+#[test]
+fn left_and_right_arrows_are_matching_pairs() {
+    let m: serde_json::Value = serde_json::from_str(include_str!("../../../../themes/discord/webox-ui.json")).unwrap();
+    let icons = m["icons"].as_object().unwrap();
+    let mut pairs = 0;
+    for (left, file) in icons.iter().filter(|(k, _)| k.contains("left")) {
+        let Some(right_file) = icons.get(&left.replace("left", "right")) else { continue };
+        assert_eq!(file.as_str().unwrap().replace("left", "right"), right_file.as_str().unwrap(), "{left} and its right-hand twin");
+        pairs += 1;
+    }
+    assert!(pairs >= 3, "back / forward and the other arrow pairs are mapped ({pairs})");
+    assert!(icons.contains_key("arrow-left-regular") && icons.contains_key("arrow-right-regular"), "the title bar's back and forward");
+}
