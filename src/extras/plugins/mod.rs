@@ -15,6 +15,7 @@ pub mod ui_views;
 pub mod chats;
 pub mod video;
 pub mod tasks;
+mod reload;
 use settings::push_settings;
 use collabhost_plugin_api::{cs, unpack_contract, Accents, Decor, HostApi, Palette, PluginVTable, ThemeInfo, ABI_VERSION, CONTRACT_SYMBOL, ENTRY_SYMBOL};
 use serde_json::{Map, Value};
@@ -230,6 +231,10 @@ pub struct Plugins {
     /// Bumped whenever a plugin is loaded, unloaded, switched or its settings change: what the plugins answer for the theme
     /// (palette, accents, decorations) is resolved again only then (`App::apply_theme`).
     pub(crate) generation: u64,
+    /// The libraries' SHA-256, remembered by size and time (`store::Hashes`).
+    hashes: store::Hashes,
+    /// A "Reload" running on its worker (plugins/reload.rs).
+    reload: Option<reload::Running>,
 }
 
 fn s(p: *const c_char) -> String { if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() } }
@@ -569,7 +574,8 @@ fn is_shipped(dir: &Path, exe_dir: &Path) -> bool {
 impl Plugins {
     pub fn new(config: &Path) -> Self { Self::with_root(config, store::install_root(config)) }
 
-    pub fn with_root(config: &Path, install_root: PathBuf) -> Self {
+    /// Everything but the plugins.
+    fn bare(config: &Path, install_root: PathBuf) -> Self {
         let mut dirs = vec![config.join("plugins")];
         if let Some(exe_dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
             dirs.push(exe_dir.join("plugins"));
@@ -580,12 +586,26 @@ impl Plugins {
         if let Some(extra) = std::env::var_os("COLLABHOST_PLUGIN_PATH") { dirs.extend(std::env::split_paths(&extra)); }
         let _ = std::fs::create_dir_all(&dirs[0]);
         let data_file = config.join("plugin-data.json");
-        let mut p = Plugins { dirs, list: vec![], out: Default::default(), install_root, data: Arc::new(Mutex::new(read_json(&data_file))),
+        Plugins { dirs, list: vec![], out: Default::default(), install_root, data: Arc::new(Mutex::new(read_json(&data_file))),
             state_file: config.join("plugins.json"), data_file, settings_store: ps::Store::new(config), recent: Default::default(), seen: Default::default(),
             kept: Default::default(), fired: Default::default(), view: Default::default(), fed: false, confirms: Default::default(),
-            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), chats: Default::default(), videos: Default::default(), tasks: Default::default(), shown: HashSet::new(), drawn: HashSet::new(), generation: 0 };
-        store::clean(&p.install_root);
-        p.rescan();
+            ui_thread: std::thread::current().id(), dialog: None, acts: vec![], i18n_gen: 0, hub: Default::default(), views: Default::default(), chats: Default::default(), videos: Default::default(), tasks: Default::default(), shown: HashSet::new(), drawn: HashSet::new(), generation: 0,
+            hashes: Default::default(), reload: None }
+    }
+
+    pub fn with_root(config: &Path, install_root: PathBuf) -> Self {
+        let mut p = Self::bare(config, install_root);
+        p.begin(false, true);
+        p.settle();
+        p
+    }
+
+    /// Like [`Plugins::new`], but the libraries are found, hashed and opened on a worker (plugins/reload.rs), so the window's
+    /// first frame does not wait for them: the built-in plugins are listed at once, the others arrive with
+    /// [`Plugins::poll_reload`].
+    pub fn new_deferred(config: &Path) -> Self {
+        let mut p = Self::bare(config, store::install_root(config));
+        p.begin(false, true);
         p
     }
 
@@ -595,72 +615,40 @@ impl Plugins {
             error: None, source, builtin: false, key: key.to_string(), settings: Default::default(), labels: Default::default(), loaded: None }
     }
 
+    /// Finds the plugins again and waits for it: the loaded ones are stopped and unloaded, the libraries listed, hashed and opened
+    /// (on the reload worker, plugins/reload.rs), the switched-on ones started. "Reload" and the start use
+    /// [`Plugins::start_reload`] instead, which does not wait.
+    #[cfg(test)]
     pub fn rescan(&mut self) {
-        self.generation += 1;
-        for e in &mut self.list { self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(e); lock(&self.chats).forget(&e.key) }
-        self.list.clear();
-        let state = read_json(&self.state_file);
-        let ext = std::env::consts::DLL_EXTENSION;
-        let mut seen = std::collections::HashSet::new();
-        let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-        let protect = crate::system::side_loading_protection();
-        let mut versions = vec![];
-        for b in crate::extras::builtin_plugins() {
+        self.begin(false, false);
+        self.settle();
+    }
+
+    /// The built-in plugins' entries, switched as plugins.json says.
+    fn builtin_entries(&self, state: &Map<String, Value>) -> Vec<Entry> {
+        crate::extras::builtin_plugins().into_iter().map(|b| {
             let mut e = Entry { file: PathBuf::new(), name: b.name.into(), author: "Webox".into(), version: b.version.into(), description: b.description.into(),
                 commands: vec![], enabled: state.get(b.key).and_then(Value::as_bool).unwrap_or(false), error: None, source: None, builtin: true,
                 key: b.key.into(), settings: Default::default(), labels: i18n::Labels::builtin(b.name, b.description, b.settings), loaded: None };
             // Built-in plugins declare their settings in the same JSON format as native ones.
             e.settings.load(&self.settings_store, b.key, b.settings.map(|f| f()).as_deref());
             i18n::refresh(&mut e, false);
-            self.list.push(e);
-        }
-        // Repository installs first: their file name wins over a loose copy of the same plugin.
-        for inst in store::read(&self.install_root) {
-            let mut e = Self::entry(store::path_of(&self.install_root, &inst), &inst.pkg, &state, Some(inst.clone()));
-            seen.insert(stem_of(&e.file));
-            // Loading runs the library's code: a switched-off plugin is listed from its install record and loaded when switched on.
-            if protect { e.error = Some(policy_block_reason()); e.enabled = false; }
-            else if let Err(x) = store::verify(&self.install_root, &inst) { e.error = Some(x); e.enabled = false; }
-            else if e.enabled { self.load(&mut e, &inst.pkg) }
-            versions.push(format!("{} version: {}", e.file.display(), inst.version));
-            self.list.push(e);
-        }
-        for dir in self.dirs.clone().iter() {
-            let shipped = exe_dir.as_ref().is_some_and(|x| is_shipped(dir, x));
-            let Ok(rd) = std::fs::read_dir(dir) else { continue };
-            let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path())
-                .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == ext)).collect();
-            files.sort();
-            for f in files {
-                let stem = stem_of(&f);
-                if !seen.insert(stem.clone()) { continue; }
-                let mut e = Self::entry(f, &stem, &state, None);
-                if protect && !shipped {
-                    // With the side-loading policy on, nothing side-loaded runs.
-                    e.error = Some(policy_block_reason());
-                    e.enabled = false;
-                } else if e.enabled {
-                    // Switched off: listed by its file name only, loaded when switched on (loading runs its code).
-                    self.load(&mut e, &stem);
-                }
-                versions.push(format!("{} version: {}", e.file.display(), if e.version.is_empty() { "unknown" } else { &e.version }));
-                self.list.push(e);
-            }
-        }
-        // "<file> version: <version>" for every library.
-        if let Some(cfg) = self.state_file.parent() { crate::system::host_log_append(cfg, &versions); }
+            e
+        }).collect()
     }
 
     fn load(&self, e: &mut Entry, key: &str) {
+        match open(&e.file) {
+            Ok((lib, minor)) => self.start_lib(e, key, lib, minor),
+            Err(x) => { e.error = Some(x); e.enabled = false; }
+        }
+    }
+
+    /// Makes the instance of an opened library (`open`) and starts it when it is switched on. UI thread: `start` runs here.
+    fn start_lib(&self, e: &mut Entry, key: &str, lib: libloading::Library, minor: u16) {
         let res = (|| -> Result<Loaded, String> {
-            // Loading a library runs its code: only files the person put in a plugin folder, or verified repository installs, get here.
-            let lib = unsafe { libloading::Library::new(&e.file) }.map_err(|x| x.to_string())?;
             let entry: libloading::Symbol<extern "C" fn() -> *const PluginVTable> =
                 unsafe { lib.get(ENTRY_SYMBOL) }.map_err(|_| crate::trq!("not a Webox plugin (collabhost_plugin missing)").into_owned())?;
-            // Plugins from before the contract symbol were built for 1.0.
-            let contract = unsafe { lib.get::<extern "C" fn() -> u32>(CONTRACT_SYMBOL) }.map(|f| f()).unwrap_or(1 << 16);
-            let (major, minor) = unpack_contract(contract);
-            check_contract(major, minor)?;
             let vt = entry();
             self.attach(e, key, vt, minor, lib)
         })();
@@ -702,6 +690,7 @@ impl Plugins {
     }
 
     pub fn set_enabled(&mut self, i: usize, on: bool) {
+        self.settle();
         self.generation += 1;
         // Not loaded yet (switched off at start): load it now, which starts it. A blocked or broken one (error set) stays off;
         // a repository install is hashed again first.
@@ -710,7 +699,7 @@ impl Plugins {
             let mut e = self.list.remove(i);
             e.enabled = true;
             let key = e.key.clone();
-            match e.source.as_ref().map(|s| store::verify(&self.install_root, s)) {
+            match e.source.as_ref().map(|s| store::verify_with(&self.install_root, s, &self.hashes)) {
                 Some(Err(x)) => { e.error = Some(x); e.enabled = false; }
                 _ => self.load(&mut e, &key),
             }
@@ -754,6 +743,7 @@ impl Plugins {
     /// Moves a verified download (`staged`, inside a `store::stage_dir`) into place and loads it, replacing an installed version
     /// of the same package. If the new version does not load, the old one is put back and loaded again.
     pub fn install(&mut self, inst: store::Installed, staged: &Path) -> Result<(), String> {
+        self.settle();
         self.generation += 1;
         let discard = || { if let Some(d) = staged.parent() { let _ = std::fs::remove_dir_all(d); } };
         if crate::system::side_loading_protection() { discard(); return Err(policy_block_reason()); }
@@ -791,6 +781,7 @@ impl Plugins {
 
     /// Unloads a repository plugin and deletes its files.
     pub fn uninstall(&mut self, pkg: &str) -> Result<(), String> {
+        self.settle();
         self.generation += 1;
         let i = self.list.iter().position(|e| e.source.as_ref().is_some_and(|s| s.pkg == pkg)).ok_or_else(|| crate::trq!("not installed").into_owned())?;
         let mut e = self.list.remove(i);
@@ -1038,6 +1029,19 @@ impl Plugins {
 
 }
 
+/// Opens a plugin library and checks its contract, without making an instance: any thread (the reload worker opens them, so
+/// the UI thread does not wait for the system's loader and its scanners). Loading runs the library's own initialisers: only
+/// files the person put in a plugin folder, or verified repository installs, get here.
+fn open(file: &Path) -> Result<(libloading::Library, u16), String> {
+    let lib = unsafe { libloading::Library::new(file) }.map_err(|x| x.to_string())?;
+    unsafe { lib.get::<extern "C" fn() -> *const PluginVTable>(ENTRY_SYMBOL) }.map_err(|_| crate::trq!("not a Webox plugin (collabhost_plugin missing)").into_owned())?;
+    // Plugins from before the contract symbol were built for 1.0.
+    let contract = unsafe { lib.get::<extern "C" fn() -> u32>(CONTRACT_SYMBOL) }.map(|f| f()).unwrap_or(1 << 16);
+    let (major, minor) = unpack_contract(contract);
+    check_contract(major, minor)?;
+    Ok((lib, minor))
+}
+
 fn stem_of(f: &Path) -> String { f.file_stem().unwrap_or_default().to_string_lossy().trim_start_matches("lib").to_string() }
 
 fn unload(e: &mut Entry) {
@@ -1049,7 +1053,7 @@ fn unload(e: &mut Entry) {
     }
 }
 
-impl Drop for Plugins { fn drop(&mut self) { for e in &mut self.list { self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(e) } } }
+impl Drop for Plugins { fn drop(&mut self) { self.settle(); for e in &mut self.list { self.hub.forget(&e.key); lock(&self.views).forget(&e.key); unload(e) } } }
 
 #[cfg(test)]
 mod e2e;

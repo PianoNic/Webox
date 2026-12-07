@@ -10,7 +10,9 @@ impl App {
         let mut settings = system::load_settings(&cfg);
         crate::ui::customize::migrate_legacy(&mut settings); // the old App-Seitenleiste checkboxes
         let (me, spaces, teams, people, meetings) = cloud::sample();
-        let mut plugins = extras::plugins::Plugins::new(&cfg);
+        // The plugins are found, hashed and opened on a worker (extras/plugins/reload.rs): the first frame does not wait for them.
+        // Screenshot runs wait, so every picture has its plugins.
+        let mut plugins = if a.screenshot.is_some() { extras::plugins::Plugins::new(&cfg) } else { extras::plugins::Plugins::new_deferred(&cfg) };
         if a.sample { plugins.use_memory_secrets(); } // demo runs never touch the OS keyring
         let repos = extras::plugin_repo::Repos::new(&cfg, plugins.install_root.clone(), a.sample);
         let themes = extras::themes::Themes::new(&cfg, &plugins.install_root, a.sample);
@@ -212,6 +214,11 @@ impl App {
                 Resp::List(p) => self.on_list_patch(p), // app/live_list.rs
                 Resp::Typing { space, person, on } => crate::ui::typing::on_typing(space, person, on),
             }
+        }
+        // A finished "Reload" (or the start's scan): its plugins are put in place and started here, on the UI thread.
+        if let Some(announce) = self.plugins.poll_reload() {
+            self.applied = None; // what the plugins answer for the theme, resolved again
+            if announce { self.toast(tr("Plugins reloaded"), now); }
         }
         self.plugins.sync_language(); // plugins' translations after a language change (extras/plugins/i18n.rs)
         let out = std::mem::take(&mut *self.plugins.out.lock().unwrap());

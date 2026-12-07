@@ -62,10 +62,37 @@ pub fn sha256_file(p: &Path) -> Result<String, String> {
 }
 
 /// The file of an installed plugin, after checking it still has the pinned hash (a changed file is never loaded).
-pub fn verify(root: &Path, i: &Installed) -> Result<PathBuf, String> {
+pub fn verify(root: &Path, i: &Installed) -> Result<PathBuf, String> { verify_with(root, i, &Hashes::default()) }
+
+/// SHA-256 of files, remembered by (path, size, modified time) for the life of the process: "Reload" and switching a plugin on do
+/// not hash an unchanged library again (the bigger plugins are about 20 MB). A file that changed in size or time is hashed again;
+/// installing always hashes the download itself (`sha256_file`).
+#[derive(Clone, Default)]
+pub struct Hashes(std::sync::Arc<std::sync::Mutex<HashTable>>);
+/// Path -> (size, modified time, SHA-256).
+type HashTable = std::collections::HashMap<PathBuf, (u64, std::time::SystemTime, String)>;
+
+impl Hashes {
+    pub fn sha256(&self, p: &Path) -> Result<String, String> {
+        let m = std::fs::metadata(p).map_err(|e| e.to_string())?;
+        let stamp = m.modified().ok().map(|t| (m.len(), t));
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let (Some((len, t)), Some((l, mt, h))) = (stamp, map.get(p)) { if len == *l && t == *mt { return Ok(h.clone()); } }
+        drop(map); // not held while hashing
+        let h = sha256_file(p)?;
+        map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match stamp { Some((len, t)) => { map.insert(p.to_path_buf(), (len, t, h.clone())); } None => { map.remove(p); } }
+        Ok(h)
+    }
+    #[cfg(test)]
+    pub fn count(&self) -> usize { self.0.lock().unwrap().len() }
+}
+
+/// [`verify`] with remembered hashes.
+pub fn verify_with(root: &Path, i: &Installed, hashes: &Hashes) -> Result<PathBuf, String> {
     if !ok(i) { return Err(crate::trq!("invalid entry in installed.json").into_owned()); }
     let p = path_of(root, i);
-    match sha256_file(&p) {
+    match hashes.sha256(&p) {
         Ok(h) if h.eq_ignore_ascii_case(&i.sha256) => Ok(p),
         Ok(_) => Err(crate::trq!("The file was changed after installation (SHA-256 does not match); not loaded").into_owned()),
         Err(e) => Err(crate::trq!("File missing: {{0}}", e)),
