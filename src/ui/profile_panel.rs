@@ -1,6 +1,6 @@
 //! The profile panel beside a 1:1 conversation (`conversation` variant `profile_panel: side`, WebCord): opened and closed
 //! with `panel.toggle` `profile` (the header's person button), kept open across conversations and restarts. It floats: a
-//! rounded card with a 1 pt ring (no drop shadow), 8 pt from the window's edge, the header, the bottom and the messages.
+//! rounded card with a 1 pt ring just outside it (no drop shadow), 8 pt from the window's edge, the header, the bottom and the messages.
 //!
 //! From the top: a banner (the person's cover, else a colour from their picture), round "Call" and "…" buttons on it, the
 //! large picture overlapping the banner with its presence dot, the name, e-mail and status line, a card with the directory
@@ -75,15 +75,14 @@ impl App {
         let ctx = ui.ctx().clone();
         let bg = t.c(C::ProfilePanel);
         // The card: rounded on all corners and set off from the conversation behind it only by its fill and a 1 pt
-        // `profile_panel.border` ring (Discord's profile sidebar: `box-shadow: var(--shadow-border)`, no drop shadow).
+        // `profile_panel.border` ring just outside it, over the conversation (Discord's profile sidebar:
+        // `box-shadow: var(--shadow-border)`, i.e. `0 0 0 1px`, no drop shadow).
         ui.painter().rect_filled(r, RADIUS, bg);
+        ui.painter().rect_stroke(r, RADIUS, Stroke::new(1.0_f32, t.c(C::ProfilePanelBorder)), egui::StrokeKind::Outside);
         let p = ui.painter_at(r);
-        let ring = t.c(C::ProfilePanelBorder);
-        let border = |p: &egui::Painter| { p.rect_stroke(r, RADIUS, Stroke::new(1.0_f32, ring), egui::StrokeKind::Inside); };
         let _ = ui.interact(r, ui.id().with("profile-panel"), Sense::click()); // clicks on the panel stay in it
         let Some(person) = person else {
             p.text(pos2(r.center().x, r.top() + 40.0), egui::Align2::CENTER_CENTER, tr("No profile information available"), F::Body.font(), t.text2);
-            border(&p);
             return;
         };
         let person = self.live_person(person);
@@ -165,7 +164,6 @@ impl App {
         p.text(button.center(), egui::Align2::CENTER_CENTER, tr("Show full profile"), F::Body.semibold(), t.text1);
         if bresp.hovered() { ctx.set_cursor_icon(egui::CursorIcon::PointingHand); }
         if bresp.clicked() { Self::contact_card_open(&ctx, &person); }
-        border(&p);
     }
 }
 

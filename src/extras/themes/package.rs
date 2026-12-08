@@ -163,7 +163,23 @@ pub fn colour(s: &str) -> Option<Color32> {
     let h = s.strip_prefix('#').filter(|h| (h.len() == 6 || h.len() == 8) && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
     let v = u32::from_str_radix(h, 16).ok()?;
     let [r, g, b, a] = if h.len() == 6 { (v << 8 | 0xFF).to_be_bytes() } else { v.to_be_bytes() };
-    Some(Color32::from_rgba_unmultiplied(r, g, b, a))
+    Some(straight(r, g, b, a))
+}
+
+/// The CSS colour `rgba(r, g, b, a / 255)` as egui's premultiplied `Color32`, premultiplied in gamma space: egui blends
+/// in gamma space like a browser, so it then lands on the pixel CSS gives. (`Color32::from_rgba_unmultiplied`
+/// premultiplies in linear light instead, which makes Discord's `#97979F1F` edge about three times as bright.)
+pub fn straight(r: u8, g: u8, b: u8, a: u8) -> Color32 {
+    let p = |c: u8| ((c as u32 * a as u32 + 127) / 255) as u8;
+    Color32::from_rgba_premultiplied(p(r), p(g), p(b), a)
+}
+
+/// The inverse of [`straight`]: the colour's CSS `[r, g, b, a]`.
+pub fn unmultiplied(c: Color32) -> [u8; 4] {
+    let a = c.a() as u32;
+    if a == 0 || a == 255 { return c.to_array() }
+    let u = |v: u8| ((v as u32 * 255 + a / 2) / a).min(255) as u8;
+    [u(c.r()), u(c.g()), u(c.b()), c.a()]
 }
 
 /// A static image URL: https, no credentials, no placeholders.

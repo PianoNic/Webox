@@ -12,7 +12,7 @@ fn rgb(r: u8, g: u8, b: u8) -> Color32 { Color32::from_rgb(r, g, b) }
 fn css_colours_are_resolved_through_the_primitives() {
     assert_eq!(parse_colour("#fff"), Some(Color32::WHITE));
     assert_eq!(parse_colour("hsl(0 calc(1*0%) 50%/1)"), Some(rgb(128, 128, 128)));
-    assert_eq!(parse_colour("hsl(120 100% 50% / 0.5)"), Some(Color32::from_rgba_unmultiplied(0, 255, 0, 128)));
+    assert_eq!(parse_colour("hsl(120 100% 50% / 0.5)"), Some(straight(0, 255, 0, 128)));
     assert_eq!(parse_colour("rgb(10 20 30)"), Some(rgb(10, 20, 30)));
     assert_eq!(parse_colour("color-mix(in oklab,#102030 100%,MISSING 0%)"), Some(rgb(0x10, 0x20, 0x30)));
     assert_eq!(parse_colour("linear-gradient(red, blue)"), None);
@@ -22,8 +22,8 @@ fn css_colours_are_resolved_through_the_primitives() {
     // var() chains through :root, `.visual-refresh` overriding it, the saturation calc, and color-mix without a custom theme
     assert_eq!(v.resolve("dark", "background-base-lowest"), Some(rgb(64, 64, 64)), "grey-20 as .visual-refresh has it (25 %)");
     assert_eq!(v.resolve("darker", "background-base-lowest"), Some(rgb(26, 26, 26)), "not the @supports block");
-    assert_eq!(v.resolve("light", "text-muted"), Some(Color32::from_rgba_unmultiplied(0, 128, 255, 128)));
-    assert_eq!(v.resolve("darker", "border-subtle"), Some(Color32::from_rgba_unmultiplied(230, 230, 230, 64)));
+    assert_eq!(v.resolve("light", "text-muted"), Some(straight(0, 128, 255, 128)));
+    assert_eq!(v.resolve("darker", "border-subtle"), Some(straight(230, 230, 230, 64)));
     assert_eq!(v.resolve("midnight", "background-base-lowest"), Some(Color32::BLACK));
     assert_eq!(v.resolve("dark", "no-such-variable"), None);
     // overlays: the factors found, Discord's for the rest
@@ -124,9 +124,9 @@ fn only_discords_edges_with_its_colours() {
     }
     // a gradient scheme: `.custom-theme-background .panels` takes `--app-frame-border`, once
     let mut g = s.iter().find(|s| s.gradient.is_some()).unwrap().clone();
-    let frame = Color32::from_rgba_unmultiplied(200, 200, 210, 31);
+    let frame = straight(200, 200, 210, 31);
     g.vars.insert("app-frame-border".into(), frame);
-    g.vars.insert("border-muted".into(), Color32::from_rgba_unmultiplied(200, 200, 210, 10));
+    g.vars.insert("border-muted".into(), straight(200, 200, 210, 10));
     assert_eq!(value(&g.mode(), "night.panel.border"), vec![Value::Color(frame)]);
 }
 

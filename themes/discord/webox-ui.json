@@ -95,6 +95,7 @@
       "select.list.border": "#1E1F22",
       "select.row.background:hovered": "#35373C",
       "night.panel.border": "#97979F0A",
+      "profile_panel.background": "#222327",
       "profile_panel.border": "#FFFFFF14"
     },
     "roles": {

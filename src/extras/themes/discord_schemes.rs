@@ -14,7 +14,7 @@
 //! A scheme maps Discord's variables onto Webox's colours ([`Scheme::mode`]): roles, core tokens and theme values, applied over
 //! the Discord theme's own colours. A gradient scheme also gives the backdrop (`ui/theme/backdrop.rs`): the gradient behind
 //! the window with Discord's overlays on the surfaces. What the importer could not find is simply not offered.
-use super::package::{colour, Mode};
+use super::package::{colour, straight, unmultiplied, Mode};
 use crate::ui::theme::values::Value;
 use eframe::egui::Color32;
 use std::collections::BTreeMap;
@@ -70,6 +70,8 @@ pub const MAP: &[(To, &str)] = &[
     // (`.container` of the member list: `border-inline-start: 1px solid var(--border-subtle)`).
     (To::Value("night.panel.background"), "background-base-low"), (To::Value("night.panel.border"), "border-muted"),
     (To::Value("space_list.border"), "app-frame-border"), (To::Value("member_list.border"), "border-subtle"),
+    // The profile sidebar beside a DM is a raised surface, lighter than the conversation (and its avatar's cut-out ring with it).
+    (To::Value("profile_panel.background"), "background-surface-high"),
 ];
 
 /// The Discord variables Webox keeps (those [`MAP`] names), each once.
@@ -123,8 +125,9 @@ impl Gradient {
 
 fn lerp(a: Color32, b: Color32, f: f32) -> Color32 {
     let f = f.clamp(0.0, 1.0);
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
-    Color32::from_rgba_unmultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), m(a.a(), b.a()))
+    let (a, b) = (unmultiplied(a), unmultiplied(b));
+    let m = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * f).round() as u8;
+    straight(m(0), m(1), m(2), m(3))
 }
 
 /// One colour scheme: its id, name, whether it is light, Discord's variables (the standard theme it is, or a gradient's base
@@ -170,6 +173,9 @@ impl Scheme {
             for r in ["card", "card_b"] { role(r, Color32::TRANSPARENT); }
             for r in ["conv", "conv_b", "banner_a", "banner_b"] { role(r, over(o.chat)); }
             role("composer", over(o.high * 0.25));
+            // the profile panel, a raised surface, an overlay like the composer's (the same colour in the standard themes)
+            m.values.retain(|x| x.0 != "profile_panel.background");
+            m.values.push(("profile_panel.background".to_string(), Value::Color(over(o.high * 0.25))));
             role("search", over(o.low * 0.3));
             let mut tok = |name: &'static str, c: Color32| { m.tokens.retain(|x| x.0 != name); m.tokens.push((name, c)) };
             tok("globalHeader-SearchEditField-background", over(o.low * 0.3));
@@ -363,7 +369,7 @@ pub fn parse_colour(v: &str) -> Option<Color32> {
             let (x, y, z) = (number(parts[0])?, number(parts[1])?, number(parts[2])?);
             let [r, g, b] = if f.starts_with("hsl") { hsl(x, y / 100.0, z / 100.0) } else { [x / 255.0, y / 255.0, z / 255.0] };
             let q = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
-            Some(Color32::from_rgba_unmultiplied(q(r), q(g), q(b), q(a)))
+            Some(straight(q(r), q(g), q(b), q(a)))
         }
         _ => None,
     }
@@ -487,7 +493,7 @@ fn theme_name<'a>(js: &'a str, expr: &'a str) -> Option<&'a str> {
 /// What the importer found, as written to `schemes.json`: the standard themes' variables ([`wanted`] only), the gradient
 /// presets and the overlays. `None` when nothing usable was found.
 pub fn to_json(css: &CssVars, presets: &[Preset]) -> Option<serde_json::Value> {
-    let hex = |c: Color32| { let [r, g, b, a] = c.to_srgba_unmultiplied(); if a == 255 { format!("#{r:02x}{g:02x}{b:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") } };
+    let hex = |c: Color32| { let [r, g, b, a] = unmultiplied(c); if a == 255 { format!("#{r:02x}{g:02x}{b:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") } };
     let want = wanted();
     let mut standard = serde_json::Map::new();
     for (class, id, _, _) in STANDARD {

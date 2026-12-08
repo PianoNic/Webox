@@ -271,6 +271,41 @@ fn new_manifest_keys_are_checked() {
     assert_eq!(package::colour("#97979F80 @ 20%"), None, "a colour with its own alpha takes no opacity");
 }
 
+/// A colour with alpha lands on the pixel CSS gives: egui blends premultiplied colours in gamma space
+/// (`dst * (1 - a) + src`), so the parser must premultiply in gamma space too, not in linear light.
+#[test]
+fn alpha_colours_blend_like_css() {
+    let over = |c: eframe::egui::Color32, bg: [u8; 3]| {
+        let k = 1.0 - c.a() as f32 / 255.0;
+        let px = |s: u8, d: u8| (s as f32 + d as f32 * k).round() as u8;
+        [px(c.r(), bg[0]), px(c.g(), bg[1]), px(c.b(), bg[2])]
+    };
+    let css = |rgba: [u8; 4], bg: [u8; 3]| {
+        let a = rgba[3] as f32 / 255.0;
+        let px = |s: u8, d: u8| (s as f32 * a + d as f32 * (1.0 - a)).round() as u8;
+        [px(rgba[0], bg[0]), px(rgba[1], bg[1]), px(rgba[2], bg[2])]
+    };
+    // Discord's edge (`#97979F` at 12 %) on its darkest fill: #222225, not the #47474C linear premultiplying gave.
+    let edge = package::colour("#97979F1F").unwrap();
+    assert_eq!(over(edge, [0x12, 0x12, 0x14]), [0x22, 0x22, 0x25]);
+    // its profile ring (white at 8 %) on the conversation's fill: #2C2C30, as measured in Discord
+    assert_eq!(over(package::colour("#FFFFFF14").unwrap(), [0x1A, 0x1A, 0x1E]), [0x2C, 0x2C, 0x30]);
+    for hex in ["#97979F0A", "#97979F1F", "#FFFFFF14", "#F23F4226", "#000000B3", "#6C6C7A29"] {
+        let c = package::colour(hex).unwrap();
+        let rgba = u32::from_str_radix(&hex[1..], 16).unwrap().to_be_bytes();
+        // the hex written back (the scheme importer's `schemes.json`) is the same colour within a level after blending
+        let back = package::unmultiplied(c);
+        assert_eq!(back[3], rgba[3]);
+        for bg in [[0x12, 0x12, 0x14], [0xFF, 0xFF, 0xFF], [0x1A, 0x1A, 0x1E]] {
+            let (a, b) = (over(c, bg), css(rgba, bg));
+            assert!(a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 1), "{hex} over {bg:?}: {a:?} vs CSS {b:?}");
+            assert_eq!(over(package::straight(back[0], back[1], back[2], back[3]), bg), a, "{hex} written back over {bg:?}");
+        }
+    }
+    // `#RRGGBBAA` and `#RRGGBB @ N%` are the same colour
+    assert_eq!(package::colour("#97979F33"), package::colour("#97979F @ 20%"));
+}
+
 #[test]
 fn patches_are_ordered_by_the_person() {
     let pk = |id: &str| id == "dev.example.p1" || id == "dev.example.p2";
