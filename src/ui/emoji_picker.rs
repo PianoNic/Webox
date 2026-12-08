@@ -3,7 +3,8 @@
 //! thick light bar on its top edge).
 //!
 //! Data: order, groups and German names/keywords come from Unicode `emoji-test.txt` + CLDR `de` annotations (generated into
-//! `assets/emoji_data.tsv`); the glyphs are the Twemoji files in `assets/emoji`.
+//! `assets/emoji_data.tsv`); the English names/keywords from CLDR `en` (`assets/emoji_shortcodes.tsv`, same line order). The
+//! search matches both languages. The glyphs are the Twemoji files in `assets/emoji`.
 //! Colours are theme tokens: search `wx-emojiPickerSearch-*`, cell `wx-emojiPickerEmoji-background`, category bar
 //! `wx-emojiPickerCategory-*`, popup border `wx-popup-widget-border`.
 //!
@@ -17,7 +18,8 @@ struct Entry { group: u8, ch: String, name: String, hay: String }
 
 fn entries() -> &'static Vec<Entry> {
     static DATA: OnceLock<Vec<Entry>> = OnceLock::new();
-    DATA.get_or_init(|| include_str!("../../assets/emoji_data.tsv").lines().filter_map(|l| {
+    let en = include_str!("../../assets/emoji_shortcodes.tsv").lines();
+    DATA.get_or_init(|| include_str!("../../assets/emoji_data.tsv").lines().zip(en).filter_map(|(l, n)| {
         let mut f = l.split('\t');
         let group: u8 = f.next()?.parse().ok()?;
         let _file = f.next()?;
@@ -26,7 +28,9 @@ fn entries() -> &'static Vec<Entry> {
         let kw = f.next().unwrap_or("");
         // Only emoji with a colour picture: the picker never draws a monochrome / boxed font glyph.
         if !icons::emoji_exists(&ch) { return None; }
-        Some(Entry { group, hay: format!("{} {}", name, kw.replace('|', " ")).to_lowercase(), ch, name })
+        let mut nf = n.split('\t');
+        let (en, en_kw) = (nf.nth(1).unwrap_or(""), nf.nth(1).unwrap_or(""));
+        Some(Entry { group, hay: format!("{name} {} {en} {}", kw.replace('|', " "), en_kw.replace('|', " ")).to_lowercase(), ch, name })
     }).collect())
 }
 
@@ -352,6 +356,15 @@ mod tests {
             assert!(std::str::from_utf8(data).unwrap_or("").contains("viewBox=\"0 0 36 36\""), "{key} is not 36x36 colour artwork");
         }
         assert!(entries().len() > 1900, "only {} picker emoji", entries().len());
+    }
+
+    /// The search finds an emoji by its German and its English name or keyword.
+    #[test]
+    fn search_matches_german_and_english() {
+        let find = |q: &str| entries().iter().filter(|e| e.hay.contains(q)).map(|e| e.ch.as_str()).collect::<Vec<_>>();
+        for q in ["bierkrug", "beer mug", "beer", "grinsen", "cheerful"] { assert!(!find(q).is_empty(), "nothing for {q}"); }
+        assert!(find("beer").contains(&"🍺"));
+        assert!(find("cheerful").contains(&"😀"));
     }
 
     /// The generated list may hold only a handful of emoji newer than the Twemoji set (they are dropped from the picker).

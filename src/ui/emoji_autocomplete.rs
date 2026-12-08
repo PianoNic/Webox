@@ -25,7 +25,7 @@ const TOOLTIP_DELAY: f64 = 1.5;
 pub(crate) enum ViewMode { ShortcutOnly, DescriptionAndShortcut }
 pub(crate) const VIEW_MODE: ViewMode = ViewMode::ShortcutOnly;
 
-pub(crate) struct Item { pub ch: String, pub code: String, pub en: String, pub de: String, hay_de: String }
+pub(crate) struct Item { pub ch: String, pub code: String, pub en: String, pub de: String, hay: String }
 
 /// ASCII snake_case of a name (German umlauts folded).
 pub(crate) fn snake(s: &str) -> String {
@@ -59,19 +59,22 @@ fn shortcodes() -> &'static str {
 fn build(data: &str, names: &str, exists: &dyn Fn(&str) -> bool) -> Vec<Item> {
     let mut v: Vec<Item> = Vec::new();
     let mut seen = HashSet::new();
-    for (l, n) in data.lines().zip(names.lines()) {
+    // English keywords always from the bundled CLDR table (same line order as `data`): the Webex table has none.
+    let cldr = include_str!("../../assets/emoji_shortcodes.tsv").lines();
+    for ((l, n), c) in data.lines().zip(names.lines()).zip(cldr) {
         let mut f = l.split('\t');
         let (_g, _file, ch, de) = (f.next(), f.next(), f.next().unwrap_or(""), f.next().unwrap_or(""));
         let kw = f.next().unwrap_or("");
         let en = n.split('\t').nth(1).unwrap_or("");
+        let en_kw = c.split('\t').nth(3).unwrap_or("");
         if ch.is_empty() || ch.chars().any(|c| ('\u{1F3FB}'..='\u{1F3FF}').contains(&c)) || !exists(ch) { continue; }
         let code = snake(if en.is_empty() { de } else { en });
         if code.is_empty() || !seen.insert(code.clone()) { continue; }
-        v.push(Item { ch: ch.to_string(), code, en: en.to_string(), de: de.to_string(), hay_de: fold(&format!("{de} {}", kw.replace('|', " "))) });
+        v.push(Item { ch: ch.to_string(), code, en: en.to_string(), de: de.to_string(), hay: fold(&format!("{de} {} {en} {}", kw.replace('|', " "), en_kw.replace('|', " "))) });
     }
     for (a, ch) in ALIASES {
         if let Some(base) = v.iter().find(|i| i.ch.trim_end_matches('\u{fe0f}') == ch.trim_end_matches('\u{fe0f}')) {
-            let it = Item { ch: base.ch.clone(), code: a.to_string(), en: base.en.clone(), de: base.de.clone(), hay_de: base.hay_de.clone() };
+            let it = Item { ch: base.ch.clone(), code: a.to_string(), en: base.en.clone(), de: base.de.clone(), hay: base.hay.clone() };
             if seen.insert(it.code.clone()) { v.push(it); }
         }
     }
@@ -92,7 +95,7 @@ pub(crate) fn shortcode(ch: &str) -> Option<&'static str> {
 }
 
 /// Suggestions for `query` (the text after the colon): shortcode prefix first, then word prefix, contains, then the German
-/// name / keywords. Each emoji once. At most `MAX_RESULTS`.
+/// and English names / keywords. Each emoji once. At most `MAX_RESULTS`.
 pub(crate) fn search(query: &str) -> Vec<&'static Item> { search_in(table(), query) }
 
 fn search_in<'a>(all: &'a [Item], query: &str) -> Vec<&'a Item> {
@@ -105,8 +108,8 @@ fn search_in<'a>(all: &'a [Item], query: &str) -> Vec<&'a Item> {
             else if it.code.starts_with(&q) { 1 }
             else if it.code.contains(&format!("_{q}")) { 2 }
             else if it.code.contains(&q) { 3 }
-            else if it.hay_de.starts_with(&qf) || it.hay_de.contains(&format!(" {qf}")) { 4 }
-            else if it.hay_de.contains(&qf) { 5 }
+            else if it.hay.starts_with(&qf) || it.hay.contains(&format!(" {qf}")) { 4 }
+            else if it.hay.contains(&qf) { 5 }
             else { continue };
         hits.push((rank, it.code.len(), i, it));
     }
@@ -231,6 +234,11 @@ mod tests {
         assert!(search_in(&t, "thumbs").iter().any(|i| i.code == "thumbs_up" || i.code == "thumbsup"));
         // German name / keyword.
         assert!(search_in(&t, "bierkrug").iter().any(|i| i.ch == "🍺"));
+        // English keyword that is not part of the name.
+        assert!(search_in(&t, "cheerful").iter().any(|i| i.ch == "😀"));
+        // Also with the Webex name table, which has no keywords.
+        let webex = build(include_str!("../../assets/emoji_data.tsv"), include_str!("../../assets/cisco/emoji_shortcodes.tsv"), &|_| true);
+        assert!(search_in(&webex, "cheerful").iter().any(|i| i.ch == "😀"));
         // Contains.
         assert!(search_in(&t, "mug").iter().any(|i| i.code == "beer_mug"));
         // Each emoji once, capped.
