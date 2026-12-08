@@ -388,7 +388,8 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("ui.view.clear", 1, ui_views::clear),
     // External chats (plugins/chats.rs, docs/plugins.md "External chats"): conversations of another service the plugin provides.
     ("chats.spaces", 1, chats::spaces),
-    ("chats.messages", 1, chats::messages),
+    // Version 2: a message may be a system row (`system`).
+    ("chats.messages", 2, chats::messages),
     ("chats.status", 1, chats::status),
     ("chats.sent", 1, chats::sent),
     // The service's name, the heading of its chats and its icon (optional; without it: the plugin's name, "<name> contacts").

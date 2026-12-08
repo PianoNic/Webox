@@ -542,4 +542,22 @@ mod override_tests {
         }
         assert!(mono(br##"<svg><path fill="currentColor"/></svg>"##, true) && !mono(br##"<svg><path fill="currentColor"/></svg>"##, false));
     }
+
+    /// An icon cut with `<mask>`s (OutNote's Teams icon: a tile cut out of the body, a "T" cut out of the tile) passes the check
+    /// and draws as a mask with its cut-outs transparent.
+    #[test]
+    fn masks_cut_through_an_icon() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="3 4 38 38"><defs><mask id="cutTile" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="46"><rect width="44" height="46" fill="#fff"/><rect width="16" height="16" x="4" y="23" rx="3.25" fill="#000" stroke="#000" stroke-width="2.5"/></mask><mask id="cutT" maskUnits="userSpaceOnUse" x="0" y="0" width="44" height="46"><rect width="44" height="46" fill="#fff"/><path fill="#000" d="M15.4792 28.1054h-2.4471v7.466h-2.0648v-7.466H8.52014v-1.6768h6.95906z"/></mask></defs><g fill="#fff"><path d="M28.05 20H34c3.3137 0 6 2.6863 6 6v10a5.375 6 0 0 1-10.75 0V24a7.25 7.25 0 0 0-1.2-4z"/><path mask="url(#cutTile)" d="M8 24c0-3.3137 2.6863-6 6-6h8c3.3137 0 6 2.6863 6 6v12c0 3.3137-2.6863 6-6 6h-4c-5.5228 0-10-4.4772-10-10z"/><path d="M33 18c2.7614 0 5-2.2386 5-5s-2.2386-5-5-5-5 2.2386-5 5 2.2386 5 5 5"/><path d="M18 16c3.3137 0 6-2.6863 6-6s-2.6863-6-6-6-6 2.6863-6 6 2.6863 6 6 6"/><rect width="16" height="16" x="4" y="23" rx="3.25" mask="url(#cutT)"/></g></svg>"##;
+        assert_eq!(check_svg(svg), Ok(()));
+        let px = 76; // 2 px per unit of the 38-unit view box
+        let img = raster_mask(svg, px).expect("drawn");
+        let side = img.size[0];
+        let alpha = |x: f32, y: f32| img.pixels[(((y - 4.0) * 2.0) as usize + PAD as usize) * side + ((x - 3.0) * 2.0) as usize + PAD as usize].a();
+        // Drawn: the tile, the body right of it, both heads, the back figure.
+        for (x, y) in [(6.0, 37.0), (18.0, 25.0), (24.5, 30.0), (18.0, 10.0), (33.0, 13.0), (35.0, 30.0)] { assert!(alpha(x, y) > 250, "({x}, {y}) drawn"); }
+        // Cut out: the "T" in the tile, the gap between the tile and the body; and nothing outside the figure.
+        for (x, y) in [(12.0, 32.0), (12.0, 27.2), (20.9, 30.0), (40.0, 5.0), (5.0, 6.0)] { assert_eq!(alpha(x, y), 0, "({x}, {y}) transparent"); }
+        let covered = img.pixels.iter().filter(|p| p.a() > 127).count() as f32 / (px * px) as f32;
+        assert!((0.3..0.6).contains(&covered), "coverage {covered}");
+    }
 }

@@ -651,11 +651,18 @@ Methods (answer `{}` or `{"error"}`, safe from any thread):
   was there, `start` says that nothing older exists. The space must be listed. Each message:
   ```text
   {"id", "author", "author_id"?, "text", "html"?, "mine"?, "published_ms", "edited"?,
-   "edited_ms"?, "deleted"?, "reply_to"?, "reactions"?: [...], "attachments"?: [...]}      (the second line: v2)
+   "edited_ms"?, "deleted"?, "reply_to"?, "reactions"?: [...], "attachments"?: [...],      (the second line: v2)
+   "system"?}                                                                               (chats.messages version 2)
   ```
   - `html` is drawn instead of `text` by the same HTML-subset reader as Webex messages; nothing in it is ever loaded.
     Mentions are part of it (as text).
   - `edited_ms` (> 0) marks it edited like `edited`.
+  - `system` (`host.version("chats.messages")` 2 or later): something that happened in the chat rather than a message, one
+    of `"call"` (a call or meeting held, ended or recorded), `"missed_call"`, `"join"`, `"leave"`, `"rename"` or `"other"`
+    (also any other value). It is drawn as a system row, like Webex's "... started a call": its `text` as one line (at most 480
+    characters, the plugin's own words, already in the person's language) with the kind's icon, no author, avatar or
+    actions; `html`, `reactions` and `attachments` are left out, and one without text is left out. Older versions of Webox
+    ignore it and show an ordinary message, so give such a message an `author` (the service's name) as well.
   - `deleted`: the message is gone on the service. Webox shows "This message was deleted." in its place, without its
     text, reactions or pictures, and offers no action on it.
   - `reply_to`: the id of the message it answers. When `html` does not start with a quote (`<blockquote>`) of its own and

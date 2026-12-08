@@ -14,7 +14,7 @@
 //! What the person can do in a provider's chats besides sending (reply, edit, delete, react, typing, pictures) follows the
 //! events its plugin listens to ([`Can`]): the window shows only those controls.
 use super::{lock, Ctx, Plugins};
-use crate::cloud::{Attachment, Message, Reaction, Reactor, Space, EXTERNAL_PREFIX};
+use crate::cloud::{Attachment, Message, Reaction, Reactor, Space, SysArg, SysEvent, SysKind, EXTERNAL_PREFIX};
 use base64::Engine;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -236,6 +236,18 @@ pub(super) fn spaces(c: &Ctx, a: &Value) -> Value {
     ok()
 }
 
+/// A message's `system` kind (version 2 of `chats.messages`): which icon its system row gets. None: an ordinary message.
+fn system_kind(v: Option<&Value>) -> Option<SysKind> {
+    Some(match v?.as_str()? {
+        "call" => SysKind::Call,
+        "missed_call" => SysKind::MissedCall,
+        "join" => SysKind::Join,
+        "leave" => SysKind::Leave,
+        "rename" => SysKind::Rename,
+        _ => SysKind::Other,
+    })
+}
+
 /// One message of `chats.messages`, and the id of the message it answers (`reply_to`, full) if any.
 fn message(key: &str, space: &str, m: &Value) -> Option<(Message, Option<String>)> {
     let id = id_of(m.get("id"))?;
@@ -252,6 +264,14 @@ fn message(key: &str, space: &str, m: &Value) -> Option<(Message, Option<String>
     if flag(m, "deleted") {
         // Gone on the service: a line in its place, nothing to act on (`deleted` hides the message's actions).
         (out.text, out.html, out.deleted) = (crate::trq!("This message was deleted.").into_owned(), String::new(), super::kept::STYLE_PLAIN);
+        return Some((out, None));
+    }
+    if let Some(kind) = system_kind(m.get("system")) {
+        // Something that happened in the chat (a call, someone joined): a system row with its icon, its text as one line.
+        let notice = line(m.get("text"), NAME_MAX * 4);
+        if notice.is_empty() { return None; }
+        out.sys = Some(Box::new(SysEvent { kind, template: "{{0}}", args: vec![SysArg::Text(notice.clone())] }));
+        (out.notice, out.text, out.html, out.mine) = (notice.clone(), notice, String::new(), false);
         return Some((out, None));
     }
     let mut seen = HashSet::new();
@@ -283,7 +303,7 @@ fn quoted(author: &str, text: &str, html: &str, plain: &str) -> String {
 /// `chats.messages {"space", "messages": [...], "remove"?: [ids], "replace"?: bool, "start"?: bool}`: adds messages or replaces
 /// those with the same id. Each message: `{"id", "author", "author_id"?, "text", "html"?, "mine"?, "published_ms", "edited"?,
 /// "edited_ms"?, "deleted"?, "reply_to"?, "reactions"?: [{"emoji", "count", "mine"?, "people"?}], "attachments"?: [{"id",
-/// "kind": "image", "name"?, "mime"?, "size"?, "width"?, "height"?}]}`.
+/// "kind": "image", "name"?, "mime"?, "size"?, "width"?, "height"?}], "system"?: kind}` (a system row, version 2).
 pub(super) fn messages(c: &Ctx, a: &Value) -> Value {
     let Some(space) = id_of(a.get("space")).map(|i| full(&c.plugin, &i)) else { return error("space missing") };
     let new: Vec<(Message, Option<String>)> = list(a, "messages").iter().take(MESSAGES_MAX).filter_map(|m| message(&c.plugin, &space, m)).collect();
@@ -874,6 +894,36 @@ mod tests {
         assert!(!p.chat_edit(&m, "y") && !p.chat_delete(&m) && !p.chat_react(&m, "👍") && !p.chat_reply(&m, "y") && !p.chat_typing(s9, true));
         assert!(p.chat_messages(s9)[0].reactions.is_empty(), "no chip without the plugin");
         drop((p, p2));
+        for d in dirs { let _ = std::fs::remove_dir_all(d); }
+    }
+
+    /// `system` (chats.messages version 2): a system row with its kind's icon and the text as its one line, nothing to act on;
+    /// without text it is left out.
+    #[test]
+    fn system_messages_are_system_rows() {
+        let _g = CHAT2.lock().unwrap_or_else(|e| e.into_inner());
+        let (p, dirs) = three();
+        let c = |n: &str, a: Value| call_as(&p, "ev-chat2", n, a);
+        assert!(super::super::capabilities()["chats.messages"] == 2);
+        c("chats.spaces", json!({ "label": "Two", "spaces": [{ "id": "t1" }] }));
+        c("chats.messages", json!({ "space": "t1", "messages": [
+            { "id": "1", "author": "Microsoft Teams", "text": "Meeting ended\u{7} · 45 min\nx", "html": "<p>no</p>", "system": "call", "mine": true, "published_ms": 1000,
+              "reactions": [{ "emoji": "👍", "count": 1 }], "attachments": [{ "id": "a1", "kind": "image" }] },
+            { "id": "2", "author": "Microsoft Teams", "text": "Missed call", "system": "missed_call", "published_ms": 2000 },
+            { "id": "3", "text": "Anna joined", "system": "something new", "published_ms": 3000 },
+            { "id": "4", "text": " ", "system": "call", "published_ms": 4000 },
+            { "id": "5", "author": "Anna", "text": "Hi", "system": 1, "published_ms": 5000 }] }));
+        let l = p.chat_messages(T1);
+        assert_eq!(l.len(), 4, "no row without text");
+        assert_eq!(l[0].notice, "Meeting ended · 45 min x");
+        assert!(l[0].html.is_empty() && !l[0].mine && l[0].reactions.is_empty() && l[0].images.is_empty());
+        let sys = |i: usize| l[i].sys.as_ref().map(|s| (s.kind, s.template, s.args.clone()));
+        assert_eq!(sys(0), Some((SysKind::Call, "{{0}}", vec![SysArg::Text("Meeting ended · 45 min x".into())])));
+        assert_eq!(sys(1).map(|s| s.0), Some(SysKind::MissedCall));
+        assert_eq!(sys(2).map(|s| s.0), Some(SysKind::Other), "an unknown kind is still a system row");
+        // Not a kind's name: an ordinary message.
+        assert!(l[3].notice.is_empty() && l[3].sys.is_none() && l[3].text == "Hi");
+        drop(p);
         for d in dirs { let _ = std::fs::remove_dir_all(d); }
     }
 
