@@ -1,9 +1,11 @@
 //! The floating hover toolbar of the chat-app look (`conversation` variant `toolbar: float`, WebCord and Discord), Discord's:
 //! a small bar 16 pt from the message's right edge that overlaps its top edge by half its height, on the toolbar surface with a
 //! 1 pt border, radius 8 and a soft shadow. From the left: the three most recently used reactions (24 pt emoji in 32 pt
-//! buttons; a click reacts), a thin separator, then Add reaction, Edit (my own messages), Reply, Forward and More, 32 pt
+//! buttons; a click reacts), a thin separator, then Add reaction, Edit (my own messages), Quote, Forward and More, 32 pt
 //! buttons with 20 pt icons (the theme's own icons by name, else Momentum's); a button under the pointer gets a lighter fill
-//! with radius 4, each has a tooltip. Settings > Customize the interface hides buttons as in Webex's bar; More always stays.
+//! with radius 4, each has a tooltip. Quote (Discord's Reply arrow) puts the message into the composer's quote banner like
+//! the menu's "Quote message"; Reply in thread stays in More. Settings > Customize the interface hides buttons as in Webex's
+//! bar (its Reply to thread entry hides Quote here); More always stays.
 use super::*;
 use crate::ui::widgets::tr;
 
@@ -38,9 +40,9 @@ impl App {
     pub(super) fn message_toolbar_float(&mut self, ui: &mut egui::Ui, t: &Th, id: &str, m: &Message, boxr: Rect, bar_key: Id, list_top: f32, k_more: &str) -> Rect {
         let g = &crate::ui::customize::MSG_BAR;
         let on = |id: &str| self.ui_shown(g, id);
-        let (react, edit, reply, fwd) = (on("react"), m.mine && on("edit"), on("reply"), on("forward"));
+        let (react, edit, quote, fwd) = (on("react"), m.mine && on("edit"), on("reply"), on("forward"));
         let quick = if on("quick") { self.recent_reactions(3) } else { Vec::new() };
-        let buttons = usize::from(react) + usize::from(edit) + usize::from(reply) + usize::from(fwd) + 1;
+        let buttons = usize::from(react) + usize::from(edit) + usize::from(quote) + usize::from(fwd) + 1;
         let w = bar_width(quick.len(), buttons);
         let h = BTN + 2.0 * PAD;
         let pos = bar_pos(boxr, w, list_top);
@@ -87,7 +89,7 @@ impl App {
                 if add.clicked() || shot_open { self.open_reaction_picker(&ctx, &m.id, add.rect); }
             }
             if edit && button(self, ui, &mut x, Some("edit-regular"), None, &format!("{} ({})", tr("Edit"), tr("Shift+Up arrow"))).clicked() { self.start_edit(m); }
-            if reply && button(self, ui, &mut x, Some("reply-regular"), None, tr("Reply")).clicked() { self.start_reply(m); }
+            if quote && button(self, ui, &mut x, Some("reply-regular"), None, tr("Quote")).clicked() { self.quote_message(&ctx, id, m); }
             if fwd && button(self, ui, &mut x, Some("forward-message-regular"), None, tr("Forward")).clicked() { self.forward_text = Some(m.text.clone()); }
             let more = button(self, ui, &mut x, Some("more-regular"), None, tr("More"));
             if more.clicked() {
@@ -109,7 +111,7 @@ mod tests {
 
     #[test]
     fn bar_geometry() {
-        // Three quick reactions, the separator, Add reaction, Reply, Forward, More: 7 buttons of 32, 9 for the separator, 2 + 2.
+        // Three quick reactions, the separator, Add reaction, Quote, Forward, More: 7 buttons of 32, 9 for the separator, 2 + 2.
         assert_eq!(bar_width(3, 4), 7.0 * 32.0 + 9.0 + 4.0);
         // My own message adds Edit; without quick reactions there is no separator.
         assert_eq!(bar_width(3, 5) - bar_width(3, 4), 32.0);

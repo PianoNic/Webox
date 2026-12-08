@@ -290,6 +290,8 @@ fn alpha_colours_blend_like_css() {
     assert_eq!(over(edge, [0x12, 0x12, 0x14]), [0x22, 0x22, 0x25]);
     // its profile ring (white at 8 %) on the conversation's fill: #2C2C30, as measured in Discord
     assert_eq!(over(package::colour("#FFFFFF14").unwrap(), [0x1A, 0x1A, 0x1E]), [0x2C, 0x2C, 0x30]);
+    // the hovered message (the Discord theme's `hover` role, Discord's message-background-hover) on the conversation: #29292D
+    assert_eq!(over(package::colour("#97979F @ 12%").unwrap(), [0x1A, 0x1A, 0x1E]), [0x29, 0x29, 0x2D]);
     for hex in ["#97979F0A", "#97979F1F", "#FFFFFF14", "#F23F4226", "#000000B3", "#6C6C7A29"] {
         let c = package::colour(hex).unwrap();
         let rgba = u32::from_str_radix(&hex[1..], 16).unwrap().to_be_bytes();

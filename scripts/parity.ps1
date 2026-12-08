@@ -147,7 +147,7 @@ $Scenes = [ordered]@{
     'discord_system'          = @{ WEBOX_SHOT_NIGHT = 'discord'; WEBOX_SHOT_OPEN = 's8' }
     # Scrolled up to the run of consecutive system rows (they stack without a group gap).
     'night_chat_system_run'   = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's8'; WEBOX_SHOT_POINTER = '900,300'; WEBOX_SHOT_WHEEL = '40-43:75' }
-    # The floating hover toolbar (recent reactions, add reaction, reply, forward, more; Edit on my own) on someone else's
+    # The floating hover toolbar (recent reactions, add reaction, quote, forward, more; Edit on my own) on someone else's
     # message and on mine, whose header shows my name.
     'night_chat_bar_other'    = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_HOVER_MSG = '9' }
     'night_chat_bar_own'      = @{ WEBOX_SHOT_NIGHT = '1'; WEBOX_SHOT_OPEN = 's2'; WEBOX_SHOT_HOVER_MSG = '7' }
