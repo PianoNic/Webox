@@ -2,11 +2,28 @@
 //! fragments, decrypt failures) and its packet demultiplexer, in the call log. They are the only view into why a media
 //! line's DTLS handshake stalls (webrtc-rs keeps resending while the server's flight was taken but not used).
 //! Other webrtc-rs crates only with warnings. At most `PER_MINUTE` lines a minute; IPv4 addresses are masked.
+//! The warnings webrtc-rs gives while a call's media is closed (closed SRTP sessions, the closed ICE agent) are normal
+//! teardown: they stay in the call log but go to telemetry as debug (`teardown`).
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const PER_MINUTE: u32 = 600;
+/// How long after a call's media close started its webrtc-rs lines count as teardown.
+const TEARDOWN_WINDOW: Duration = Duration::from_secs(15);
+
+/// When the last call's media close started (`closing`).
+static CLOSE_STARTED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// A call's media is being closed: what webrtc-rs says about closed sessions / agents from now on is teardown.
+pub fn closing() { if let Ok(mut t) = CLOSE_STARTED.lock() { *t = Some(Instant::now()); } }
+
+/// Whether a webrtc-rs line is normal teardown ("Failed to accept RTP/RTCP SessionSRTP has been closed", "Failed to close
+/// candidate …: the agent is closed"): it talks about something closed, and a close started less than `TEARDOWN_WINDOW`
+/// before (`since`). Such lines are sent to telemetry as debug, not as warnings; mid-call they stay warnings.
+pub fn teardown(msg: &str, since: Option<Duration>) -> bool {
+    since.is_some_and(|d| d < TEARDOWN_WINDOW) && msg.to_lowercase().contains("close")
+}
 
 struct Forward { window: Mutex<(Instant, u32)> }
 
@@ -26,7 +43,11 @@ impl Log for Forward {
         w.1 += 1;
         if w.1 > PER_MINUTE { return; }
         drop(w);
-        super::dbg_conn(&format!("call: webrtc {} {}: {}", r.level(), r.target(), mask_ips(&r.args().to_string())));
+        let msg = r.args().to_string();
+        let line = format!("call: webrtc {} {}: {}", r.level(), r.target(), mask_ips(&msg));
+        // Teardown noise stays in the call log but reaches telemetry only as debug.
+        let since = CLOSE_STARTED.lock().ok().and_then(|t| t.map(|t| t.elapsed()));
+        if teardown(&msg, since) { super::dbg_verbose(&line) } else { super::dbg_conn(&line) }
     }
     fn flush(&self) {}
 }
@@ -80,6 +101,20 @@ mod tests {
         assert!(wanted("webrtc::mux", Level::Debug) && !wanted("webrtc::mux", Level::Trace));
         assert!(wanted("webrtc_ice::agent", Level::Warn) && !wanted("webrtc_ice::agent", Level::Info));
         assert!(!wanted("ureq::response", Level::Error), "only webrtc-rs");
+    }
+
+    #[test]
+    fn teardown_lines_are_only_debug_after_the_close() {
+        let srtp = "Failed to accept RTP/RTCP SessionSRTP has been closed";
+        let ice = "[controlling]: Failed to close candidate udp4 host 192.0.2.10:50000: the agent is closed";
+        let just = Some(Duration::from_millis(200));
+        assert!(teardown(srtp, just) && teardown(ice, just));
+        assert!(!teardown(srtp, None) && !teardown(ice, None), "mid-call (no close yet) they stay warnings");
+        assert!(!teardown(srtp, Some(Duration::from_secs(60))), "a close long ago does not cover a later call");
+        assert!(!teardown("Failed to handle DTLS record: bad mac", just), "only lines about something closed");
+        // What telemetry would have made of them without the bridge's demotion.
+        use crate::platform::telemetry::{classify, Lvl};
+        assert_eq!(classify(&format!("call: webrtc WARN webrtc_srtp::session: {srtp}")), Lvl::Warn);
     }
 
     #[test]

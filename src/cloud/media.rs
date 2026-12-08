@@ -915,6 +915,7 @@ m="), 1) } else { sdp };
     pub fn state(&self) -> MediaState { self.line(Role::Audio).map_or(MediaState::Failed, Line::state) }
 
     pub fn close(self) {
+        super::webrtc_log::closing();
         self.stop.store(true, Ordering::SeqCst);
         let pcs: Vec<_> = self.lines.iter().map(|l| l.pc.clone()).collect();
         let _ = self.rt.block_on(async move {

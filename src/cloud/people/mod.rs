@@ -14,7 +14,12 @@ pub const AVATAR_SIZE: u32 = 192;
 pub const AVATAR_SIZE_FALLBACK: u32 = 80;
 pub const AVATAR_MAX_BYTES: u64 = 2 * 1024 * 1024;
 const AVATAR_BATCH: usize = 40;
-const PRESENCE_BATCH: usize = 100;
+/// Ids per presence request (apheleia `/compositions`, usersub `/subscribe`): apheleia refuses more than 50 with a 400
+/// ("Exceeded batch size limit of 50"). Larger lists go as consecutive requests (each through the per-host rate guard).
+const PRESENCE_BATCH: usize = 50;
+
+/// `ids` cut into the presence requests that carry them, in order, at most `PRESENCE_BATCH` each.
+fn presence_batches<T>(ids: &[T]) -> std::slice::Chunks<'_, T> { ids.chunks(PRESENCE_BATCH) }
 
 /// `req` with the bearer when `url` passes the same host gate as `Session::http` (`bearer_host`); anything else goes without it.
 fn with_bearer(req: ureq::Request, url: &str, token: &str) -> ureq::Request {
@@ -234,7 +239,7 @@ impl Session {
         let mut details: Vec<(String, Option<i64>, String)> = vec![];
         let subjects: Vec<(usize, String)> = people.iter().enumerate().filter_map(|(i, p)| self.uuid_of(p).map(|u| (i, u))).collect();
         let mut seen: HashMap<String, usize> = HashMap::new();
-        for chunk in subjects.chunks(PRESENCE_BATCH) {
+        for chunk in presence_batches(&subjects) {
             let ids: Vec<&str> = chunk.iter().map(|(_, u)| u.as_str()).collect();
             match self.http("POST", &self.url("apheleia", "/compositions"), Some(json!({"subjects": ids}))) {
                 Ok(v) => for s in v["statusList"].as_array().into_iter().flatten() {
@@ -274,7 +279,7 @@ impl Session {
         let mut ids: Vec<String> = people.iter().filter_map(|p| self.uuid_of(p)).collect();
         ids.sort();
         ids.dedup();
-        for chunk in ids.chunks(PRESENCE_BATCH) {
+        for chunk in presence_batches(&ids) {
             let now = now_ms();
             let users: Vec<(String, bool)> = chunk.iter().map(|u| (u.clone(), self.subs.refresh(u, now))).collect();
             let refresh = users.iter().filter(|(_, r)| *r).count();

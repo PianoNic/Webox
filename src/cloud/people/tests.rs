@@ -193,3 +193,17 @@ fn people_requests_send_the_bearer_only_to_webex() {
         assert_eq!(with_bearer(agent.get(u), u, "T").header("Authorization"), None, "{u}");
     }
 }
+
+/// apheleia refuses more than 50 subjects per request (400 "Exceeded batch size limit of 50"): 120 contacts go as three
+/// requests of at most 50, in order, covering every id once (snapshot and usersub subscribe alike).
+#[test]
+fn presence_requests_carry_at_most_50_ids() {
+    let ids: Vec<String> = (0..120).map(|i| format!("00000000-0000-0000-0000-{i:012}")).collect();
+    let batches: Vec<&[String]> = presence_batches(&ids).collect();
+    assert_eq!(batches.iter().map(|b| b.len()).collect::<Vec<_>>(), [50, 50, 20]);
+    assert_eq!(batches.concat(), ids, "every id once, in order");
+    for b in &batches {
+        let users: Vec<(String, bool)> = b.iter().map(|u| (u.clone(), true)).collect();
+        assert!(subscribe_body(&users)["users"].as_array().is_some_and(|a| a.len() <= 50));
+    }
+}
