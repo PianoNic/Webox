@@ -552,3 +552,71 @@ fn the_other_side_leaving_makes_us_leave() {
     assert!(!leave_due(&view("LEFT", true), true));
     assert!(!leave_due(&view("JOINED", false), true));
 }
+
+/// Manual, live: a group space meeting between the two test accounts only, headless (`audio::NO_DEVICES`: silence out,
+/// nothing played). Run once per account, each with its own profile (`APPDATA`), `WEBOX_DEBUG_LOG=1` for the media report:
+/// `LIVE_ROLE=a` creates the space `LIVE_SPACE` (a title starting with "webox-meeting-test") with `LIVE_PEER` if it is
+/// missing and starts its meeting; `LIVE_ROLE=b` joins it `LIVE_JOIN_AFTER` s (default 30) after it sees the space. Each
+/// stays `LIVE_HOLD` s (a: 150, b: 90) after it is connected, then hangs up. Refuses unless every member of the space and
+/// the signed-in account are test accounts (`webox-test-…`), so it never reaches a person.
+#[test]
+#[ignore]
+fn live_space_meeting() {
+    use crate::cloud::spaces_ext::SpaceOp;
+    assert_eq!(std::env::var("WEBOX_LIVE_CALL_OK").as_deref(), Ok("yes-the-user-asked-for-it"), "live calls need explicit permission");
+    assert!(std::env::var(GUARD_ENV).unwrap_or_default().trim().is_empty(), "the call guard blocks space meetings: unset {GUARD_ENV}");
+    let test_account = |e: &str| e.to_ascii_lowercase().starts_with("webox-test-");
+    let role = std::env::var("LIVE_ROLE").unwrap_or_default();
+    assert!(role == "a" || role == "b", "LIVE_ROLE=a|b");
+    let title = std::env::var("LIVE_SPACE").unwrap_or_default();
+    assert!(title.starts_with("webox-meeting-test"), "LIVE_SPACE must be a test space (webox-meeting-test…)");
+    let peer = std::env::var("LIVE_PEER").unwrap_or_default();
+    assert!(test_account(&peer), "LIVE_PEER must be the other test account");
+    let secs = |k: &str, d: u64| Duration::from_secs(std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d));
+    let (hold, join_after) = (secs("LIVE_HOLD", if role == "a" { 150 } else { 90 }), secs("LIVE_JOIN_AFTER", 30));
+    crate::media::audio::NO_DEVICES.store(true, Ordering::Relaxed);
+    let dir = std::path::Path::new(&std::env::var("APPDATA").unwrap()).join("WebOx");
+    let s = crate::system::load_settings(&dir);
+    let kms = s["refresh_token"].as_str().filter(|r| !r.is_empty()).map(|r| (r.to_string(), crate::cloud::auth::saved_broker(s["idbroker_base"].as_str())));
+    let c = crate::cloud::start(s["token"].as_str().unwrap_or("").to_string(), s["device"].as_str().map(String::from), kms);
+    let t0 = Instant::now();
+    let say = |m: &str| println!("{:7.2} {role} {m}", t0.elapsed().as_secs_f32());
+    let choice = audio::Choice { volume: 0.0, ..audio::Choice::default() };
+    let (mut me_ok, mut created, mut seen_at, mut asked, mut up, mut hung) = (false, false, None::<Instant>, false, None::<Instant>, false);
+    let mut space: Option<String> = None;
+    while t0.elapsed() < Duration::from_secs(420) {
+        if let (Some(id), Some(at), false) = (&space, seen_at, asked) {
+            if role == "a" || at.elapsed() >= join_after { asked = true; say("JoinSpace"); c.req(Req::Call(CallReq::JoinSpace(id.clone(), choice.clone()))); }
+        }
+        if up.is_some_and(|t| t.elapsed() >= hold) && !hung { hung = true; say("hanging up"); c.req(Req::Call(CallReq::HangUp)); }
+        match c.rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(Resp::Me(p)) => { me_ok = test_account(&p.email); assert!(me_ok, "signed in as someone else than a test account"); say("signed in as a test account"); }
+            Ok(Resp::Spaces(list)) if me_ok && space.is_none() => match list.iter().find(|x| !x.direct && x.title == title) {
+                Some(x) if !x.participants.is_empty() => {
+                    assert!(x.participants.iter().all(|p| test_account(&p.email) || test_account(&p.id)), "the space has members that are no test accounts");
+                    assert!(x.participants.len() >= 2, "the peer is not in the space yet");
+                    say(&format!("space found ({} members, all test accounts)", x.participants.len()));
+                    space = Some(x.id.clone());
+                    seen_at = Some(Instant::now());
+                }
+                Some(_) => {}
+                None if role == "a" && !created => { created = true; say("creating the space"); c.req(Req::SpaceOp(SpaceOp::CreateWith { title: title.clone(), people: vec![peer.clone()] })); }
+                None => {}
+            },
+            Ok(Resp::List(crate::cloud::live_list::ListPatch::Meeting { space: sp, active, .. })) if space.as_ref() == Some(&sp) => say(&format!("space meeting {}", if active { "running" } else { "over" })),
+            Ok(Resp::Call(e)) => {
+                say(&format!("call {:?}", e.state));
+                match e.state {
+                    CallState::Connected => { up.get_or_insert_with(Instant::now); }
+                    CallState::Ended(_) => { std::thread::sleep(Duration::from_secs(3)); say(&format!("SUMMARY connected for {:.0} s", up.map_or(0.0, |t| t.elapsed().as_secs_f32()))); return; }
+                    _ => {}
+                }
+            }
+            Ok(Resp::Error(e)) => say(&format!("error {}", scrub(&e))),
+            Ok(Resp::AuthFailed(_)) => { say("auth failed"); return }
+            _ => {}
+        }
+    }
+    if up.is_some() && !hung { c.req(Req::Call(CallReq::HangUp)); std::thread::sleep(Duration::from_secs(3)); }
+    panic!("no meeting within the time limit");
+}

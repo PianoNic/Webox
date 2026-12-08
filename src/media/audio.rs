@@ -353,7 +353,13 @@ fn mic_err(e: impl std::fmt::Display) -> String { format!("{}: {e}", crate::tr!(
 fn speaker_err(e: impl std::fmt::Display) -> String { format!("{}: {e}", crate::tr!("ComputerAudioOptionsView", "Speaker")) }
 fn unsupported(f: cpal::SampleFormat) -> String { crate::trq!("Format {{0}} is not supported", format!("{f:?}")) }
 
+/// Tests only: no device is opened (the live call tests run headless; a call then sends silence and plays nothing).
+#[cfg(test)]
+pub static NO_DEVICES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn open_streams(io: &Arc<Io>, input: Option<&str>, output: Option<&str>) -> Result<(Vec<cpal::Stream>, String), String> {
+    #[cfg(test)]
+    if NO_DEVICES.load(Ordering::Relaxed) { return Ok((vec![], "no devices (test)".into())); }
     let mut streams = vec![];
     let mut info = vec![];
     if let Some(dev) = input.and_then(|i| pick(i, true)) {

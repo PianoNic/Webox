@@ -217,11 +217,12 @@ impl Session {
         self.adopt(&r, media, corr, false, None)
     }
 
-    /// "Meet" / "Join" in a group space: like the official client, the space's meeting is joined on its locus
-    /// (`POST {locusUrl}/participant`) when the conversation has one, else created with the space as the invitee
-    /// (`POST /loci/call`, `invitee.address` = the conversation url). A locus join the server refuses (4xx: gone, ended,
-    /// not allowed) falls back to `/loci/call`. Audio only: the server mixes everyone into our single audio line
-    /// (`preferTranscoding`).
+    /// "Meet" / "Join" in a group space: like the official client, the space's meeting is a Webex meeting tied to the
+    /// space (`space_meeting.rs`): `spaceInstant` on the user's Webex site gives it (created by the first member, the same
+    /// one for everybody after), then it is joined on its locus or called on its Locus cluster with its `permissionToken`.
+    /// Without a Webex site the old Spark space meeting is tried: the space's locus (`POST {locusUrl}/participant`), else
+    /// `POST /loci/call` with the conversation url as the invitee. Audio only: the server mixes everyone into our single
+    /// audio line (`preferTranscoding`).
     pub(super) fn join_space(&mut self, id: &str, choice: &audio::Choice) -> Result<(), String> {
         // the test guard allows calls to one address only: a space meeting reaches everyone in the space
         if std::env::var(GUARD_ENV).ok().is_some_and(|g| !g.trim().is_empty()) { return Err(crate::trq!("Test guard active: no space meetings.").into_owned()); }
@@ -231,6 +232,11 @@ impl Session {
         let Some(sp) = self.spaces.get(id).filter(|s| !s.direct).cloned() else { return Err(crate::trq!("Meetings are only available in group spaces.").into_owned()) };
         let conv = self.typing.conv_url.get(id).cloned().unwrap_or_default();
         let (on_locus, conv) = space_join_target(&sp.locus_url, &conv).ok_or_else(|| crate::trq!("No meeting address is known for this space.").into_owned())?;
+        // the meeting is asked for before the microphone opens
+        let meeting = match conv.is_empty() {
+            true => None,
+            false => self.space_instant(&conv).map_err(|e| { dbg_conn(&format!("call: space meeting: spaceInstant failed: {}", scrub(&e))); crate::trq!("Starting the meeting failed: {{0}}", scrub(&e)) })?,
+        };
         let (media, offer) = self.prepare_media(choice)?;
         self.calls.last_dial = Some(Instant::now());
         let corr = jose::uuid();
@@ -238,8 +244,9 @@ impl Session {
             dbg_conn("call: space meeting: POST /loci/call (space as invitee, with ROAP offer)");
             s.http("POST", &s.url("locus", "/loci/call?alternateRedirect=true"), Some(join_body(s.device_body(), &corr, &offer, s.calls.muted, Some(&conv))))
         };
-        let r = match on_locus {
-            Some(l) => {
+        let r = match (meeting, on_locus) {
+            (Some(m), _) => self.join_meeting(&m, join_body(self.device_body(), &corr, &offer, self.calls.muted, None)),
+            (None, Some(l)) => {
                 dbg_conn("call: space meeting: POST /participant on the space's locus (with ROAP offer)");
                 match self.http("POST", &format!("{l}/participant"), Some(join_body(self.device_body(), &corr, &offer, self.calls.muted, None))) {
                     Err(e) if http_status(&e).is_some_and(|c| (400..500).contains(&c)) && !conv.is_empty() => {
@@ -249,11 +256,12 @@ impl Session {
                     r => r,
                 }
             }
-            None => create(self),
+            (None, None) => create(self),
         };
         let r = match r {
             Ok(r) => r,
-            // Webex does not allow a meeting here (the self space answers 403 to both): say so and hide the button.
+            // Webex does not allow a meeting here (the self space answers 403 to both): say so and hide the button. The
+            // retired Spark space meeting's 403s are no refusal (`can_call::is_refusal`): the button stays.
             Err(e) if super::can_call::is_refusal(&e) => {
                 media.close(); self.release_audio();
                 dbg_conn(&format!("call: space meeting refused, calling hidden in this space for the session: {}", scrub(&e)));

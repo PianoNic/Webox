@@ -5,7 +5,8 @@
 //! The rules, first match wins:
 //!   1. the account lacks the call-initiation entitlement (`squared-call-initiation` is `false` among the device's
 //!      entitlement toggles; absent = not known, allowed);
-//!   2. Webex already refused a call or meeting here this session (`refuse`, a 403 on join / create / dial);
+//!   2. Webex already refused a call or meeting here this session (`refuse`, a 403 on join / create / dial; not the 403s
+//!      that only say the retired Spark space meeting was asked for, `space_meeting::retired`);
 //!   3. the space is closed (`Space::closed`: a read-only 1:1, or the other person has left);
 //!   4. I am the only participant: a group space with nobody else (the "Webex space for <name>" self space, where the
 //!      locus join and `POST /loci/call` both answer 403) or a 1:1 whose partner is gone;
@@ -98,8 +99,9 @@ pub fn can_call_logged(space: &Space, me: &Person, ent: Entitlements) -> bool {
     }
 }
 
-/// A join / create / dial error that means Webex does not allow calling there (HTTP 403).
-pub(super) fn is_refusal(err: &str) -> bool { crate::cloud::http_status(err) == Some(403) }
+/// A join / create / dial error that means Webex does not allow calling there (HTTP 403). The 403s that only say the
+/// retired Spark space meeting was asked for (`space_meeting::retired`) are no refusal: the space meeting is still allowed.
+pub(super) fn is_refusal(err: &str) -> bool { crate::cloud::http_status(err) == Some(403) && !super::space_meeting::retired(err) }
 
 #[cfg(test)]
 mod tests {
@@ -175,5 +177,8 @@ mod tests {
         assert!(is_refusal("POST https://locus-a.wbx2.com/locus/api/v1/loci/call → 403 {\"message\":\"No permission\"}"));
         assert!(!is_refusal("POST https://locus-a.wbx2.com/x → 500 oops"));
         assert!(!is_refusal("timed out"));
+        // the retired Spark space meeting: the wrong way to meet, not "no meetings here"
+        assert!(!is_refusal(r#"POST https://locus-a.wbx2.com/locus/api/v1/loci/l/participant → 403 {"errorCode":2403134,"message":"This meeting isn't available because its meeting type is no longer supported"}"#));
+        assert!(!is_refusal(r#"POST https://locus-a.wbx2.com/locus/api/v1/loci/call → 403 {"errorCode":2409118,"message":"This user is not eligible to be dial using the space url"}"#));
     }
 }
