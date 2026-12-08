@@ -111,12 +111,13 @@ impl App {
         self.save_drafts();
     }
 
-    /// Esc priority: cancel the mention search -> cancel edit mode -> cancel the thread reply.
+    /// Esc priority (open popups are closed before this): cancel edit mode -> cancel the mention search -> cancel the thread
+    /// reply. An edit goes first: a query without a popup (e.g. ":zzzz" at the end) must not take the Esc.
     pub(super) fn composer_escape(&mut self, st: &mut St, id: &str) {
-        if st.emoji_q.is_some() { st.emoji_cancel = st.emoji_q.as_ref().map(|q| q.0); return; }
-        if st.ment_q.is_some() { st.ment_cancel = st.ment_q.as_ref().map(|q| q.0); return; }
         // Cancelling an edit hides the overlay and brings the space's own draft back.
         if matches!(self.compose, Compose::Edit { .. }) { self.end_edit(id); return; }
+        if st.emoji_q.is_some() { st.emoji_cancel = st.emoji_q.as_ref().map(|q| q.0); return; }
+        if st.ment_q.is_some() { st.ment_cancel = st.ment_q.as_ref().map(|q| q.0); return; }
         self.compose = Compose::New;
     }
 

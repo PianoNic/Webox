@@ -28,6 +28,8 @@ struct St {
     rows: usize, confirm_all: bool, was_focused: bool,
     /// The edited message the field was last focused for (`edit_focus_due`).
     edit_focused: Option<String>,
+    /// The message being edited in the previous frame.
+    edit_prev: Option<String>,
 }
 
 /// No extra row inside the composer while editing: the 56 pt title sits above the input box (ui/edit_overlay.rs).
@@ -97,7 +99,7 @@ fn set_sel(ctx: &egui::Context, a: usize, b: usize) {
     state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))));
     state.store(ctx, cid);
 }
-/// An edit just started (menu "Edit message", the hover pencil, Shift+Up): the edit field takes the keyboard in the frame it
+/// An edit just started (menu "Edit message", the hover pencil, Up / Shift+Up): the edit field takes the keyboard in the frame it
 /// appears, with the caret after the text (`len` chars), so typing goes on at once. `editing`: the message being edited now;
 /// `seen`: the one the field was last focused for (kept in `St`). True once per started edit.
 fn edit_focus_due(editing: Option<&str>, seen: Option<&str>) -> bool { editing.is_some() && editing != seen }
@@ -144,8 +146,8 @@ fn em_none(items: &[&eac::Item]) -> bool { items.is_empty() }
 /// The field's focus filter (egui's `Memory::begin_pass` moves / drops the focus on keys the filter does not match). While the
 /// emoji or mention popup is open, Tab picks the row and Esc only closes the popup, so both keep the focus in the field. The
 /// arrows always stay in the field (TextEdit's default).
-fn focus_filter(popup_open: bool) -> egui::EventFilter {
-    egui::EventFilter { tab: popup_open, escape: popup_open, horizontal_arrows: true, vertical_arrows: true }
+fn focus_filter(popup_open: bool, editing: bool) -> egui::EventFilter {
+    egui::EventFilter { tab: popup_open, escape: popup_open || editing, horizontal_arrows: true, vertical_arrows: true }
 }
 
 /// The composer's own popup layers (emoji suggestions, mention list): a press on them keeps the field's focus.
@@ -181,12 +183,15 @@ mod tests {
     #[test]
     fn popup_keeps_esc_and_tab_in_the_field() {
         let key = |k| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
-        let open = super::focus_filter(true);
-        let closed = super::focus_filter(false);
+        let open = super::focus_filter(true, false);
+        let closed = super::focus_filter(false, false);
         // Matches = the field keeps the key (egui does not move / drop the focus).
         assert!(open.matches(&key(egui::Key::Escape)) && open.matches(&key(egui::Key::Tab)));
         assert!(!closed.matches(&key(egui::Key::Escape)), "no popup: Esc goes on (edit / reply cancel, then focus)");
         assert!(!closed.matches(&key(egui::Key::Tab)), "no popup: Tab moves the focus as usual");
+        // Editing: Esc stays in the field and cancels the edit; Tab still moves the focus.
+        let editing = super::focus_filter(false, true);
+        assert!(editing.matches(&key(egui::Key::Escape)) && !editing.matches(&key(egui::Key::Tab)));
         for f in [open, closed] { assert!(f.matches(&key(egui::Key::ArrowLeft)) && f.matches(&key(egui::Key::ArrowUp))); }
     }
 

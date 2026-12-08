@@ -25,6 +25,13 @@ impl App {
             let (r, _) = ui.allocate_exact_size(area.size(), Sense::click_and_drag());
             ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(191)); // #000000 @ 0.75
         });
+        // Esc with nothing focused (e.g. after a click on the dark overlay) cancels the edit too; a focused edit field handles
+        // Esc itself (ui/composer). Not while a picker is open: that Esc only closes the picker.
+        let picker_open = self.emoji_picker_open(&ctx) || super::gif_picker::gif_picker_open();
+        if !picker_open && ctx.memory(|m| m.focused().is_none()) && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.end_edit(&space.id);
+            return;
+        }
         // The holder at the top: title + the input box in edit mode.
         let edit_h = self.composer_height(&ctx);
         let panel = Rect::from_min_size(area.min, Vec2::new(area.width(), (TITLE_H + edit_h).min(area.height())));

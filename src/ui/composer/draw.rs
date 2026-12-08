@@ -18,8 +18,12 @@ impl App {
         let edit = matches!(self.compose, Compose::Edit { .. });
         // A started edit: the edit field gets the keyboard now, caret after the text (every entry point and look draws it here).
         let editing_msg = match &self.compose { Compose::Edit { msg } => Some(msg.clone()), _ => None };
+        // Asked again until the edit field starts a frame with the focus: the overlay's first frame drops the request, and the
+        // focus that frame starts with is still the space's own box (same id).
+        let had_focus = ctx.memory(|m| m.has_focus(cid)) && st.edit_prev == editing_msg;
         if edit_focus_due(editing_msg.as_deref(), st.edit_focused.as_deref()) { focus_at_end(&ctx, self.drafts.get(&id).map_or(0, |d| d.chars().count())); }
-        st.edit_focused = editing_msg;
+        if editing_msg.is_none() || had_focus { st.edit_focused = editing_msg.clone(); }
+        st.edit_prev = editing_msg;
         // Finished dialogs / captures, the file shortcuts (Ctrl+O, screen capture), download announcements.
         self.files_frame(&ctx, now);
         self.screen_capture_frame(&ctx, now);
@@ -438,16 +442,18 @@ impl App {
         // Sending (never in the frame that typing moved the focus here, ui/type_focus.rs).
         if want_send && super::super::type_focus::redirected_now(&ctx) { want_send = false; }
         if (want_send || now_send || update_hint) && !st.confirm_all { self.composer_send(&mut st, space, false, now); }
-        // Shift+Up in an empty box edits the last own message (EditLastMessage).
-        if focused && self.drafts.get(&id).is_none_or(|d| d.is_empty()) && ctx.input(|i| i.modifiers.shift && i.key_pressed(Key::ArrowUp)) {
-            if let Some(m) = self.messages.get(&id).and_then(|l| l.iter().rev().find(|m| m.mine && m.notice.is_empty())).cloned() { self.start_edit(&m); }
+        // Up or Shift+Up (Webex's EditLastMessage) in an empty box edits the last own message.
+        if focused && !edit && self.drafts.get(&id).is_none_or(|d| d.is_empty()) && ctx.input(|i| (i.modifiers.is_none() || i.modifiers.shift_only()) && i.key_pressed(Key::ArrowUp)) {
+            if let Some(m) = self.messages.get(&id).and_then(|l| l.iter().rev().find(|m| m.mine && m.notice.is_empty() && m.deleted == 0)).cloned() { self.start_edit(&m); }
         }
         let _ = (accept_emoji_at, accept_ment_at);
         // Esc / Tab with a popup open must stay in the field: the filter egui checks at the start of the NEXT frame, so it is set
         // from the popup state that frame will see (after this frame's typing / accepting / cancelling).
         let em_next = self.emoji_autocomplete_on() && st.emoji_q.as_ref().is_some_and(|(_, q)| !eac::search(q).is_empty());
         let mn_next = st.ment_q.as_ref().is_some_and(|(_, q)| !self.mention_cands(space, q).is_empty());
-        ctx.memory_mut(|m| m.set_focus_lock_filter(cid, focus_filter(em_next || mn_next)));
+        // While editing, Esc must reach the field too: it cancels the edit (egui would only drop the focus).
+        let editing_next = matches!(self.compose, Compose::Edit { .. });
+        ctx.memory_mut(|m| m.set_focus_lock_filter(cid, focus_filter(em_next || mn_next, editing_next)));
         st_put(&ctx, st);
     }
 }
