@@ -12,9 +12,17 @@
 //!   is not running, **every other state (DND, meeting, call, presenting, OOO, busy, away …) stops both timers** - a status
 //!   the user chose is never overridden.
 //!
-//! Input idle: on Windows the system-wide last input (`GetLastInputInfo`: any window, also while minimised; a locked screen
-//! has no input). Elsewhere the last input the window itself saw. With the screen locked there is no input, so the idle
-//! rule already stops the keepalive.
+//! Input idle is system-wide, so work in other apps counts: Windows `GetLastInputInfo` (any window, also while minimised),
+//! macOS `CGEventSourceSecondsSinceLastEventType`, Linux the desktop's idle monitor (platform/linux/idle.rs: GNOME Mutter,
+//! org.freedesktop.ScreenSaver, X11 XScreenSaver). Only without any of them the last input the window itself saw. A locked
+//! screen or a sleeping machine has no input, so the idle rule already lets Active lapse; like the desktop client, nothing
+//! is sent on lock or sleep, and the first input after unlock / wake sends Active within the 5 s poll.
+//! The idle clock is read only when a timer is due (Linux asks over D-Bus).
+//!
+//! Automatic states (call, meeting, presenting, calendar, unknown) stop the timers like the desktop client does, but they
+//! end on their own: should the self update that ends one be missed (a reconnect, a dropped event), the keepalive would stay
+//! off for the rest of the session and the status would lapse to Away while the user works. So while one lasts, my own
+//! snapshot is asked again every `SELF_RECHECK_MS`.
 //!
 //! Extra guard: the status menu sends "Away" as event type `inactive`. So a manual choice other than "Available" also
 //! stops the keepalive for its TTL (or until the user picks "Available" again); otherwise the inactive poll would turn a
@@ -29,6 +37,11 @@ pub const ACTIVE_WINDOW_LESS_S: u64 = 300;
 /// The inactive timer's period and input window.
 pub const INACTIVE_POLL_MS: i64 = 5000;
 pub const INACTIVE_WINDOW_S: u64 = 60;
+/// How often my own status is asked again while an automatic state holds the keepalive off.
+pub const SELF_RECHECK_MS: i64 = 60_000;
+
+/// States the services set and end on their own (not chosen by the user).
+fn automatic(status: &str) -> bool { matches!(status, "call" | "meeting" | "presenting" | "calendar" | "") }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -47,9 +60,11 @@ pub struct Keepalive {
     last: String,
     /// A manual status choice other than "Available" holds the keepalive until then (Unix ms; i64::MAX = no end).
     manual_until: Option<i64>,
+    /// While an automatic state holds the keepalive off: when my own status is asked again (Unix ms).
+    recheck_at: Option<i64>,
 }
 
-impl Default for Keepalive { fn default() -> Self { Keepalive { mode: Mode::Off, last: String::new(), manual_until: None } } }
+impl Default for Keepalive { fn default() -> Self { Keepalive { mode: Mode::Off, last: String::new(), manual_until: None, recheck_at: None } } }
 
 impl Keepalive {
     fn held(&self, now: i64) -> bool { self.manual_until.is_some_and(|u| now < u) }
@@ -61,12 +76,36 @@ impl Keepalive {
     /// My presence state as the services report it (snapshot or live update, or the answer to my own write).
     pub fn on_self_status(&mut self, status: &str, now: i64, delay_s: u64) {
         self.last = status.to_string();
+        self.recheck_at = None;
         if self.held(now) { self.mode = Mode::Off; return }
         match (status, self.mode) {
             ("active", Mode::Active { .. }) | ("inactive", Mode::Inactive { .. }) => {} // the timer is already running
             ("active", _) => self.start_active(now, delay_s),
             ("inactive", _) => self.mode = Mode::Inactive { due: now + INACTIVE_POLL_MS },
-            _ => self.mode = Mode::Off,
+            (s, _) => {
+                self.mode = Mode::Off;
+                if automatic(s) { self.recheck_at = Some(now + SELF_RECHECK_MS); }
+            }
+        }
+    }
+
+    /// The last self status seen.
+    pub fn last(&self) -> &str { &self.last }
+
+    /// Whether the next `tick` at `now` needs the idle clock (a timer or a manual choice's end is due).
+    pub fn due(&self, now: i64) -> bool {
+        self.manual_until.is_some_and(|u| now >= u) || match self.mode {
+            Mode::Off => false,
+            Mode::Active { due, .. } | Mode::Inactive { due } => now >= due,
+        }
+    }
+
+    /// `true` = ask for my own status now (an automatic state has held the keepalive off for `SELF_RECHECK_MS`); the
+    /// next ask follows `SELF_RECHECK_MS` later unless a self update arrives first.
+    pub fn self_recheck(&mut self, now: i64) -> bool {
+        match self.recheck_at {
+            Some(t) if now >= t && !self.held(now) => { self.recheck_at = Some(now + SELF_RECHECK_MS); true }
+            _ => false,
         }
     }
 
@@ -75,6 +114,7 @@ impl Keepalive {
         if status == "active" { self.manual_until = None; return }
         self.manual_until = Some(if ttl > 0 { now + ttl * 1000 } else { i64::MAX });
         self.mode = Mode::Off;
+        self.recheck_at = None;
     }
 
     /// One tick: `true` = send Active with ttl 600 now. `idle_s` = seconds since the last input; `delay_s` = a fresh random
@@ -140,7 +180,10 @@ fn system_idle_ms() -> Option<u64> {
     let s = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
     (s.is_finite() && s >= 0.0).then_some((s * 1000.0) as u64)
 }
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Linux: the desktop's idle monitor (platform/linux/idle.rs); None where there is none.
+#[cfg(target_os = "linux")]
+fn system_idle_ms() -> Option<u64> { crate::platform::linux::idle::idle_ms() }
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn system_idle_ms() -> Option<u64> { None }
 
 #[cfg(test)]
@@ -221,5 +264,71 @@ mod tests {
     #[test]
     fn delay_is_in_the_originals_range() {
         for _ in 0..200 { let d = random_delay(); assert!((ACTIVE_MIN_S..=ACTIVE_MAX_S).contains(&d)); }
+        // The next Active always goes out before the last one's TTL runs out.
+        assert!((ACTIVE_MAX_S as i64) < super::super::ACTIVE_TTL);
+    }
+
+    /// A fake idle clock over a working session: input every 30 s keeps Active going out every delay; a locked screen (no
+    /// input) sends nothing, so Active lapses on the server; the first input after unlock sends Active within the 5 s poll.
+    #[test]
+    fn working_locked_and_back_with_a_fake_idle_clock() {
+        let mut k = Keepalive::default();
+        k.on_self_status("active", T0, 420);
+        let (mut last_input, mut sent) = (T0, vec![]);
+        let run = |k: &mut Keepalive, from: i64, to: i64, input: bool, last_input: &mut i64, sent: &mut Vec<i64>| {
+            let mut t = from;
+            while t < to {
+                if input && (t - from) % 30_000 == 0 { *last_input = t; }
+                if k.due(t) && k.tick(t, ((t - *last_input) / 1000) as u64, 420) { sent.push(t); }
+                t += 1000;
+            }
+        };
+        // 30 min of work, mostly in other apps (the system-wide clock sees it).
+        run(&mut k, T0, T0 + 1_800_000, true, &mut last_input, &mut sent);
+        assert_eq!(sent.len(), 4, "every 420 s: {sent:?}");
+        assert!(sent.windows(2).all(|w| w[1] - w[0] < super::super::ACTIVE_TTL * 1000), "no gap reaches the TTL");
+        // Locked for 20 min: nothing is sent.
+        let n = sent.len();
+        run(&mut k, T0 + 1_800_000, T0 + 3_000_000, false, &mut last_input, &mut sent);
+        assert_eq!(sent.len(), n, "idle: Active lapses on the server");
+        assert!(matches!(k.mode, Mode::Inactive { .. }));
+        // Unlocked: the first input sends Active at the next 5 s poll.
+        run(&mut k, T0 + 3_000_000, T0 + 3_010_000, true, &mut last_input, &mut sent);
+        assert!(sent.last().is_some_and(|t| *t - (T0 + 3_000_000) <= INACTIVE_POLL_MS), "{sent:?}");
+    }
+
+    #[test]
+    fn the_idle_clock_is_read_only_when_due() {
+        let mut k = Keepalive::default();
+        assert!(!k.due(T0), "off");
+        k.on_self_status("active", T0, 420);
+        assert!(!k.due(T0 + 419_000) && k.due(T0 + 420_000));
+        k.on_manual("DoNotDisturb", 60, T0);
+        assert!(!k.due(T0 + 59_000) && k.due(T0 + 60_000), "a manual status's end is due");
+    }
+
+    /// A call / meeting stops the timers; should the update that ends it be missed, my status is asked again every minute
+    /// until one arrives. A status the user chose is not asked about.
+    #[test]
+    fn automatic_states_ask_for_my_status_again() {
+        let mut k = Keepalive::default();
+        k.on_self_status("active", T0, 420);
+        k.on_self_status("call", T0 + 1000, 420);
+        assert_eq!(k.mode, Mode::Off);
+        assert!(!k.self_recheck(T0 + 60_000));
+        assert!(k.self_recheck(T0 + 61_000));
+        assert!(!k.self_recheck(T0 + 62_000) && k.self_recheck(T0 + 121_000), "once a minute");
+        // The answer: Inactive (the Active lapsed during the call) → the poll restarts, no more asking.
+        k.on_self_status("inactive", T0 + 122_000, 420);
+        assert!(!k.self_recheck(T0 + 1_000_000));
+        assert!(k.tick(T0 + 127_000, 2, 420), "working: Active at once");
+        for s in ["DoNotDisturb", "OutOfOffice", "away", "busy"] {
+            k.on_self_status(s, T0, 420);
+            assert!(!k.self_recheck(T0 + 10_000_000), "{s}: not asked again");
+        }
+        // A manual choice holds everything, also the asking.
+        k.on_self_status("meeting", T0, 420);
+        k.on_manual("inactive", -1, T0 + 1);
+        assert!(!k.self_recheck(T0 + 10_000_000));
     }
 }

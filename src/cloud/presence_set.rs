@@ -29,6 +29,11 @@ pub const PRESENCE_FEATURE: &str = "user-presence-enabled";
 /// Body of `POST feature /features/users/<userId>/user`.
 pub fn feature_body(key: &str, val: Value) -> Value { json!({"key": key, "mutable": true, "val": val}) }
 
+/// The keepalive's timer in a word, for the debug log.
+fn keepalive_word(m: keepalive::Mode) -> &'static str {
+    match m { keepalive::Mode::Off => "off", keepalive::Mode::Active { .. } => "active", keepalive::Mode::Inactive { .. } => "inactive poll" }
+}
+
 fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 
 impl Session {
@@ -48,9 +53,25 @@ impl Session {
     /// when the keepalive says so (see cloud/keepalive.rs). Not before my user id is known.
     pub(super) fn keepalive_tick(&mut self) {
         let now = now_ms();
-        if let Some(st) = keepalive::take_self_status() { self.keep.on_self_status(&st, now, keepalive::random_delay()); }
+        if let Some(st) = keepalive::take_self_status() {
+            let before = (self.keep.last().to_string(), self.keep.mode);
+            self.keep.on_self_status(&st, now, keepalive::random_delay());
+            if before.0 != st || std::mem::discriminant(&before.1) != std::mem::discriminant(&self.keep.mode) {
+                dbg_conn(&format!("presence keepalive: my status {:?} -> {st:?}, timer {}", before.0, keepalive_word(self.keep.mode)));
+            }
+        }
         if self.user.is_empty() { return }
-        if self.keep.tick(now, keepalive::input_idle_s(now), keepalive::random_delay()) {
+        // An automatic state (call, meeting …) holds the keepalive: my own status is asked again, so a missed update that
+        // ended it can't leave the keepalive off (cloud/keepalive.rs).
+        if self.keep.self_recheck(now) {
+            if let Some(me) = self.me_person() {
+                let v = self.presence(&[me]);
+                super::people::send_presence(&self.out, v);
+            }
+        }
+        // The idle clock only when a timer is due (on Linux it is a D-Bus call).
+        let idle = if self.keep.due(now) { keepalive::input_idle_s(now) } else { u64::MAX };
+        if self.keep.tick(now, idle, keepalive::random_delay()) {
             dbg_conn("presence keepalive: Active, ttl 600");
             if let Err(e) = self.set_presence("active", ACTIVE_TTL) { dbg_conn(&format!("presence keepalive failed: {}", http_status(&e).map_or("transport".into(), |c| c.to_string()))); }
         }

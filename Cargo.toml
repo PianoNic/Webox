@@ -177,8 +177,9 @@ serde = { version = "1", features = ["derive"] }
 futures-util = "0.3"
 # GlobalShortcuts portal (Wayland global hotkeys).
 ashpd = { version = "0.11", default-features = false, features = ["tokio"] }
-# X11: XGrabKey hotkeys, EWMH work area, toast window placement / capture, popup shapes without a compositor (pure-Rust connection, no libxcb).
-x11rb = { version = "0.13", features = ["shape"] }
+# X11: XGrabKey hotkeys, EWMH work area, toast window placement / capture, popup shapes without a compositor, the idle time
+# (MIT-SCREEN-SAVER) for the presence keepalive (pure-Rust connection, no libxcb).
+x11rb = { version = "0.13", features = ["shape", "screensaver"] }
 # V4L2 cameras (raw ioctls / mmap / poll for Settings > Video); already in the tree.
 libc = "0.2"
 raw-window-handle = "0.6"
