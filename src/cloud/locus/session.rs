@@ -220,9 +220,9 @@ impl Session {
     /// "Meet" / "Join" in a group space: like the official client, the space's meeting is a Webex meeting tied to the
     /// space (`space_meeting.rs`): `spaceInstant` on the user's Webex site gives it (created by the first member, the same
     /// one for everybody after), then it is joined on its locus or called on its Locus cluster with its `permissionToken`.
-    /// Without a Webex site the old Spark space meeting is tried: the space's locus (`POST {locusUrl}/participant`), else
-    /// `POST /loci/call` with the conversation url as the invitee. Audio only: the server mixes everyone into our single
-    /// audio line (`preferTranscoding`).
+    /// No Webex site found: "Couldn't find your Webex Meetings site", and the log lists every lookup that failed. Only a
+    /// space without a known conversation url tries the old Spark space meeting: the space's locus
+    /// (`POST {locusUrl}/participant`). Audio only: the server mixes everyone into our single audio line (`preferTranscoding`).
     pub(super) fn join_space(&mut self, id: &str, choice: &audio::Choice) -> Result<(), String> {
         // the test guard allows calls to one address only: a space meeting reaches everyone in the space
         if std::env::var(GUARD_ENV).ok().is_some_and(|g| !g.trim().is_empty()) { return Err(crate::trq!("Test guard active: no space meetings.").into_owned()); }
@@ -235,7 +235,22 @@ impl Session {
         // the meeting is asked for before the microphone opens
         let meeting = match conv.is_empty() {
             true => None,
-            false => self.space_instant(&conv).map_err(|e| { dbg_conn(&format!("call: space meeting: spaceInstant failed: {}", scrub(&e))); crate::trq!("Starting the meeting failed: {{0}}", scrub(&e)) })?,
+            false => {
+                // never the retired way when the site is unknown: it only fails (403 2403134 / 2409118)
+                let site = self.webex_site().map_err(|fails| {
+                    dbg_conn(&format!("call: space meeting: no Webex site found, lookups failed: {fails}"));
+                    crate::trq!("Couldn't find your Webex Meetings site.").into_owned()
+                })?;
+                // the catalog's site-less host knows only accounts without a site of their own: 404 99009 "Cannot find the data"
+                let site_less = super::space_meeting::catalog_site(&self.svc).as_deref() == Some(site.as_str());
+                Some(self.space_instant(&site, &conv).map_err(|e| {
+                    dbg_conn(&format!("call: space meeting: spaceInstant failed{}: {}", if site_less { " on the catalog's site-less host" } else { "" }, scrub(&e)));
+                    match site_less && http_status(&e) == Some(404) {
+                        true => crate::trq!("Couldn't find your Webex Meetings site.").into_owned(),
+                        false => crate::trq!("Starting the meeting failed: {{0}}", scrub(&e)),
+                    }
+                })?)
+            }
         };
         let (media, offer) = self.prepare_media(choice)?;
         self.calls.last_dial = Some(Instant::now());

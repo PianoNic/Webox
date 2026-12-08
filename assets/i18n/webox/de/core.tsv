@@ -56,6 +56,7 @@ No meeting address is known for this space.	Für diesen Bereich ist keine Meetin
 Joining the meeting failed: {{0}}	Meeting beitreten fehlgeschlagen: {{0}}
 Starting the meeting failed: {{0}}	Meeting starten fehlgeschlagen: {{0}}
 The meeting has no join address.	Das Meeting hat keine Beitrittsadresse.
+Couldn't find your Webex Meetings site.	Deine Webex Meetings-Site wurde nicht gefunden.
 Calling isn't available in this space.	Anrufe sind in diesem Bereich nicht verfügbar.
 Calling isn't available.	Anrufe sind nicht verfügbar.
 Call: unexpected answer (keys: {{0}})	Anruf: unerwartete Antwort (keys: {{0}})

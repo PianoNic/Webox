@@ -6,9 +6,13 @@
 //! url answers 403 403060 "v0 Spark or v1 Space is no longer supported". Webex now ties an ad-hoc Webex meeting to the
 //! space (a "unified space meeting"; the device policy `support-adhoc-usm`). webex-js-sdk (plugin-meetings,
 //! `MeetingInfoV2.createAdhocSpaceMeeting`, `Meetings.fetchUserPreferredWebexSite`, `MeetingUtil.joinMeeting`):
-//!   1. the user's Webex site: `GET {hydra}/meetingPreferences` (`sites[]`, the `default` one, else the first), else
-//!      `GET {conversation}/users` (`userPreferences.userPreferencesItems.preferredWebExSite`). Webox asks the second
-//!      first: it needs no meeting scope on the token, the first one answers 403 without it;
+//!   1. the user's Webex site (`Session::webex_site`, the first source that names one; see `SITE_SOURCES`). The SDK asks
+//!      `GET {hecate}/meetingPreferences`, then `GET {conversation}/users`; the official desktop client, when the user has
+//!      no preferred site ("Prefer site is empty, try to get from U2C", "Param site is empty, will find
+//!      webex-appapi-service in U2C"), takes the host of the catalog's `webex-appapi-service` (`https://<host>/wbxappapi/v1`):
+//!      the account has no Meetings site of its own then (no Meetings license). That host answers `spaceInstant` for an
+//!      account with a site of its own with 404 99009 "Cannot find the data", so it is the last source, and its 404 reads
+//!      as "no site";
 //!   2. `GET {conversationUrl}?includeParticipants=true`, then `POST https://{site}/wbxappapi/v2/meetings/spaceInstant`
 //!      (`title` = the conversation's `displayName`, `spaceUrl`, `keyUrl` = its `encryptionKeyUrl`, `kroUrl` = its
 //!      `kmsResourceObjectUrl`, `invitees[{email, ciUserUuid}]`, `schedule: false`). Every member gets the same meeting:
@@ -19,7 +23,8 @@
 //!      `invitee.address` = `meetingJoinUrl` (else `sipUri`, else `wbxmn:{meetingNumber}`); both with the
 //!      `permissionToken` and the usual ROAP OFFER.
 //!
-//! Without a Webex site the SDK falls back to the old way, and so does Webox (`session::join_space`).
+//! Without a Webex site the SDK falls back to the old way. That way is retired (above), so Webox says "Couldn't find your
+//! Webex Meetings site" instead and logs every lookup that failed, with the service's error code.
 use super::*;
 
 /// Locus / meeting-info error codes that say "this is the retired way to meet in a space", not "you may not meet here".
@@ -49,11 +54,67 @@ pub fn preferred_site(user: &Value) -> Option<String> {
     site_host(user["userPreferences"]["userPreferencesItems"]["preferredWebExSite"].as_str()?)
 }
 
-/// The site from `GET {hydra}/meetingPreferences`: the default one, else the first (`parseDefaultSiteFromMeetingPreferences`).
+/// The site from `GET {hecate}/meetingPreferences` or the public `GET /meetingPreferences/sites`: the default one, else the
+/// first (`parseDefaultSiteFromMeetingPreferences`).
 pub fn default_site(prefs: &Value) -> Option<String> {
     let sites = prefs["sites"].as_array()?;
     let s = sites.iter().find(|s| s["default"].as_bool() == Some(true)).or(sites.first())?;
     site_host(s["siteUrl"].as_str()?)
+}
+
+/// The site from identity's `GET Users/me`: `userPreferences` holds `"preferredWebExSite":"<host>"` as a string (a list of
+/// them, or an object), else the sites the user has a license on (`trainSiteNames`, then `linkedTrainSiteNames`).
+pub fn identity_site(me: &Value) -> Option<String> {
+    let pref = |s: &str| s.split_once("preferredWebExSite").and_then(|(_, r)| r.split('"').map(str::trim).find(|p| !p.is_empty() && *p != ":")).and_then(site_host);
+    let prefs = &me["userPreferences"];
+    let from_prefs = match prefs {
+        Value::Array(a) => a.iter().filter_map(Value::as_str).find_map(pref),
+        Value::String(s) => pref(s),
+        Value::Object(_) => prefs["preferredWebExSite"].as_str().and_then(site_host),
+        _ => None,
+    };
+    let first = |k: &str| me[k].as_array().into_iter().flatten().filter_map(Value::as_str).find_map(site_host);
+    // a Meetings license names its site last: "MC_<id>_<site>"
+    let licensed = || me["licenseID"].as_array().into_iter().flatten().filter_map(Value::as_str).find_map(|l| site_host(l.rsplit('_').next()?));
+    from_prefs.or_else(|| first("trainSiteNames")).or_else(|| first("linkedTrainSiteNames")).or_else(licensed)
+}
+
+/// The site from the device registration's answer: a `preferredWebExSite` anywhere in it (`userPreferences`, settings).
+pub fn device_site(dev: &Value) -> Option<String> {
+    match dev {
+        Value::Object(m) => m.get("preferredWebExSite").and_then(Value::as_str).and_then(site_host).or_else(|| m.values().find_map(device_site)),
+        Value::Array(a) => a.iter().find_map(device_site),
+        _ => None,
+    }
+}
+
+/// The catalog services whose host serves `wbxappapi` without a site of the user's own: what the official client uses when
+/// the preferred site is empty.
+pub const APPAPI_SERVICES: [&str; 3] = ["webex-appapi-service", "wbxappapi", "meetingsapi"];
+
+/// The `wbxappapi` host the u2c catalog names (`APPAPI_SERVICES`, in order).
+pub fn catalog_site(svc: &std::collections::HashMap<String, String>) -> Option<String> {
+    APPAPI_SERVICES.iter().filter_map(|k| svc.get(*k)).find_map(|u| site_host(u.trim_start_matches("https://").split('/').next()?))
+}
+
+/// The session's cache of the site found (`svc` key): looked up once per sign-in.
+pub const SITE_KEY: &str = "@webexSite";
+/// The device registration's site (`svc` key, set at sign-in when the answer names one).
+pub const DEVICE_SITE_KEY: &str = "@deviceWebexSite";
+
+/// The site lookups, in the order they are tried: what needs no request first, the user's own preferred site before the
+/// sites the user is licensed on, and the catalog's site-less `wbxappapi` host last.
+pub const SITE_SOURCES: [&str; 6] = ["device registration", "conversation users", "identity me", "hecate meetingPreferences", "public API meetingPreferences/sites", "catalog webex-appapi-service"];
+
+/// Reads the site out of a lookup's answer.
+type SiteOf = fn(&Value) -> Option<String>;
+
+/// One lookup's outcome for the log: why it gave no site (`failure_log` form for a refused request).
+pub fn lookup_failure(source: &str, r: &Result<Value, String>) -> String {
+    match r {
+        Err(e) => format!("{source}: {}", crate::cloud::report::failure_log(e)),
+        Ok(_) => format!("{source}: answered without a site"),
+    }
 }
 
 pub fn space_instant_url(site: &str) -> String { format!("https://{site}/wbxappapi/v2/meetings/spaceInstant") }
@@ -95,22 +156,55 @@ pub fn with_permission(mut body: Value, token: &str) -> Value {
 }
 
 impl Session {
-    /// The user's Webex site (`None`: the account has none, or it could not be read).
-    fn webex_site(&self) -> Option<String> {
-        if let Some(s) = self.http("GET", &self.url("conversation", "/users"), None).ok().and_then(|u| preferred_site(&u)) { return Some(s) }
-        let hydra = self.svc.get("hydra").cloned().unwrap_or_else(|| crate::cloud::meetcall::HYDRA.to_string());
-        self.http("GET", &format!("{hydra}/meetingPreferences"), None).ok().and_then(|v| default_site(&v))
+    /// The user's Webex site: the first of `SITE_SOURCES` that names one, kept for the session. `Err`: none did; the text
+    /// lists every lookup and why it gave nothing (the service's whole error code and message for a refused request).
+    pub(super) fn webex_site(&mut self) -> Result<String, String> {
+        if let Some(s) = self.svc.get(SITE_KEY).filter(|s| !s.is_empty()) { return Ok(s.clone()) }
+        let mut fails = Vec::new();
+        let mut found = None;
+        for (i, source) in SITE_SOURCES.iter().enumerate() {
+            let none = |why: &str| format!("{source}: {why}");
+            let (r, site): (Result<Value, String>, SiteOf) = match i {
+                0 => match self.svc.get(DEVICE_SITE_KEY).filter(|s| !s.is_empty()) {
+                    Some(s) => { found = Some(s.clone()); break }
+                    None => { fails.push(none("no preferredWebExSite")); continue }
+                },
+                1 => (self.http("GET", &self.url("conversation", "/users"), None), preferred_site),
+                2 => {
+                    let base = self.svc.get("identity").cloned().unwrap_or_else(|| "https://identity.webex.com".into());
+                    (self.http("GET", &format!("{base}/identity/scim/v1/Users/me"), None), identity_site)
+                }
+                3 => match self.svc.get("hecate").cloned() {
+                    Some(h) => (self.http("GET", &format!("{h}/meetingPreferences"), None), default_site),
+                    None => { fails.push(none("not in the service catalog")); continue }
+                },
+                4 => (self.http("GET", &format!("{}/meetingPreferences/sites", crate::cloud::meetcall::HYDRA), None), default_site),
+                _ => match catalog_site(&self.svc) {
+                    Some(s) => { found = Some(s); break }
+                    None => { fails.push(none("not in the service catalog")); continue }
+                },
+            };
+            match r.as_ref().ok().and_then(site) {
+                Some(s) => { found = Some(s); break }
+                None => fails.push(lookup_failure(source, &r)),
+            }
+        }
+        let Some(s) = found else { return Err(fails.join("; ")) };
+        // every source before the one that named the site left one line
+        let from = SITE_SOURCES[fails.len().min(SITE_SOURCES.len() - 1)];
+        dbg_conn(&format!("call: space meeting: Webex site from {from}{}", if fails.is_empty() { String::new() } else { format!(" (before it: {})", fails.join("; ")) }));
+        self.svc.insert(SITE_KEY.into(), s.clone());
+        Ok(s)
     }
 
-    /// The space's meeting (`spaceInstant`): created when none exists yet, else the running one. `Ok(None)`: no Webex site.
-    pub(super) fn space_instant(&self, conv_url: &str) -> Result<Option<Value>, String> {
-        let Some(site) = self.webex_site() else { dbg_conn("call: space meeting: no Webex site known, the old space meeting is used"); return Ok(None) };
+    /// The space's meeting (`spaceInstant` on `site`): created when none exists yet, else the running one.
+    pub(super) fn space_instant(&self, site: &str, conv_url: &str) -> Result<Value, String> {
         let conv = self.http("GET", &format!("{conv_url}?includeParticipants=true&activitiesLimit=0"), None)?;
         dbg_conn(&format!("call: space meeting: POST spaceInstant ({} invitee(s))", conv["participants"]["items"].as_array().map_or(0, |a| a.len())));
-        let info = self.http("POST", &space_instant_url(&site), Some(space_instant_body(&conv)))?;
+        let info = self.http("POST", &space_instant_url(site), Some(space_instant_body(&conv)))?;
         dbg_conn(&format!("call: space meeting: {} meeting, status {}, role {}, locus {}", if info["unifiedSpaceMeeting"].as_bool() == Some(true) { "unified space" } else { "other" },
             st(&info, "status"), st(&info, "roleType"), if st(&info, "locusUrl").is_empty() { "not running yet" } else { "known" }));
-        Ok(Some(info))
+        Ok(info)
     }
 
     /// Joins the meeting of a `spaceInstant` answer with our OFFER (`body`: `join_body` without an invitee).
@@ -163,6 +257,78 @@ mod tests {
         assert_eq!(default_site(&json!({"sites": [{"siteUrl": "one.webex.com"}]})).as_deref(), Some("one.webex.com"));
         assert_eq!(default_site(&json!({"sites": []})), None);
         assert_eq!(space_instant_url("one.webex.com"), "https://one.webex.com/wbxappapi/v2/meetings/spaceInstant");
+    }
+
+    /// Identity's `Users/me` as it answers (made-up values): `userPreferences` is a list of `"key":"value"` strings.
+    #[test]
+    fn the_site_comes_from_identity_me() {
+        let me = json!({"userName": "a@example.com", "entitlements": ["basic-meeting", "spark"],
+            "licenseID": ["MC_00000000-0000-4000-8000-000000000001_lic.webex.com"],
+            "userPreferences": ["\"someOther\":\"x\"", "\"preferredWebExSite\":\"Pref.webex.com\""],
+            "trainSiteNames": ["train.webex.com"], "linkedTrainSiteNames": ["linked.webex.com"]});
+        assert_eq!(identity_site(&me).as_deref(), Some("pref.webex.com"));
+        // no preferred site: the licensed site, then the linked one
+        let mut m = me.clone();
+        m["userPreferences"] = json!(["\"preferredWebExSite\":\"\""]);
+        assert_eq!(identity_site(&m).as_deref(), Some("train.webex.com"));
+        m["trainSiteNames"] = json!([]);
+        assert_eq!(identity_site(&m).as_deref(), Some("linked.webex.com"));
+        m["linkedTrainSiteNames"] = json!([]);
+        assert_eq!(identity_site(&m).as_deref(), Some("lic.webex.com"), "the Meetings license names the site last");
+        // the other shapes of userPreferences
+        assert_eq!(identity_site(&json!({"userPreferences": {"preferredWebExSite": "obj.webex.com"}})).as_deref(), Some("obj.webex.com"));
+        assert_eq!(identity_site(&json!({"userPreferences": "\"preferredWebExSite\" : \"str.webex.com\""})).as_deref(), Some("str.webex.com"));
+        // a basic account: nothing
+        assert_eq!(identity_site(&json!({"userName": "a@example.com", "entitlements": ["basic-meeting"], "userPreferences": []})), None);
+        assert_eq!(identity_site(&json!({"userPreferences": ["\"preferredWebExSite\":\"evil.example.com\""]})), None);
+    }
+
+    /// The device registration's answer (made-up values): a `preferredWebExSite` anywhere in it.
+    #[test]
+    fn the_site_comes_from_the_device_registration() {
+        let dev = json!({"url": "https://wdm-a.wbx2.com/wdm/api/v1/devices/d1", "services": {"conversationServiceUrl": "https://conv-a.wbx2.com/conversation/api/v1"},
+            "userPreferences": {"preferredWebExSite": "dev.webex.com"}});
+        assert_eq!(device_site(&dev).as_deref(), Some("dev.webex.com"));
+        assert_eq!(device_site(&json!({"settings": [{"preferredWebExSite": "set.webex.com"}]})).as_deref(), Some("set.webex.com"));
+        assert_eq!(device_site(&json!({"url": "https://wdm-a.wbx2.com/wdm/api/v1/devices/d1", "features": {"user": []}})), None);
+        assert_eq!(device_site(&json!({"userPreferences": {"preferredWebExSite": ""}})), None);
+    }
+
+    /// `GET {hecate}/meetingPreferences` and the public API's `/meetingPreferences/sites` (made-up values).
+    #[test]
+    fn the_site_comes_from_the_meeting_preferences_services() {
+        let hecate = json!({"sites": [{"siteUrl": "a.webex.com", "default": false, "siteType": "MC"}, {"siteUrl": "b.webex.com", "default": true, "siteType": "MC"}],
+            "personalMeetingRoom": {"sipAddress": "x@a.webex.com"}});
+        assert_eq!(default_site(&hecate).as_deref(), Some("b.webex.com"));
+        let public = json!({"sites": [{"siteUrl": "pub.webex.com", "default": true}]});
+        assert_eq!(default_site(&public).as_deref(), Some("pub.webex.com"));
+        assert_eq!(default_site(&json!({"message": "missing required scopes"})), None);
+    }
+
+    /// The u2c catalog's site-less `wbxappapi` host, what the official client uses when the user has no preferred site.
+    #[test]
+    fn the_site_comes_from_the_catalog() {
+        let svc: std::collections::HashMap<String, String> = [("hecate", "https://hecate-a.wbx2.com/hecate/api/v1"),
+            ("webex-appapi-service", "https://appapi.webex.com/wbxappapi/v1"), ("webex-site-service", "https://appapi.webex.com/wbxsiteservice/siteservice/v1")]
+            .into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(catalog_site(&svc).as_deref(), Some("appapi.webex.com"));
+        assert_eq!(space_instant_url(&catalog_site(&svc).unwrap()), "https://appapi.webex.com/wbxappapi/v2/meetings/spaceInstant");
+        let other: std::collections::HashMap<String, String> = [("meetingsapi".to_string(), "https://m.webex.com/x".to_string())].into();
+        assert_eq!(catalog_site(&other).as_deref(), Some("m.webex.com"));
+        let evil: std::collections::HashMap<String, String> = [("webex-appapi-service".to_string(), "https://evil.example.com/wbxappapi/v1".to_string())].into();
+        assert_eq!(catalog_site(&evil), None);
+        assert_eq!(catalog_site(&Default::default()), None);
+    }
+
+    /// A lookup that gave nothing says why, with the service's whole error code and message.
+    #[test]
+    fn a_failed_lookup_keeps_its_error_code() {
+        let e = r#"GET https://webexapis.com/v1/meetingPreferences/sites → 403 {"errorCode":403,"message":"missing required scopes"}"#.to_string();
+        let l = lookup_failure("public API meetingPreferences/sites", &Err(e));
+        assert!(l.starts_with("public API meetingPreferences/sites: GET https://webexapis.com/v1/meetingPreferences/sites"), "{l}");
+        assert!(l.contains(r#"403 {"errorCode":403,"message":"missing required scopes"}"#), "{l}");
+        assert_eq!(lookup_failure("conversation users", &Ok(json!({}))), "conversation users: answered without a site");
+        assert_eq!(SITE_SOURCES.last(), Some(&"catalog webex-appapi-service"), "the site-less host only when the user has no site");
     }
 
     #[test]
