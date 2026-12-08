@@ -5,6 +5,7 @@ use std::collections::HashMap;
 pub mod fallback;
 pub mod round;
 mod round_measure;
+pub mod svg;
 
 /// A decoded message image: one or more frames (texture, delay in seconds); animated GIFs have several.
 /// `bytes` = texture memory (RGBA), `used` = the last pass it was asked for (for the memory budget).
@@ -20,7 +21,7 @@ const IMAGE_TEX_BUDGET: usize = 16 * 1024 * 1024;
 
 /// Message images are decoded on worker threads (a big picture or a long GIF would block the UI thread for tens to hundreds
 /// of ms); the textures are created there too (egui's texture manager is thread-safe) and handed back with the key's generation.
-struct Decoded { key: String, generation: u64, anim: Option<Anim> }
+struct Decoded { key: String, generation: u64, anim: Option<Anim>, svg: bool }
 struct Job { key: String, generation: u64, bytes: Vec<u8>, ctx: egui::Context }
 struct Decoder { tx: std::sync::mpsc::Sender<Job>, rx: std::sync::mpsc::Receiver<Decoded> }
 impl Decoder {
@@ -34,7 +35,8 @@ impl Decoder {
             let _ = std::thread::Builder::new().name(format!("image-decode-{i}")).spawn(move || loop {
                 let job = { let Ok(rx) = jobs.lock() else { break }; let Ok(j) = rx.recv() else { break }; j };
                 let anim = decode_anim(&job.ctx, &job.key, &job.bytes);
-                if done.send(Decoded { key: job.key, generation: job.generation, anim }).is_err() { break }
+                let svg = anim.is_none() && svg::is_svg(&job.bytes);
+                if done.send(Decoded { key: job.key, generation: job.generation, anim, svg }).is_err() { break }
                 job.ctx.request_repaint();
             });
         }
@@ -154,6 +156,18 @@ fn decode_anim(ctx: &egui::Context, key: &str, bytes: &[u8]) -> Option<Anim> {
     // GIF-picker thumbnails ("pick:") keep at most PICK_ANIM_BYTES of frames: dozens of them play at once.
     let (max_side, max_mem) = if key.starts_with("full:") { (1024, 64 * 1024 * 1024) } else if key.starts_with("pick:") { (MAX_FRAME_SIDE, PICK_ANIM_BYTES) } else { (MAX_FRAME_SIDE, MAX_ANIM_BYTES) };
     use image::AnimationDecoder;
+    // SVG (issue #172): checked and rasterised here, on the worker, at the size it is shown (thumbnail or viewer).
+    if svg::is_svg(bytes) {
+        let full = key.starts_with("full:");
+        return match svg::rasterise(bytes, if full { svg::FULL_SIDE } else { svg::THUMB_SIDE }, full) {
+            Ok(img) => {
+                let size = [img.width() as usize, img.height() as usize];
+                let tex = upload(ctx, format!("img:{key}"), &img, true);
+                Some(Anim { frames: vec![(tex, 1.0)], size, total: 1.0, start: None, paused_at: None, drawn: 0.0, bytes: size[0] * size[1] * 4 * 4 / 3, used: 0 })
+            }
+            Err(e) => { crate::cloud::dbg_conn(&format!("image decode failed: svg refused ({} bytes): {e}", bytes.len())); None }
+        };
+    }
     let fmt = image::guess_format(bytes).ok();
     if fmt == Some(image::ImageFormat::Gif) {
         let frames = gif_decoder(bytes).map(|d| d.into_frames());
@@ -254,6 +268,8 @@ pub struct Photos {
     generation: HashMap<String, u64>,
     decoding: HashMap<String, u64>,
     known_size: HashMap<String, [usize; 2]>,
+    /// Keys whose bytes are an SVG that was refused (`svg::rasterise`): shown as a file card instead of a picture.
+    svg_refused: std::collections::HashSet<String>,
     /// Texture memory of `image_tex`, and the pass whose finished decodes were last collected.
     tex_bytes: usize,
     collected: Option<u64>,
@@ -318,6 +334,7 @@ impl Photos {
             self.drop_decoded(&k);
             self.known_size.remove(&k);
             self.decoding.remove(&k);
+            self.svg_refused.remove(&k);
             *self.generation.entry(k.clone()).or_insert(0) += 1;
             self.images.insert(k, b);
         }
@@ -341,6 +358,7 @@ impl Photos {
                 continue
             }
             self.decoding.remove(&r.key);
+            if r.svg { self.svg_refused.insert(r.key.clone()); }
             if let Some(a) = &r.anim { self.tex_bytes += a.bytes; self.known_size.insert(r.key.clone(), a.size); }
             let mut anim = r.anim;
             if let Some(a) = &mut anim { a.used = pass; } // fresh: not "least recently drawn" before it was ever drawn
@@ -367,6 +385,18 @@ impl Photos {
     /// The encoded bytes of a message image (`key`, or `full:<key>` for the original) for the viewer's Kopieren /
     /// Speichern unter.
     pub fn image_bytes(&self, key: &str) -> Option<&[u8]> { self.images.get(key).map(|b| b.as_slice()) }
+    /// Whether the message picture `key` is an SVG that is not shown (refused by the checks, or named SVG and not drawable):
+    /// the message shows it as a file card.
+    pub fn svg_refused(&self, key: &str, mime: &str, name: &str) -> bool {
+        self.svg_refused.contains(key) || (svg::named_svg(mime, name) && matches!(self.image_tex.get(key), Some(None)))
+    }
+    /// The viewer opens an SVG whose original is the inline file itself: its bytes go in as `full:<key>`, rasterised at the
+    /// viewer's size (no download; a PNG thumbnail with an SVG original gets the original from the cloud as usual).
+    pub fn full_from_inline_svg(&mut self, key: &str) {
+        let full = format!("full:{key}");
+        if self.images.contains_key(&full) { return; }
+        if let Some(b) = self.images.get(key).filter(|b| svg::is_svg(b)).cloned() { self.add_images(vec![(full, b)]); }
+    }
     /// Whether the original behind thumbnail `key` was already asked for (`App::request_full_image`).
     pub fn full_requested(&self, key: &str) -> bool { self.full_requested.contains(key) }
     /// Whether a profile picture with that key (person id, uuid or lower-case e-mail) is loaded.
@@ -386,7 +416,7 @@ impl Photos {
     pub fn image_gray(&mut self, ctx: &egui::Context, key: &str) -> Option<(egui::TextureId, [usize; 2])> {
         if !self.gray_tex.contains_key(key) {
             let bytes = self.images.get(key)?;
-            let tex = decode_net(bytes).ok().map(|img| {
+            let tex = decode_net(bytes).ok().or_else(|| svg::still(bytes)).map(|img| {
                 let img = if img.width().max(img.height()) > MAX_FRAME_SIDE { img.thumbnail(MAX_FRAME_SIDE, MAX_FRAME_SIDE) } else { img };
                 upload(ctx, format!("gray:{key}"), &image::DynamicImage::ImageLumaA8(img.to_luma_alpha8()).to_rgba8(), true)
             });
@@ -430,6 +460,7 @@ impl Photos {
         if !self.image_tex.contains_key(key) {
             if cfg!(test) {
                 let a = decode_anim(ctx, key, &self.images[key]);
+                if a.is_none() && svg::is_svg(&self.images[key]) { self.svg_refused.insert(key.to_string()); }
                 if let Some(a) = &a { self.tex_bytes += a.bytes; self.known_size.insert(key.to_string(), a.size); }
                 self.image_tex.insert(key.to_string(), a);
             } else {
@@ -519,6 +550,7 @@ impl crate::App {
     /// types and files up to ~25 MB. When it arrives, `image_full` / `image_full_frame` return it.
     #[allow(dead_code)]
     pub(crate) fn request_full_image(&mut self, key: &str) {
+        self.photos.full_from_inline_svg(key);
         if self.photos.full_requested.insert(key.to_string()) {
             if let Some(c) = &self.client { c.req(crate::cloud::Req::FullImage(key.to_string())); }
         }

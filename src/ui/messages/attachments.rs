@@ -24,7 +24,9 @@ impl App {
         let mut gap = |h: &mut f32| { if !*first { *h += attach_gap(); } *first = false; };
         for a in &m.images {
             gap(&mut h);
-            h += if is_video(a) { video::card_size(a, wrap, self.video_known_size(ui.ctx(), a)).y } else { image_box(a, wrap, self.photos.image_size(ui.ctx(), &a.key)).y };
+            h += if is_video(a) { video::card_size(a, wrap, self.video_known_size(ui.ctx(), a)).y }
+                else if self.photos.svg_refused(&a.key, &a.mime, &a.name) { FILE_CARD_H }
+                else { image_box(a, wrap, self.photos.image_size(ui.ctx(), &a.key)).y };
         }
         for a in videos { gap(&mut h); h += video::card_size(a, wrap, self.video_known_size(ui.ctx(), a)).y; }
         if files > 0 { gap(&mut h); h += file_flow(files, wrap).2; } // the files' flow (gallery view)
@@ -41,7 +43,13 @@ impl App {
         let (mut idx, mut block) = (0usize, 0usize);
         let mut next = |y: &mut f32, h: f32| { block += 1; *y += h + if block < n_attach { attach_gap() } else { ATTACH_BOTTOM }; };
         for a in &m.images {
-            let h = if is_video(a) { self.video_block(ui, t, c, pos2(tx, *y), a, wrap, (&m.id, idx), true) } else { self.image_block(ui, c, pos2(tx, *y), a, wrap, (&m.id, idx), m.deleted != 0 && m.deleted != crate::extras::plugins::kept::STYLE_PLAIN) };
+            let h = if is_video(a) { self.video_block(ui, t, c, pos2(tx, *y), a, wrap, (&m.id, idx), true) }
+                else if self.photos.svg_refused(&a.key, &a.mime, &a.name) {
+                    // An SVG that may not be drawn (scripts, external references, too large): the file card, to save it.
+                    let cw = file_flow(1, wrap).1;
+                    self.file_chip(ui, t, c, Rect::from_min_size(pos2(tx, *y), Vec2::new(cw, FILE_CARD_H)), &a.name, a.size, (&m.id, idx), Some(&a.key));
+                    FILE_CARD_H
+                } else { self.image_block(ui, c, pos2(tx, *y), a, wrap, (&m.id, idx), m.deleted != 0 && m.deleted != crate::extras::plugins::kept::STYLE_PLAIN) };
             idx += 1;
             next(y, h);
         }

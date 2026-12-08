@@ -176,3 +176,75 @@ fn normal_pictures_still_decode_within_the_limits() {
     p.add(vec![("person".into(), png)]);
     assert!(p.texture(&ctx, "person").is_some());
 }
+
+const SVG: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
+<!-- a drawing -->
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><rect width="200" height="100" fill="#f00"/></svg>"##;
+
+#[test]
+fn svg_is_recognised_by_content_and_name() {
+    assert!(svg::is_svg(SVG.as_bytes()));
+    assert!(svg::is_svg(format!("\u{feff}  {SVG}").as_bytes())); // BOM and whitespace
+    assert!(svg::is_svg(b"<svg viewBox='0 0 1 1'/>"));
+    assert!(!svg::is_svg(b"<svgfoo/>") && !svg::is_svg(b"<html><svg/></html>") && !svg::is_svg(b"\x89PNG\r\n\x1a\n"));
+    let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
+    std::io::Write::write_all(&mut gz, SVG.as_bytes()).unwrap();
+    assert!(svg::is_svg(&gz.finish().unwrap())); // .svgz
+    assert!(svg::named_svg("image/svg+xml", "") && svg::named_svg("", "Logo.SVG") && !svg::named_svg("image/png", "a.png"));
+}
+
+#[test]
+fn svg_is_rasterised_to_the_requested_size() {
+    let thumb = svg::rasterise(SVG.as_bytes(), svg::THUMB_SIDE, false).unwrap();
+    assert_eq!(thumb.dimensions(), (200, 100)); // its own size: smaller than a thumbnail
+    assert_eq!(thumb.get_pixel(100, 50).0, [255, 0, 0, 255]);
+    assert_eq!(svg::rasterise(SVG.as_bytes(), 64, false).unwrap().dimensions(), (64, 32)); // scaled down to fit
+    assert_eq!(svg::rasterise(SVG.as_bytes(), svg::FULL_SIDE, true).unwrap().dimensions(), (2048, 1024)); // the viewer: scaled up
+    // Through the decode: thumbnail and viewer textures at their sizes.
+    let ctx = egui::Context::default();
+    let mut p = Photos::default();
+    p.add_images(vec![("s".into(), SVG.as_bytes().to_vec())]);
+    assert_eq!(p.image(&ctx, "s").unwrap().1, [200, 100]);
+    p.full_from_inline_svg("s");
+    assert_eq!(p.image(&ctx, "full:s").unwrap().1, [2048, 1024]);
+    assert!(!p.svg_refused("s", "image/svg+xml", "a.svg"));
+}
+
+#[test]
+fn hostile_svg_is_refused_and_shown_as_a_file() {
+    let deep = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">{}<rect width=\"10\" height=\"10\"/>{}</svg>", "<g>".repeat(500), "</g>".repeat(500));
+    let many = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\"/>{}</svg>", "<g/>".repeat(21_000));
+    let hostile = [
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script><rect width="10" height="10"/></svg>"#.to_string(),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"><use xlink:href="https://evil.example/x.svg#a"/><rect width="10" height="10"/></svg>"#.to_string(),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="url(https://evil.example/p)"/></svg>"#.to_string(),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1000000" height="1000000"><rect width="1000000" height="1000000"/></svg>"#.to_string(),
+        deep, many,
+        format!("<svg xmlns=\"http://www.w3.org/2000/svg\"><desc>{}</desc></svg>", "x".repeat(300 << 10)), // larger than the cap
+    ];
+    let ctx = egui::Context::default();
+    for (i, h) in hostile.iter().enumerate() {
+        assert!(svg::is_svg(h.as_bytes()), "case {i} is SVG");
+        assert!(svg::rasterise(h.as_bytes(), svg::THUMB_SIDE, false).is_err(), "case {i} refused");
+        let mut p = Photos::default();
+        p.add_images(vec![("h".into(), h.as_bytes().to_vec())]);
+        assert!(p.image(&ctx, "h").is_none(), "case {i} not drawn");
+        assert!(p.svg_refused("h", "", "drawing"), "case {i} falls back to the file card"); // known from the content alone
+    }
+    // A picture that is not SVG and fails is not turned into a file card unless it is named SVG.
+    let mut p = Photos::default();
+    p.add_images(vec![("x".into(), b"garbage".to_vec())]);
+    assert!(p.image(&ctx, "x").is_none());
+    assert!(!p.svg_refused("x", "image/png", "a.png") && p.svg_refused("x", "image/svg+xml", "a.svg"));
+}
+
+#[test]
+fn svg_is_rasterised_once_and_then_cached() {
+    let ctx = egui::Context::default();
+    let mut p = Photos::default();
+    p.add_images(vec![("s".into(), SVG.as_bytes().to_vec())]);
+    let before = svg::RASTERS.with(|n| n.get());
+    let first = p.image(&ctx, "s").unwrap().0;
+    for t in 0..10 { assert_eq!(p.image_frame(&ctx, "s", t as f64).unwrap().0, first); } // every frame: the same texture
+    assert_eq!(svg::RASTERS.with(|n| n.get()) - before, 1);
+}

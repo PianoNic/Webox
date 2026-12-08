@@ -51,7 +51,7 @@ impl App {
     /// thumbnail).
     pub(super) fn image_copy(&mut self, ctx: &egui::Context, key: &str) {
         let bytes = self.photos.image_bytes(&format!("full:{key}")).or_else(|| self.photos.image_bytes(key)).map(|b| b.to_vec());
-        if let Some(img) = bytes.and_then(|b| crate::assets::photos::decode_net(&b).ok()) {
+        if let Some(img) = bytes.and_then(|b| crate::assets::photos::decode_net(&b).ok().or_else(|| crate::assets::photos::svg::still(&b))) {
             let rgba = img.into_rgba8();
             ctx.copy_image(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()));
         }
@@ -60,7 +60,7 @@ impl App {
     /// "Save as" for a picture: the original file, named as it was shared ("Image.<ext>" when it has no name).
     pub(super) fn image_save(&mut self, key: &str, a: Option<&Attachment>) {
         let mut name = a.map(|a| a.name.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Image").into());
-        if !name.contains('.') { name.push_str(match a.map_or("", |a| a.mime.as_str()) { "image/gif" => ".gif", "image/jpeg" => ".jpg", "image/webp" => ".webp", _ => ".png" }); }
+        if !name.contains('.') { name.push_str(match a.map_or("", |a| a.mime.as_str()) { "image/gif" => ".gif", "image/jpeg" => ".jpg", "image/webp" => ".webp", "image/svg+xml" => ".svg", _ => ".png" }); }
         self.file_save_as(key, &name);
     }
 
