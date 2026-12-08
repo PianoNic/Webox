@@ -589,7 +589,7 @@ Call with `host.call(name, json)`. Results are JSON; `{}` means done. The number
 - **`ui.view.clear`** (1) — `{"id": "status"}` removes that view, `{}` all of the plugin's views. They also go when the
   plugin is switched off.
 - **`chats.spaces`**, **`chats.messages`**, **`chats.status`**, **`chats.sent`**, **`chats.provider`**, **`chats.typing`**,
-  **`chats.attachment`**, **`chats.notify`** (1) — conversations of another service in Webox, see
+  **`chats.attachment`**, **`chats.notify`**, **`chats.avatar`** (1) — conversations of another service in Webox, see
   [External chats](#reference). Safe from any thread.
 - **`video.source`** (1) — the answer to `video.play`, see [Video links](#reference). Safe from any thread.
 - **`plugin.data_dir`** (1) — `{}` → `{"path": "..."}`: the plugin's own folder (`plugin-files/<plugin key>` in Webox's
@@ -639,8 +639,10 @@ Methods (answer `{}` or `{"error"}`, safe from any thread):
   then shows with an empty list, e.g. before signing in). Without it (and for a plugin that predates it) the name is the
   plugin's own, the heading "&lt;name&gt; contacts" and the icon its initials. An SVG is checked like a theme's icon (at most
   256 KB, no scripts, entities, embedded documents or outside references, something visible) and drawn in its own colours; a
-  PNG may have 256 KB and 1024 x 1024 px. The icon is shown as a square with rounded corners, so draw it filling a square
-  view box. An icon that fails these checks refuses the whole call (`{"error"}` says why) and keeps the previous one.
+  PNG may have 256 KB and 1024 x 1024 px. An SVG is a mask, like Webox's own navigation icons: only its shape counts (its
+  colours are dropped) and it is drawn in the navigation's icon colour (at rest, selected, on the server bar's highlight), so
+  draw a one-colour glyph on a transparent background, filling a square view box as a 24 px icon does. A PNG keeps its
+  colours and is shown as a square with rounded corners. An icon that fails these checks refuses the whole call (`{"error"}` says why) and keeps the previous one.
 
 - **`chats.spaces`** — `{"label", "spaces": [{"id", "title", "direct"?, "unread"?}]}`. The plugin's whole list, in display
   order; it replaces the previous one. Messages of chats no longer listed are dropped.
@@ -672,6 +674,10 @@ Methods (answer `{}` or `{"error"}`, safe from any thread):
 - **`chats.attachment`** (v2) — `{"space", "message", "attachment", "data"}` (base64, at most 16 MB) or `{..., "error"}`:
   the bytes of a picture Webox asked for with the `chats.attachment` event. Bytes for a picture it did not ask for are
   refused. With an error the picture shows that it failed to load.
+- **`chats.avatar`** (v3) — `{"space", "data"}` or `{"person", "data"}` (base64 PNG, JPEG, GIF or WebP, at most 1 MB). The
+  picture of a chat (its row, instead of initials; the space must be listed) or of a person (the avatar of the messages whose
+  `author_id` it is). Each call replaces that one's picture; at most 2000 per plugin. Check `host.has("chats.avatar")`:
+  older versions of Webox lack it.
 - **`chats.notify`** (v2) — `{"space", "text", "author"?, "title"?, "mention"?}`. A desktop notification for a new
   message, shown like a Webex message's: quiet hours, Do not disturb, "mentions only" (`mention`), the preview setting
   and the taskbar flash apply, and nothing shows while that chat is open in the active window. A click opens the chat.

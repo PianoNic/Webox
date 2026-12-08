@@ -43,6 +43,10 @@ const EMOJI_MAX: usize = 32;
 const PICTURE_MAX: usize = 16 << 20;
 const PICTURES_WAITING_MAX: usize = 64 << 20;
 const ASKED_MAX: usize = 4000;
+/// `chats.avatar`: a picture's bytes; the chats and people with one per plugin; all avatars not yet taken by the window.
+const AVATAR_MAX: usize = 1 << 20;
+const AVATARS_MAX: usize = 2000;
+const AVATARS_WAITING_MAX: usize = 16 << 20;
 /// People typing per chat; notifications waiting for the window; the characters of a notification's text.
 const TYPERS_MAX: usize = 20;
 const NOTES_MAX: usize = 20;
@@ -58,9 +62,10 @@ const ICON_PX: u32 = 96;
 const PNG_MAX: usize = 256 << 10;
 const PNG_SIDE_MAX: u32 = 1024;
 
-/// The key of the made-up plugin of screenshot runs (`Plugins::sample_chats`), and its icon: a "T" on a rounded square.
+/// The key of the made-up plugin of screenshot runs (`Plugins::sample_chats`), and its icon: a "T" in a rounded square outline,
+/// one colour (drawn as a mask).
 pub const SAMPLE: &str = "sample.chats";
-const SAMPLE_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="14" fill="#5B5FC7"/><path d="M17 17h30v8H36v23h-8V25H17z" fill="#fff"/></svg>"##;
+const SAMPLE_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3.75" y="3.75" width="16.5" height="16.5" rx="4" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M8 8h8v1.5h-3.25V16.5h-1.5V9.5H8z" fill="#fff"/></svg>"##;
 
 /// The events a plugin listens to for what the person can do in its chats, besides `chats.send`.
 pub const REPLY: &str = "chats.reply";
@@ -85,9 +90,10 @@ struct Pending { space: String, text: Option<String>, at: Instant }
 #[derive(Default)]
 struct List { msgs: Vec<Message>, start: bool, older: Option<Instant>, generation: u32, touched: u64 }
 
-/// A plugin's icon, ready to become a texture; `id` changes with every new icon.
+/// A plugin's icon, ready to become a texture; `id` changes with every new icon. `mask`: an SVG, drawn as a mask in the colour of
+/// the navigation's own icons (white with the drawing's coverage as alpha); a PNG keeps its colours.
 #[derive(Clone)]
-pub struct Icon { pub id: u64, pub image: Arc<eframe::egui::ColorImage> }
+pub struct Icon { pub id: u64, pub image: Arc<eframe::egui::ColorImage>, pub mask: bool }
 
 #[derive(Default)]
 struct Provider {
@@ -101,12 +107,14 @@ struct Provider {
     typing: HashMap<String, Vec<(String, String, Instant)>>,
     /// The pictures asked for (keys), so each is asked once and only those are taken.
     asked: HashSet<String>,
+    /// The chats and people given a picture (`chats.avatar`), to bound them.
+    avatars: HashSet<String>,
 }
 /// A notification a plugin asked for (`chats.notify`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note { pub space: String, pub label: String, pub title: String, pub author: String, pub text: String, pub direct: bool, pub mention: bool }
 #[derive(Default)]
-pub struct Chats { map: BTreeMap<String, Provider>, pictures: Vec<(String, Vec<u8>)>, notes: Vec<Note> }
+pub struct Chats { map: BTreeMap<String, Provider>, pictures: Vec<(String, Vec<u8>)>, avatars: Vec<(String, Vec<u8>)>, notes: Vec<Note> }
 pub type Shared = Arc<Mutex<Chats>>;
 
 /// A row of the space list; `label` is where it comes from ("Teams"), `plugin` the key of the plugin that gives it.
@@ -125,6 +133,7 @@ impl Chats {
         self.map.remove(key);
         let p = full(key, "");
         self.pictures.retain(|x| !x.0.starts_with(&p));
+        self.avatars.retain(|x| !x.0.starts_with(&p));
         self.notes.retain(|n| !n.space.starts_with(&p));
     }
     fn owner(&self, space: &str) -> Option<(&String, &Provider, usize)> {
@@ -160,13 +169,14 @@ fn own<'a>(ch: &'a mut Chats, c: &Ctx) -> &'a mut Provider {
     p
 }
 
-/// `icon_svg` (SVG markup, checked like a theme's icon) or `icon_png` (base64 PNG, at most 256 KB and 1024 px a side), drawn
-/// once into a small raster. None: neither given.
+/// `icon_svg` (SVG markup, checked like a theme's icon; a mask, tinted like the navigation's icons) or `icon_png` (base64 PNG, at
+/// most 256 KB and 1024 px a side, in its colours), drawn once into a small raster. None: neither given.
 fn icon(a: &Value) -> Result<Option<Icon>, String> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let mask = a.get("icon_svg").is_some();
     let image = if let Some(svg) = a.get("icon_svg").and_then(Value::as_str) {
         crate::icons::check_svg(svg.as_bytes()).map_err(|e| format!("icon_svg: {e}"))?;
-        crate::icons::raster_colour(svg.as_bytes(), ICON_PX).ok_or("icon_svg: cannot be drawn")?
+        crate::icons::raster_mask(svg.as_bytes(), ICON_PX).ok_or("icon_svg: cannot be drawn")?
     } else if let Some(b64) = a.get("icon_png").and_then(Value::as_str) {
         if b64.len() > PNG_MAX / 3 * 4 + 8 { return Err("icon_png: larger than 256 KB".into()); }
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| "icon_png: not base64")?;
@@ -178,7 +188,7 @@ fn icon(a: &Value) -> Result<Option<Icon>, String> {
         let img = r.decode().map_err(|_| "icon_png: not a PNG of at most 1024 x 1024 px")?.thumbnail(ICON_PX, ICON_PX).to_rgba8();
         eframe::egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
     } else { return Ok(None) };
-    Ok(Some(Icon { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), image: Arc::new(image) }))
+    Ok(Some(Icon { id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), image: Arc::new(image), mask }))
 }
 
 /// `chats.provider {"name"?, "section"?, "icon_svg"?, "icon_png"?}`: the service's name, the heading of the plugin's chats and
@@ -376,6 +386,35 @@ pub(super) fn attachment(c: &Ctx, a: &Value) -> Value {
     ok()
 }
 
+/// Whether `b` starts like a PNG, JPEG, GIF or WebP picture.
+fn is_picture(b: &[u8]) -> bool {
+    b.starts_with(b"\x89PNG") || b.starts_with(b"\xff\xd8\xff") || b.starts_with(b"GIF8") || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP")
+}
+
+/// `chats.avatar {"space" | "person", "data"}` (base64 PNG, JPEG, GIF or WebP, at most 1 MB): the picture of a chat (its row) or
+/// of a person (`author_id` of their messages), instead of initials. Each call replaces that chat's or person's picture.
+pub(super) fn avatar(c: &Ctx, a: &Value) -> Value {
+    let key = match (id_of(a.get("space")), id_of(a.get("person"))) {
+        (Some(s), None) => full(&c.plugin, &s),
+        (None, Some(p)) => full(&c.plugin, &format!("@{p}")),
+        _ => return error("space or person missing"),
+    };
+    let Some(b64) = a.get("data").and_then(Value::as_str).filter(|d| d.len() <= AVATAR_MAX / 3 * 4 + 4) else { return error("data: base64, at most 1 MB") };
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) else { return error("data: not base64") };
+    if !is_picture(&bytes) { return error("data: not a PNG, JPEG, GIF or WebP picture"); }
+    let mut ch = lock(&c.chats);
+    let p = own(&mut ch, c);
+    if !key.contains(":@") && !p.spaces.iter().any(|s| s.id == key) { return error("unknown space: chats.spaces lists it first"); }
+    if !p.avatars.contains(&key) && p.avatars.len() >= AVATARS_MAX { return error("too many pictures"); }
+    p.avatars.insert(key.clone());
+    ch.avatars.retain(|x| x.0 != key);
+    ch.avatars.push((key, bytes));
+    while ch.avatars.iter().map(|x| x.1.len()).sum::<usize>() > AVATARS_WAITING_MAX { ch.avatars.remove(0); }
+    drop(ch);
+    crate::ui::wake();
+    ok()
+}
+
 /// `chats.notify {"space", "text", "author"?, "title"?, "mention"?}`: a desktop notification for a new message, shown as Webex
 /// messages' are (Do not disturb, quiet hours and the notification settings apply); a click opens the chat.
 pub(super) fn notify(c: &Ctx, a: &Value) -> Value {
@@ -543,6 +582,9 @@ impl Plugins {
     }
     /// The pictures that arrived since the last call: (key, bytes).
     pub fn chat_pictures(&self) -> Vec<(String, Vec<u8>)> { std::mem::take(&mut lock(&self.chats).pictures) }
+    /// The chat and people pictures (`chats.avatar`) that arrived since the last call: (key, bytes). A chat's key is its id, a
+    /// person's the `email` of their messages.
+    pub fn chat_avatars(&self) -> Vec<(String, Vec<u8>)> { std::mem::take(&mut lock(&self.chats).avatars) }
     /// The notifications asked for since the last call.
     pub fn chat_notes(&self) -> Vec<Note> { std::mem::take(&mut lock(&self.chats).notes) }
     /// The text typed in the chat's message box (taken out to edit; `chat_set_draft` puts it back).
@@ -691,6 +733,14 @@ mod tests {
         let s = &p.chat_sources()[0];
         let img = &s.icon.as_ref().unwrap().image;
         assert!((s.name.as_str(), s.section.as_str()) == ("Microsoft Teams", "Teams chats") && img.size[0] <= ICON_PX as usize + 4 && img.pixels.iter().any(|c| c.a() > 0));
+        // An SVG is a mask, tinted like the navigation's own icons: its colours are dropped (white, the shape as alpha).
+        assert!(s.icon.as_ref().unwrap().mask);
+        let purple = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#5B5FC7"/></svg>"##;
+        assert_eq!(call(&p, "chats.provider", json!({ "icon_svg": purple })), json!({}));
+        let i = p.chat_sources()[0].icon.clone().unwrap();
+        // So the tint the window draws it with (the icon colour at rest, selected, highlighted) is all the colour it has.
+        assert!(i.mask && i.image.pixels.contains(&eframe::egui::Color32::WHITE) && i.image.pixels.iter().all(|c| c.r() == c.g() && c.g() == c.b()));
+        assert_eq!(call(&p, "chats.provider", json!({ "name": "Microsoft Teams", "section": "Teams chats", "icon_svg": SAMPLE_ICON })), json!({}));
         // Shown in the plugin's language.
         lock(&p.list.iter().find(|e| e.key == "ev-chat").unwrap().labels.strings).insert("Teams chats".into(), "Teams-Chats".into());
         assert_eq!(p.chat_sources()[0].section, "Teams-Chats");
@@ -705,6 +755,8 @@ mod tests {
         let s = &p.chat_sources()[0];
         let i = s.icon.as_ref().unwrap().clone();
         assert!(i.id != before && i.image.size == [ICON_PX as usize, ICON_PX as usize / 2]);
+        // A PNG is a picture: its colours stay, no tint.
+        assert!(!i.mask && i.image.pixels[0] == eframe::egui::Color32::from_rgb(91, 95, 199));
         // Each call replaces the previous one: back to the fallbacks.
         assert!(s.name == "Chat" && s.section == crate::trq!("%1 contacts", "Chat"));
         // Refused (and nothing changed): scripts, outside references, not an image, too large, too many pixels.
@@ -917,6 +969,43 @@ mod tests {
         let i = p.list.iter().position(|e| e.key == "ev-chat2").unwrap();
         p.set_enabled(i, false);
         assert!(p.chat_notes().is_empty() && p.chat_info(T1).is_none() && !p.chat_react(&m1, "👍"));
+        drop(p);
+        for d in dirs { let _ = std::fs::remove_dir_all(d); }
+    }
+    /// `chats.avatar`: pictures of chats and people, under the keys the rows and the message avatars look up; only pictures,
+    /// bounded, of listed chats, and gone with the plugin.
+    #[test]
+    fn chats_avatar_gives_rows_and_people_their_pictures() {
+        let _g = CHAT2.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut p, dirs) = three();
+        let c = |p: &Plugins, n: &str, a: Value| call_as(p, "ev-chat2", n, a);
+        assert!(super::super::capabilities()["chats.avatar"] == 1);
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let png = b"\x89PNG\n\x1a\n picture".to_vec();
+        // A chat must be listed first.
+        assert!(c(&p, "chats.avatar", json!({ "space": "t1", "data": b64(&png) })).get("error").is_some());
+        c(&p, "chats.spaces", json!({ "label": "Two", "spaces": [{ "id": "t1", "title": "Anna", "direct": true }] }));
+        assert_eq!(c(&p, "chats.avatar", json!({ "space": "t1", "data": b64(&png) })), json!({}));
+        assert_eq!(c(&p, "chats.avatar", json!({ "person": "u1", "data": b64(b"\xff\xd8\xff jpeg") })), json!({}));
+        // The person's key is the `email` of their messages, which the message avatars look up.
+        c(&p, "chats.messages", json!({ "space": "t1", "messages": [{ "id": "1", "author": "Anna", "author_id": "u1", "text": "Hi", "published_ms": 1000 }] }));
+        let email = p.chat_messages(T1)[0].email.clone();
+        assert_eq!(p.chat_avatars(), [(T1.to_string(), png.clone()), (email, b"\xff\xd8\xff jpeg".to_vec())]);
+        assert!(p.chat_avatars().is_empty());
+        // Refused: neither or both keys, not base64, not a picture, too large.
+        for bad in [json!({ "data": b64(&png) }), json!({ "space": "t1", "person": "u1", "data": b64(&png) }), json!({ "person": "u1", "data": "%%%" }),
+            json!({ "person": "u1", "data": b64(b"<svg/>") }), json!({ "person": "u1" }), json!({ "person": "u1", "data": "A".repeat(AVATAR_MAX * 2) })] {
+            assert!(c(&p, "chats.avatar", bad.clone()).get("error").is_some(), "{bad:.80}");
+        }
+        assert!(p.chat_avatars().is_empty());
+        // At most AVATARS_MAX different ones per plugin; one given again still counts once.
+        for i in 0..AVATARS_MAX { c(&p, "chats.avatar", json!({ "person": format!("p{i}"), "data": b64(&png) })); }
+        assert!(c(&p, "chats.avatar", json!({ "person": "one too many", "data": b64(&png) })).get("error").is_some());
+        assert_eq!(c(&p, "chats.avatar", json!({ "person": "p0", "data": b64(&png) })), json!({}));
+        // Switched off: what was not taken yet goes with it.
+        let i = p.list.iter().position(|e| e.key == "ev-chat2").unwrap();
+        p.set_enabled(i, false);
+        assert!(p.chat_avatars().is_empty());
         drop(p);
         for d in dirs { let _ = std::fs::remove_dir_all(d); }
     }

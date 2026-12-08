@@ -100,13 +100,14 @@ impl App {
         if let Some(first) = self.plugins.chat_rows().into_iter().find(|r| r.plugin == plugin) { self.open_external(first.id); }
     }
     /// A plugin's icon as a texture (made once per icon), None without one.
-    pub(crate) fn chat_icon(&mut self, ctx: &egui::Context, s: &Source) -> Option<(egui::TextureId, [usize; 2])> {
+    /// The bool: the icon is a mask (an SVG), to be drawn in the navigation's icon colour.
+    pub(crate) fn chat_icon(&mut self, ctx: &egui::Context, s: &Source) -> Option<(egui::TextureId, [usize; 2], bool)> {
         let icon = s.icon.as_ref()?;
         if self.ext.icons.get(&s.key).is_none_or(|t| t.0 != icon.id) {
             let tex = ctx.load_texture(format!("chat-icon-{}", s.key), (*icon.image).clone(), egui::TextureOptions::LINEAR);
             self.ext.icons.insert(s.key.clone(), (icon.id, tex));
         }
-        self.ext.icons.get(&s.key).map(|t| (t.1.id(), t.1.size()))
+        self.ext.icons.get(&s.key).map(|t| (t.1.id(), t.1.size(), icon.mask))
     }
 
     /// The external chat on screen; none once a space is open or its plugin took it away.
@@ -154,7 +155,9 @@ impl App {
         if !ui.is_rect_visible(place) { ui.allocate_exact_size(place.size(), Sense::hover()); return; }
         self.row_salt = r.id.clone();
         let open = self.ext.open.as_ref() == Some(&r.id);
-        let resp = self.row(ui, t, &r.title, &r.label, t.text2, open, r.unread, !r.direct, None, None, None);
+        // The chat's picture when its plugin gave one (`chats.avatar`), else initials.
+        let photo = self.photo(ui.ctx(), &r.id);
+        let resp = self.row(ui, t, &r.title, &r.label, t.text2, open, r.unread, !r.direct, None, None, photo);
         self.row_salt.clear();
         if resp.clicked() { self.open_external(r.id.clone()); }
     }

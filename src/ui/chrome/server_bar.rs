@@ -15,8 +15,9 @@ const PITCH: f32 = 48.0;
 const GAP: f32 = PITCH - ICON;
 const RADIUS: f32 = 12.0;
 
-/// What one server-bar item shows: a glyph, the team's picture (texture, size in px) or its initials.
-enum Face<'a> { Glyph(&'static str), Picture(egui::TextureId, [usize; 2]), Initials(&'a str) }
+/// What one server-bar item shows: a glyph, a plugin's one-colour icon (a mask), the team's picture (texture, size in px) or its
+/// initials.
+enum Face<'a> { Glyph(&'static str), Mask(egui::TextureId), Picture(egui::TextureId, [usize; 2]), Initials(&'a str) }
 
 /// The server (team) whose channel list shows `s` in Discord's layout (`space_list` `home: no_teams`), or `None` for home (the
 /// DMs): a direct chat, a group space of no team, and a space of a team the server bar doesn't show (no icon to reach it).
@@ -82,7 +83,7 @@ impl App {
             let visible = |y: f32| y + ICON / 2.0 > clip.top() && y - ICON / 2.0 < limit + GAP;
             for src in &sources {
                 if visible(y) {
-                    let face = match self.chat_icon(ui.ctx(), src) { Some((tex, size)) => Face::Picture(tex, size), None => Face::Initials(&src.name) };
+                    let face = match self.chat_icon(ui.ctx(), src) { Some((tex, _, true)) => Face::Mask(tex), Some((tex, size, false)) => Face::Picture(tex, size), None => Face::Initials(&src.name) };
                     if self.bar_item(ui, t, pos2(cx, y), face, space.as_deref() == Some(src.key.as_str()), src.unread > 0, src.name.clone(), ("sb-chats", src.key.as_str())).clicked() {
                         self.open_chat_space(&src.key);
                     }
@@ -131,6 +132,12 @@ impl App {
                 let on = sel || hot;
                 p.rect_filled(r, RADIUS, if on { t.accent } else { t.hover });
                 self.icons.paint(ui, icon, Rect::from_center_size(c, Vec2::splat(20.0)), if on { Color32::WHITE } else { t.text1 });
+            }
+            Face::Mask(tex) => {
+                // A plugin's one-colour icon (an SVG): drawn like the glyphs, in their colours.
+                let on = sel || hot;
+                p.rect_filled(r, RADIUS, if on { t.accent } else { t.hover });
+                p.image(tex, Rect::from_center_size(c, Vec2::splat(20.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), if on { Color32::WHITE } else { t.text1 });
             }
             Face::Picture(tex, size) => {
                 // The picture fills the icon's shape; a logo with transparency sits on the neutral icon colour.

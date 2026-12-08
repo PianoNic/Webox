@@ -18,8 +18,9 @@ impl App {
     pub(crate) fn rail_item_tinted(&mut self, ui: &mut egui::Ui, t: &Th, icon: &'static str, label: &str, tint: Option<Color32>, h: f32) -> egui::Response {
         self.rail_entry(ui, t, icon, label, false, None, tint, h, None)
     }
-    /// `pic`: a picture in its own colours instead of the icon (a plugin's chats, ui/external.rs).
-    fn rail_entry(&mut self, ui: &mut egui::Ui, t: &Th, icon: &'static str, label: &str, on: bool, badge: Option<&str>, tint: Option<Color32>, h: f32, pic: Option<egui::TextureId>) -> egui::Response {
+    /// `pic`: a plugin's icon instead of the built-in one (its chats, ui/external.rs): a mask (`true`, an SVG) tinted like the
+    /// built-in icons, else a picture in its own colours.
+    fn rail_entry(&mut self, ui: &mut egui::Ui, t: &Th, icon: &'static str, label: &str, on: bool, badge: Option<&str>, tint: Option<Color32>, h: f32, pic: Option<(egui::TextureId, bool)>) -> egui::Response {
         let w = if self.rail_labels() { ui.available_width() } else { 40.0_f32.min(ui.available_width()) }; // collapsed: the 40 pt circle itself
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
         // navigationtab-background: hovered white/black 7 %, checked 20 % (pressed = checked).
@@ -31,7 +32,8 @@ impl App {
         let icon_col = tint.unwrap_or_else(|| if on { t.at(tok!("navigationtab-text:checked")) } else { t.at(tok!("navigationtab-text")) });
         let icon_r = Rect::from_center_size(ic, Vec2::splat(24.0)); // 24 pt icon box
         match pic {
-            Some(p) => egui::Image::from_texture(egui::load::SizedTexture::new(p, icon_r.size())).corner_radius(6.0).paint_at(ui, icon_r),
+            Some((p, true)) => { ui.painter().image(p, icon_r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), icon_col); }
+            Some((p, false)) => egui::Image::from_texture(egui::load::SizedTexture::new(p, icon_r.size())).corner_radius(6.0).paint_at(ui, icon_r),
             None if !icon.is_empty() => self.icons.paint(ui, icon, icon_r, icon_col),
             None => {}
         }
@@ -111,7 +113,7 @@ impl App {
     /// One entry per plugin whose chats have a space of their own: its icon (its initials without one), name and unread dot.
     fn rail_chat_spaces(&mut self, ui: &mut egui::Ui, t: &Th, open: Option<&str>, h: f32, gap: f32) {
         for src in self.chat_spaces() {
-            let pic = self.chat_icon(ui.ctx(), &src).map(|p| p.0);
+            let pic = self.chat_icon(ui.ctx(), &src).map(|p| (p.0, p.2));
             let on = open == Some(src.key.as_str());
             let resp = self.rail_entry(ui, t, "", &src.name, on, (src.unread > 0).then_some(""), None, h, pic);
             if pic.is_none() {

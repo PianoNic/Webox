@@ -396,6 +396,7 @@ const METHODS: &[(&str, u32, Method)] = &[
     ("chats.typing", 1, chats::typing),
     ("chats.attachment", 1, chats::attachment),
     ("chats.notify", 1, chats::notify),
+    ("chats.avatar", 1, chats::avatar),
     // Video links (plugins/video.rs, docs/plugins.md "Video links"): the answer to `video.play`.
     ("video.source", 1, video::video_source),
     // `{"name"}` -> `{"path"}` or `{"cancelled": true}`: the system's save dialog; blocks the calling (plugin) thread.
