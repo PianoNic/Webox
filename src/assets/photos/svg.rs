@@ -45,8 +45,9 @@ fn starts_as_svg(data: &[u8]) -> bool {
         // Skip one prolog item: <?xml ...?>, <!-- ... -->, <!DOCTYPE ...>.
         let end = if t.starts_with("<?") { t.find("?>").map(|i| i + 2) }
             else if t.starts_with("<!--") { t.find("-->").map(|i| i + 3) }
-            else if t.len() >= 9 && t[..9].eq_ignore_ascii_case("<!doctype") { t.find('>').map(|i| i + 1) }
-            else { return t.len() >= 4 && t[..4].eq_ignore_ascii_case("<svg") && t[4..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/') };
+            // `get`, not `[..n]`: binary pictures turn into U+FFFD here, and slicing inside one panics (killed every decode worker)
+            else if t.get(..9).is_some_and(|p| p.eq_ignore_ascii_case("<!doctype")) { t.find('>').map(|i| i + 1) }
+            else { return t.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("<svg")) && t[4..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/') };
         let Some(end) = end else { return false };
         s = t[end..].to_string();
     }

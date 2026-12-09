@@ -187,6 +187,9 @@ fn svg_is_recognised_by_content_and_name() {
     assert!(svg::is_svg(format!("\u{feff}  {SVG}").as_bytes())); // BOM and whitespace
     assert!(svg::is_svg(b"<svg viewBox='0 0 1 1'/>"));
     assert!(!svg::is_svg(b"<svgfoo/>") && !svg::is_svg(b"<html><svg/></html>") && !svg::is_svg(b"\x89PNG\r\n\x1a\n"));
+    // binary starting with '<' then non-UTF-8 bytes: must not panic on a char boundary (WEBOX-CLIENT-A)
+    assert!(!svg::is_svg(b"<\xff\xd8\xff\xe0\x00\x10JFIF") && !svg::is_svg(b"<!do\xffctype") && !svg::is_svg(b"<sv\xff"));
+    assert!(!svg::is_svg(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"));
     let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
     std::io::Write::write_all(&mut gz, SVG.as_bytes()).unwrap();
     assert!(svg::is_svg(&gz.finish().unwrap())); // .svgz
